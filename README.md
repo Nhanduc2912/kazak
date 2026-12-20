@@ -1,4 +1,10 @@
-# kazak
+# ♟️ kazak
+
+[![CI](https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml/badge.svg)](https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![.NET 9](https://img.shields.io/badge/.NET-9.0-purple.svg)](https://dotnet.microsoft.com/download/dotnet/9.0)
+[![Stockfish 17](https://img.shields.io/badge/Stockfish-17-orange.svg)](https://stockfishchess.org/)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](#zero-prerequisite-quickstart-core)
 
 A lean, local-first real-time chess assistant built on **.NET 9**, **Stockfish 17**, and a **Manifest V3 Chrome Extension**. All engine evaluation runs locally on your machine with zero external APIs or telemetry.
 
@@ -18,10 +24,14 @@ The setup scripts automatically bootstrap **.NET 9** (into `.dotnet/` without ad
 ### Windows (PowerShell 5.1+ / Windows 10+)
 
 ```powershell
-# 1. One-time setup (installs .NET 9 locally if missing, downloads Stockfish 17, builds brain-backend)
+# 1. Clone repository
+git clone https://github.com/Nhanduc2912/kazak.git
+cd kazak
+
+# 2. One-time setup (installs .NET 9 locally if missing, downloads Stockfish 17, builds brain-backend)
 .\setup_windows.ps1
 
-# 2. Start Core backend (http://localhost:5000)
+# 3. Start Core backend (http://localhost:5000)
 .\START_HERE.bat
 
 # Stop cleanly when finished
@@ -31,10 +41,14 @@ The setup scripts automatically bootstrap **.NET 9** (into `.dotnet/` without ad
 ### Linux & macOS (Bash 3.2+, x64 & ARM64)
 
 ```bash
-# 1. One-time setup (verifies dotnet --list-sdks for .NET 9, bootstraps if needed, installs Stockfish 17)
+# 1. Clone repository
+git clone https://github.com/Nhanduc2912/kazak.git
+cd kazak
+
+# 2. One-time setup (verifies dotnet --list-sdks for .NET 9, bootstraps if needed, installs Stockfish 17)
 bash setup_linux.sh
 
-# 2. Start Core backend (http://localhost:5000)
+# 3. Start Core backend (http://localhost:5000)
 bash START_HERE.sh
 
 # Stop cleanly when finished
@@ -143,6 +157,14 @@ kazak/
 └── kazak.sln               # .NET solution file
 ```
 
+## Contributing, Changelog & Security
+
+- **Contributing**: See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards, script rules, and local CI checks.
+- **Changelog**: See [CHANGELOG.md](CHANGELOG.md) for release history.
+- **Security**: See [SECURITY.md](SECURITY.md) for local security guarantees and vulnerability reporting.
+
 ## License
 
 MIT License — see [LICENSE](LICENSE).
+
+Made by [Nhanduc2912](https://github.com/Nhanduc2912).
