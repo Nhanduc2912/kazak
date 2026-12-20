@@ -339,12 +339,21 @@ $envExample = Join-Path $ScriptDir ".env.example"
 if (Test-Path $envFile) {
     Write-OK "Existing .env preserved."
 } else {
+    $localDotnetDir = Join-Path $ScriptDir ".dotnet"
     $lines = New-Object System.Collections.Generic.List[string]
+    $hasDotnetRoot = $false
     if (Test-Path $envExample) {
         $exampleLines = Get-Content -Path $envExample
         foreach ($line in $exampleLines) {
             if ($line -match "^Stockfish__EnginePath=") {
                 $lines.Add("Stockfish__EnginePath=Engine/stockfish.exe")
+            } elseif ($line -match "^DOTNET_ROOT=") {
+                $hasDotnetRoot = $true
+                if ($usedLocalDotnet -and ($line -match "^DOTNET_ROOT=\s*$")) {
+                    $lines.Add("DOTNET_ROOT=$localDotnetDir")
+                } else {
+                    $lines.Add($line)
+                }
             } else {
                 $lines.Add($line)
             }
@@ -353,13 +362,10 @@ if (Test-Path $envFile) {
         $lines.Add("# kazak environment configuration")
         $lines.Add("Stockfish__EnginePath=Engine/stockfish.exe")
     }
-    if ($usedLocalDotnet) {
-        $localDotnetDir = Join-Path $ScriptDir ".dotnet"
-        if (-not ($lines | Where-Object { $_ -match "^DOTNET_ROOT=" })) {
-            $lines.Add("DOTNET_ROOT=$localDotnetDir")
-        }
+    if ($usedLocalDotnet -and (-not $hasDotnetRoot)) {
+        $lines.Add("DOTNET_ROOT=$localDotnetDir")
     }
-    Set-Content -Path $envFile -Value $lines -Encoding UTF8
+    [System.IO.File]::WriteAllLines($envFile, $lines, (New-Object System.Text.UTF8Encoding($false)))
     Write-OK "Generated .env at: $envFile"
 }
 

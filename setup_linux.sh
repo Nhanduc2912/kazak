@@ -342,21 +342,41 @@ if [ -f "$SCRIPT_DIR/.env" ]; then
     log_ok "Existing .env preserved."
 else
     if [ -f "$SCRIPT_DIR/.env.example" ]; then
-        awk -v sf="$RESOLVED_SF" '
-            BEGIN { replaced = 0 }
-            /^Stockfish__EnginePath=/ { print "Stockfish__EnginePath=" sf; replaced = 1; next }
+        SF_VAL="$RESOLVED_SF" DR_VAL="${DOTNET_ROOT:-}" USE_LOCAL_VAL="$USED_LOCAL_DOTNET" awk '
+            BEGIN { sf_done = 0; dr_done = 0 }
+            /^Stockfish__EnginePath=/ {
+                print "Stockfish__EnginePath=" ENVIRON["SF_VAL"]
+                sf_done = 1
+                next
+            }
+            /^DOTNET_ROOT=[[:space:]]*$/ {
+                if (ENVIRON["USE_LOCAL_VAL"] == "1" && ENVIRON["DR_VAL"] != "") {
+                    print "DOTNET_ROOT=\"" ENVIRON["DR_VAL"] "\""
+                    dr_done = 1
+                    next
+                }
+            }
+            /^DOTNET_ROOT=/ {
+                dr_done = 1
+                print
+                next
+            }
             { print }
-            END { if (!replaced) print "Stockfish__EnginePath=" sf }
+            END {
+                if (!sf_done) print "Stockfish__EnginePath=" ENVIRON["SF_VAL"]
+                if (ENVIRON["USE_LOCAL_VAL"] == "1" && ENVIRON["DR_VAL"] != "" && !dr_done) {
+                    print "DOTNET_ROOT=\"" ENVIRON["DR_VAL"] "\""
+                }
+            }
         ' "$SCRIPT_DIR/.env.example" > "$SCRIPT_DIR/.env"
     else
         {
             printf '# kazak environment configuration\n'
             printf 'Stockfish__EnginePath=%s\n' "$RESOLVED_SF"
+            if [ "$USED_LOCAL_DOTNET" -eq 1 ] && [ -n "${DOTNET_ROOT:-}" ]; then
+                printf 'DOTNET_ROOT="%s"\n' "$DOTNET_ROOT"
+            fi
         } > "$SCRIPT_DIR/.env"
-    fi
-
-    if [ "$USED_LOCAL_DOTNET" -eq 1 ] && ! grep -q '^DOTNET_ROOT=' "$SCRIPT_DIR/.env"; then
-        printf 'DOTNET_ROOT=%s\n' "$SCRIPT_DIR/.dotnet" >> "$SCRIPT_DIR/.env"
     fi
     log_ok "Generated .env at: $SCRIPT_DIR/.env"
 fi
