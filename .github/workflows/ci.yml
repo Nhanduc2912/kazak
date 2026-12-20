@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+jobs:
+  backend-and-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore solution
+        run: dotnet restore kazak.sln
+
+      - name: Build solution (Release)
+        run: dotnet build kazak.sln --no-restore -c Release
+
+      - name: Run unit tests
+        run: dotnet test kazak.sln --no-build -c Release --verbosity normal
+
+      - name: Setup Node.js for Chrome Extension syntax check
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check Chrome Extension JS syntax
+        run: |
+          for f in chrome-extension/*.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
+
+      - name: Verify shell scripts (bash -n, LF line endings, and safe process stop)
+        run: |
+          set -euo pipefail
+          for f in setup_linux.sh START_HERE.sh STOP_HERE.sh scripts/*.sh; do
+            echo "Syntax-checking $f"
+            bash -n "$f"
+          done
+
+          if grep -rn $'\r' *.sh scripts/*.sh; then
+            echo "ERROR: CRLF line endings detected in .sh script(s)."
+            exit 1
+          fi
+
+          if grep -RniE 'taskkill[[:space:]]+(/F[[:space:]]+)?/IM[[:space:]]+(dotnet|node|python)\.exe|pkill[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?(dotnet|node|python)\b' *.bat *.sh scripts/; then
+            echo "ERROR: Forbidden blanket process-kill command detected."
+            exit 1
+          fi
+
+      - name: Verify PowerShell scripts (UTF-8 BOM and AST syntax)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $psFiles = Get-ChildItem -Filter '*.ps1' -Recurse
+          foreach ($file in $psFiles) {
+            $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+            if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
+              throw "Missing UTF-8 BOM on $($file.FullName)"
+            }
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors -and $errors.Count -gt 0) {
+              $msg = ($errors | ForEach-Object { $_.ToString() }) -join "`n"
+              throw "PowerShell parse error(s) in $($file.FullName):`n$msg"
+            }
+            Write-Host "Verified BOM + AST: $($file.FullName)"
+          }
+
+      - name: Check Python syntax (optional vision-module)
+        run: python3 -m py_compile vision-module/*.py vision-module/utils/*.py
+
+  overlay-ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: overlay-ui
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'overlay-ui/package-lock.json'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint overlay-ui
+        run: npm run lint
+
+      - name: Build overlay-ui
+        run: npm run build
