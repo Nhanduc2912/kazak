@@ -85,7 +85,7 @@ public class AnalysisController : ControllerBase
                 reqNum > 0 ? (double)cacheHits / reqNum : 0);
 
             var response = cached.CloneWithContext(request.Bbox, request.IsWhiteBottom);
-            _state.SetLatest(response);
+            _state.SupersedeWithCachedResult(response);
             await ChessHub.BroadcastAnalysis(_hubContext, response);
             return Ok(response);
         }
@@ -164,6 +164,10 @@ public class AnalysisController : ControllerBase
                 "[AnalysisController] Unhandled exception during analysis | FEN: {Fen} | Elapsed={Elapsed}ms | Alive={Alive}",
                 request.Fen, sw.ElapsedMilliseconds, _stockfish.IsAlive);
             return StatusCode(500, new { error = "Internal server error during analysis." });
+        }
+        finally
+        {
+            _state.EndAnalysis(generationId);
         }
     }
 

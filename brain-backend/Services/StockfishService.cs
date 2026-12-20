@@ -216,6 +216,14 @@ public class StockfishService : IStockfishService, IDisposable
             process.ErrorDataReceived += (_, _) => { };
             process.Exited += OnProcessExited;
 
+            if (_process != null)
+            {
+                var oldProcess = _process;
+                _process = null;
+                oldProcess.Exited -= OnProcessExited;
+                try { oldProcess.Dispose(); } catch { /* ignore */ }
+            }
+
             process.Start();
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
@@ -356,13 +364,27 @@ public class StockfishService : IStockfishService, IDisposable
             throw new OperationCanceledException(ct);
         }
 
+        CancellationTokenSource? prevCts;
+        CancellationToken linkedCt;
+
         lock (_ctsLock)
         {
-            _currentCts?.Cancel();
+            prevCts = _currentCts;
             _currentCts = myCts;
+            linkedCt = myCts.Token;
         }
 
-        var linkedCt = myCts.Token;
+        if (prevCts != null)
+        {
+            try
+            {
+                prevCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already disposed by owning finally block
+            }
+        }
 
         try
         {
@@ -374,7 +396,7 @@ public class StockfishService : IStockfishService, IDisposable
             }
             finally
             {
-                _lock.Release();
+                try { _lock.Release(); } catch (ObjectDisposedException) { }
             }
         }
         catch (OperationCanceledException)

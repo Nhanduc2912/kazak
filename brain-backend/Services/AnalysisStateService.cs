@@ -13,6 +13,7 @@ public class AnalysisStateService
 
     private long _currentGeneration;
     private CancellationTokenSource? _activeCts;
+    private readonly Dictionary<long, CancellationTokenSource> _activeCtsByGeneration = new();
     private int _lastScore;
     private AnalysisResult? _latestResult;
 
@@ -42,7 +43,7 @@ public class AnalysisStateService
     public int IncrementCancelled() => Interlocked.Increment(ref _cancelled);
 
     /// <summary>
-    /// Cancels and disposes any previous active CTS, creates a new linked CTS,
+    /// Cancels any previous active CTS, creates a new linked CTS,
     /// and returns the monotonic generation ID paired with the new cancellation token.
     /// </summary>
     public (long generationId, CancellationToken token) BeginNewAnalysis(CancellationToken requestAborted)
@@ -50,14 +51,69 @@ public class AnalysisStateService
         var newCts = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
         CancellationTokenSource? previousCts;
         long generationId;
+        CancellationToken token;
 
         lock (_ctsLock)
         {
             previousCts = _activeCts;
             _activeCts = newCts;
+            token = newCts.Token;
             lock (_stateLock)
             {
                 generationId = ++_currentGeneration;
+            }
+            _activeCtsByGeneration[generationId] = newCts;
+        }
+
+        if (previousCts != null)
+        {
+            try
+            {
+                previousCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already disposed by owning EndAnalysis
+            }
+        }
+
+        return (generationId, token);
+    }
+
+    /// <summary>
+    /// Disposes the CTS owned by a completed or cancelled analysis request once it is no longer in use.
+    /// </summary>
+    public void EndAnalysis(long generationId)
+    {
+        CancellationTokenSource? cts;
+        lock (_ctsLock)
+        {
+            if (_activeCtsByGeneration.Remove(generationId, out cts) &&
+                ReferenceEquals(_activeCts, cts))
+            {
+                _activeCts = null;
+            }
+        }
+
+        cts?.Dispose();
+    }
+
+    /// <summary>
+    /// Atomically supersedes any in-flight uncached analysis with a cache-hit result,
+    /// advancing the generation and cancelling any active CTS.
+    /// </summary>
+    public void SupersedeWithCachedResult(AnalysisResult result)
+    {
+        CancellationTokenSource? previousCts;
+
+        lock (_ctsLock)
+        {
+            previousCts = _activeCts;
+            _activeCts = null;
+            lock (_stateLock)
+            {
+                _currentGeneration++;
+                _latestResult = result.Clone();
             }
         }
 
@@ -67,13 +123,11 @@ public class AnalysisStateService
             {
                 previousCts.Cancel();
             }
-            finally
+            catch (ObjectDisposedException)
             {
-                previousCts.Dispose();
+                // Already disposed by owning EndAnalysis
             }
         }
-
-        return (generationId, newCts.Token);
     }
 
     /// <summary>
@@ -138,9 +192,9 @@ public class AnalysisStateService
             {
                 previousCts.Cancel();
             }
-            finally
+            catch (ObjectDisposedException)
             {
-                previousCts.Dispose();
+                // Already disposed by owning EndAnalysis
             }
         }
     }
