@@ -7,12 +7,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+PRESET_URLS="${ASPNETCORE_URLS:-}"
 # Safely load .env if present
 if [ -f "$SCRIPT_DIR/.env" ]; then
     set -a
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/.env"
     set +a
+fi
+if [ -n "$PRESET_URLS" ]; then
+    export ASPNETCORE_URLS="$PRESET_URLS"
 fi
 
 # Ensure local bootstrapped .dotnet is available if needed
@@ -59,8 +63,8 @@ else
     printf '[2/3] Using existing Release build of brain-backend.\n'
 fi
 
-printf '[3/3] Starting Core brain-backend on http://localhost:5000...\n'
-dotnet run --no-build --no-launch-profile -c Release --project "$SCRIPT_DIR/brain-backend/brain-backend.csproj" &
+printf '[3/3] Starting Core brain-backend on %s...\n' "$ASPNETCORE_URLS"
+dotnet run --no-build --no-launch-profile -c Release --project "$SCRIPT_DIR/brain-backend/brain-backend.csproj" -- --urls "$ASPNETCORE_URLS" &
 BACKEND_PID=$!
 printf '%s\n' "$BACKEND_PID" > "$SCRIPT_DIR/.backend.pid"
 
@@ -78,8 +82,8 @@ trap cleanup INT TERM
 sleep 3
 printf '\n===================================================\n'
 printf ' kazak CORE BACKEND STARTED (PID: %s)\n' "$BACKEND_PID"
-printf ' Backend URL: http://localhost:5000\n'
-printf ' Status API:  http://localhost:5000/api/analyze/status\n'
+printf ' Backend URL: %s\n' "$ASPNETCORE_URLS"
+printf ' Status API:  %s/api/analyze/status\n' "$ASPNETCORE_URLS"
 printf ' Press Ctrl+C to stop cleanly.\n'
 printf '===================================================\n'
 
