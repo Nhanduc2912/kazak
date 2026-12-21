@@ -5,12 +5,16 @@ public class MoveInfo
     public string Move { get; set; } = string.Empty;
     public int Score { get; set; }
     public int Depth { get; set; }
+    public string? San { get; set; }
+    public bool IsBrilliant { get; set; }
 
     public MoveInfo Clone() => new()
     {
         Move = Move,
         Score = Score,
-        Depth = Depth
+        Depth = Depth,
+        San = San,
+        IsBrilliant = IsBrilliant
     };
 }
 
@@ -37,6 +41,15 @@ public class AnalysisResult
     /// <summary>FEN of the analyzed position.</summary>
     public string Fen { get; set; } = string.Empty;
 
+    /// <summary>Flagged brilliant sacrifice move candidate when brilliant mode is active, or null.</summary>
+    public MoveInfo? BrilliantMove { get; set; }
+
+    /// <summary>True if this result was computed with brilliant search mode enabled.</summary>
+    public bool BrilliantMode { get; set; }
+
+    /// <summary>Current persisted settings echoed so clients can stay in sync without extra requests.</summary>
+    public KazakSettings Settings { get; set; } = new();
+
     public AnalysisResult Clone() => new()
     {
         BestMoves = BestMoves?.Select(m => m.Clone()).ToList() ?? [],
@@ -45,7 +58,10 @@ public class AnalysisResult
         Delta = Delta,
         Bbox = (Bbox ?? new BoardBBox()).Clone(),
         IsWhiteBottom = IsWhiteBottom,
-        Fen = Fen
+        Fen = Fen,
+        BrilliantMove = BrilliantMove?.Clone(),
+        BrilliantMode = BrilliantMode,
+        Settings = (Settings ?? new KazakSettings()).Clone()
     };
 
     public AnalysisResult CloneWithContext(BoardBBox? bbox, bool isWhiteBottom) => new()
@@ -56,6 +72,9 @@ public class AnalysisResult
         Delta = Delta,
         Bbox = (bbox ?? new BoardBBox()).Clone(),
         IsWhiteBottom = isWhiteBottom,
-        Fen = Fen
+        Fen = Fen,
+        BrilliantMove = BrilliantMove?.Clone(),
+        BrilliantMode = BrilliantMode,
+        Settings = (Settings ?? new KazakSettings()).Clone()
     };
 }

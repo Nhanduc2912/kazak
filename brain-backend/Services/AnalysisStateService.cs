@@ -8,14 +8,20 @@ namespace BrainBackend.Services;
 /// </summary>
 public class AnalysisStateService
 {
+    public const string ClientHeaderName = "X-Kazak-Client";
+    public const string ExtensionClientValue = "extension";
+    public static readonly TimeSpan ExtensionConnectedWindow = TimeSpan.FromSeconds(10);
+
     private readonly object _stateLock = new();
     private readonly object _ctsLock = new();
+    private readonly TimeProvider _timeProvider;
 
     private long _currentGeneration;
     private CancellationTokenSource? _activeCts;
     private readonly Dictionary<long, CancellationTokenSource> _activeCtsByGeneration = new();
     private int _lastScore;
     private AnalysisResult? _latestResult;
+    private DateTime? _extensionLastSeenUtc;
 
     private int _totalRequests;
     private int _cacheHits;
@@ -23,7 +29,13 @@ public class AnalysisStateService
     private int _analysisFailed;
     private int _cancelled;
 
-    public DateTime ServiceStart { get; } = DateTime.UtcNow;
+    public AnalysisStateService(TimeProvider? timeProvider = null)
+    {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        ServiceStart = _timeProvider.GetUtcNow().UtcDateTime;
+    }
+
+    public DateTime ServiceStart { get; }
 
     public int TotalRequests => Volatile.Read(ref _totalRequests);
     public int CacheHits => Volatile.Read(ref _cacheHits);
@@ -167,6 +179,28 @@ public class AnalysisStateService
         lock (_stateLock)
         {
             _latestResult = result.Clone();
+        }
+    }
+
+    public void RecordExtensionSeen()
+    {
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        lock (_stateLock)
+        {
+            _extensionLastSeenUtc = nowUtc;
+        }
+    }
+
+    public (bool Connected, DateTime? LastSeenUtc) GetExtensionStatus()
+    {
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        lock (_stateLock)
+        {
+            if (!_extensionLastSeenUtc.HasValue)
+                return (false, null);
+
+            var elapsed = nowUtc - _extensionLastSeenUtc.Value;
+            return (elapsed >= TimeSpan.Zero && elapsed <= ExtensionConnectedWindow, _extensionLastSeenUtc);
         }
     }
 

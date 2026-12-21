@@ -74,11 +74,16 @@
     /* Status */
     .status-bar {
       display: flex;
-      align-items: center;
-      gap: 8px;
+      flex-direction: column;
+      gap: 4px;
       padding: 10px 16px;
       background: rgba(255,255,255,0.03);
       border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .status-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
     .dot {
       width: 8px;
@@ -89,7 +94,67 @@
     .dot.green { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
     .dot.red   { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
     .dot.yellow{ background: #eab308; box-shadow: 0 0 6px #eab308; }
-    .status-text { color: #94a3b8; font-size: 12px; }
+    .status-text { color: #cbd5e1; font-size: 12px; }
+    .board-status { color: #94a3b8; font-size: 11px; padding-left: 16px; }
+    .board-status:empty { display: none; }
+
+    /* Read-only mode flags */
+    .modes-bar {
+      padding: 8px 16px 10px;
+      background: rgba(255,255,255,0.02);
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .modes-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .modes-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #64748b;
+    }
+    .modes-note {
+      font-size: 10px;
+      color: #475569;
+    }
+    .modes-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+    .mode-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.07);
+      color: #94a3b8;
+    }
+    .mode-pill.on {
+      background: rgba(34,197,94,0.10);
+      border-color: rgba(34,197,94,0.28);
+      color: #dcfce7;
+    }
+    .mode-pill.brilliant.on {
+      background: rgba(168,85,247,0.16);
+      border-color: rgba(168,85,247,0.45);
+      color: #e9d5ff;
+    }
+    .mode-state {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+    .mode-pill.on .mode-state { color: #22c55e; }
+    .mode-pill.brilliant.on .mode-state { color: #a855f7; }
+    .mode-pill.off .mode-state { color: #475569; }
 
     /* Main content */
     .content { padding: 14px 16px; }
@@ -136,14 +201,25 @@
       background: rgba(34,197,94,0.12);
       border: 1px solid rgba(34,197,94,0.25);
     }
+    .move-row.brilliant {
+      background: rgba(168,85,247,0.16);
+      border: 1px solid rgba(168,85,247,0.48);
+    }
     .move-row.alt {
       background: rgba(255,255,255,0.04);
       border: 1px solid transparent;
     }
     .move-name {
       font-family: 'Courier New', monospace;
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 700;
+    }
+    .move-san {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0.85;
+      margin-left: 4px;
     }
     .move-score {
       font-size: 11px;
@@ -216,8 +292,19 @@
   </div>
 
   <div class="status-bar">
-    <div class="dot" id="engineDot"></div>
-    <span class="status-text" id="engineStatus">Checking engine...</span>
+    <div class="status-line">
+      <div class="dot" id="engineDot"></div>
+      <span class="status-text" id="engineStatus">Checking backend...</span>
+    </div>
+    <div class="board-status" id="boardStatus"></div>
+  </div>
+
+  <div class="modes-bar" aria-label="Current mode flags (read-only)">
+    <div class="modes-header">
+      <span class="modes-title">Modes</span>
+      <span class="modes-note">Read-only • Set in desktop app</span>
+    </div>
+    <div class="modes-grid" id="modesGrid"></div>
   </div>
 
   <div id="mainContent">
@@ -228,9 +315,10 @@
   </div>
 
   <div class="footer">
-    ♟ kazak v1.0 • Powered by Stockfish
+    ♟ kazak v1.1.0 • Powered by Stockfish
   </div>
 
+  <script src="kazak-settings.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

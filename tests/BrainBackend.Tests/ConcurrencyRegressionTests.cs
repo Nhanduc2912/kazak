@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BrainBackend.Tests;
 
@@ -41,6 +42,8 @@ public class ConcurrencyRegressionTests
     private sealed class RegressionBackendFactory : WebApplicationFactory<Program>
     {
         public DelayedFakeStockfishService FakeStockfish { get; } = new();
+        private readonly string _settingsPath = Path.Combine(
+            Path.GetTempPath(), $"kazak-reg-settings-{Guid.NewGuid():N}.json");
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -50,7 +53,15 @@ public class ConcurrencyRegressionTests
                 services.RemoveAll<StockfishService>();
                 services.RemoveAll<IStockfishService>();
                 services.AddSingleton<IStockfishService>(FakeStockfish);
+                services.RemoveAll<SettingsService>();
+                services.AddSingleton(new SettingsService(NullLogger<SettingsService>.Instance, _settingsPath));
             });
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            try { if (File.Exists(_settingsPath)) File.Delete(_settingsPath); } catch { }
         }
     }
 

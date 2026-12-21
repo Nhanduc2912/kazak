@@ -5,6 +5,7 @@
 `kazak` is designed to run **100% locally** on your machine:
 
 - No board positions, user accounts, or telemetry are sent to external servers.
+- Both the `brain-backend` service and the optional Windows `Kazak.Desktop` app communicate exclusively over localhost.
 - During one-time setup, the setup scripts only download official `.NET 9` installers (from Microsoft) and official Stockfish binaries (from `official-stockfish/Stockfish` GitHub Releases) if they are not already installed locally.
 - The local backend (`http://localhost:5000`) restricts CORS origins via `CorsOriginValidator` to `chrome-extension://`, `localhost`, `127.0.0.1`, and explicitly configured `Cors:AllowedOrigins`.
 

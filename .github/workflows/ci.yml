@@ -8,8 +8,13 @@ on:
   pull_request:
 
 jobs:
-  backend-and-scripts:
-    runs-on: ubuntu-latest
+  dotnet-build-test:
+    name: Build & Test (.NET 9 / ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,6 +32,13 @@ jobs:
 
       - name: Run unit tests
         run: dotnet test kazak.sln --no-build -c Release --verbosity normal
+
+  scripts-and-extension:
+    name: Extension, Scripts & Vision Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Setup Node.js for Chrome Extension syntax check
         uses: actions/setup-node@v4
@@ -48,10 +60,17 @@ jobs:
             bash -n "$f"
           done
 
-          if grep -rn $'\r' *.sh scripts/*.sh; then
+          if grep -Urn $'\r' *.sh scripts/*.sh; then
             echo "ERROR: CRLF line endings detected in .sh script(s)."
             exit 1
           fi
+
+          for f in *.bat scripts/*.bat; do
+            if ! grep -Uq $'\r' "$f"; then
+              echo "ERROR: Expected CRLF line endings in $f"
+              exit 1
+            fi
+          done
 
           if grep -RniE 'taskkill[[:space:]]+(/F[[:space:]]+)?/IM[[:space:]]+(dotnet|node|python)\.exe|pkill[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?(dotnet|node|python)\b' *.bat *.sh scripts/; then
             echo "ERROR: Forbidden blanket process-kill command detected."
@@ -80,28 +99,3 @@ jobs:
 
       - name: Check Python syntax (optional vision-module)
         run: python3 -m py_compile vision-module/*.py vision-module/utils/*.py
-
-  overlay-ui:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: overlay-ui
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: 'overlay-ui/package-lock.json'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint overlay-ui
-        run: npm run lint
-
-      - name: Build overlay-ui
-        run: npm run build

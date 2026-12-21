@@ -5,6 +5,12 @@ using Microsoft.Extensions.Logging.Console;
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]) &&
+    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
+{
+    builder.WebHost.UseUrls("http://localhost:5000");
+}
+
 // 1. Services
 builder.Services.AddControllers();
 
@@ -17,6 +23,7 @@ builder.Services.AddSingleton<StockfishService>();
 builder.Services.AddSingleton<IStockfishService>(sp => sp.GetRequiredService<StockfishService>());
 builder.Services.AddSingleton<FenCacheService>();
 builder.Services.AddSingleton<AnalysisStateService>();
+builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddScoped<EvaluationService>();
 
 // CORS: Restrict both REST API and SignalR to localhost/127.0.0.1, chrome-extension://, and configured extra origins
@@ -77,7 +84,7 @@ app.MapHub<ChessHub>("/chessHub").RequireCors("SignalRPolicy");
 app.MapGet("/", () => Results.Ok(new
 {
     service = "Chess Brain Backend",
-    version = "1.0",
+    version = "1.1",
     status = "running",
     endpoints = new[]
     {
@@ -86,6 +93,8 @@ app.MapGet("/", () => Results.Ok(new
         "GET  /api/analyze/diagnostics",
         "GET  /api/analyze/latest",
         "POST /api/analyze/reset",
+        "GET  /api/settings",
+        "PUT  /api/settings",
         "WS   /chessHub"
     }
 }));

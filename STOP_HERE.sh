@@ -52,9 +52,8 @@ log_msg "==================================================="
 stop_pid_file ".backend.pid"
 stop_pid_file ".kazak.pids"
 
-# Scoped fallback cleanup targeting ONLY BrainBackend / brain-backend and repo-local Engine
-pkill -f "BrainBackend" >/dev/null 2>&1 || true
-pkill -f "brain-backend" >/dev/null 2>&1 || true
+# Scoped fallback cleanup targeting ONLY processes inside this repo directory
+pkill -f "$SCRIPT_DIR/brain-backend" >/dev/null 2>&1 || true
 pkill -f "$SCRIPT_DIR/brain-backend/Engine/stockfish" >/dev/null 2>&1 || true
 
 log_msg "All kazak services stopped safely."

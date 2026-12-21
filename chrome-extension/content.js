@@ -5,19 +5,26 @@
  * - Detects board orientation safely via classList.contains
  * - Sends FEN updates through background service worker proxy
  * - Treats superseded 499 responses cleanly as benign no-ops
- * - Draws SVG move arrows for the user's turn
+ * - Applies live backend settings: showArrows, bestMoveOnly, compactHint,
+ *   and purple (#a855f7) brilliant move highlighting
  */
 
 const DEBOUNCE_MS = 200;
-const DRAW_MS     = 2000;
+const DRAW_MS     = 1000;
+
+const SettingsHelper = globalThis.KazakSettings;
 
 let isEnabled         = true;
 let lastFen           = '';
 let lastPlyCount      = -1;
-let lastDrawnFen      = '';
+let lastRenderSig     = '';
+let lastAnalysis      = null;
 let lastSentOk        = true;
+let currentSettings   = SettingsHelper.normalizeSettings(null);
 let arrowSvg          = null;
+let hintBox           = null;
 let debounceTimer     = null;
+let resizeTimer       = null;
 let boardObserver     = null;
 let ancestorObservers = [];
 let _cachedBoard      = null;
@@ -148,11 +155,11 @@ function isUserTurn()     { return getActiveColor() === getUserColor(); }
 // ─── New game detection ────────────────────────────────────────
 function checkNewGame(ply) {
   if (lastPlyCount > 4 && ply === 0) {
-    lastFen = ''; lastDrawnFen = ''; lastPlyCount = 0; lastSentOk = true;
+    lastFen = ''; lastRenderSig = ''; lastAnalysis = null; lastPlyCount = 0; lastSentOk = true;
     if (ctxOk()) {
       chrome.runtime.sendMessage({ type: 'RESET_REQUEST' }).catch(() => {});
     }
-    clearArrows();
+    clearOverlay();
     return true;
   }
   return false;
@@ -248,6 +255,59 @@ function getBoardBbox() {
   };
 }
 
+// ─────────────────────────────────────────────────────────────
+// APPLY ANALYSIS + LIVE SETTINGS
+// ─────────────────────────────────────────────────────────────
+function applyAnalysis(data, forceRedraw) {
+  if (!data) return;
+
+  if (data.settings && typeof data.settings === 'object') {
+    currentSettings = SettingsHelper.normalizeSettings(data.settings);
+  }
+
+  const analysisTurn = (data.fen?.split(' ')[1]) || 'w';
+  const userColor    = getUserColor();
+
+  if (analysisTurn !== userColor) {
+    clearOverlay();
+    lastRenderSig = '';
+    lastAnalysis = null;
+    return;
+  }
+
+  const flipped = isBoardFlipped();
+  const sig = SettingsHelper.overlaySignature(data, currentSettings, flipped);
+  if (!forceRedraw && sig === lastRenderSig) return;
+
+  lastRenderSig = sig;
+  lastAnalysis = data;
+
+  const plan = SettingsHelper.planOverlay(data, currentSettings);
+  if (plan.mode === 'none') {
+    clearOverlay();
+  } else if (plan.mode === 'arrows') {
+    clearHintBox();
+    const rect = getBoardRect();
+    if (rect) drawArrows(plan.arrows, rect, flipped);
+    else clearArrows();
+  } else if (plan.mode === 'hint') {
+    clearArrows();
+    renderHintBox(plan.hint, getBoardRect());
+  }
+
+  if (data.bestMoves?.length || data.brilliantMove) {
+    const userScore = typeof data.evaluation === 'number' ? data.evaluation : 0;
+    const s = (Math.abs(userScore) / 100).toFixed(1);
+    const hasBrilliant = !!(data.brilliantMove && SettingsHelper.isUciMove(data.brilliantMove.move));
+    safeSend({
+      type: 'UPDATE_BADGE',
+      text: `${userScore >= 0 ? '+' : '-'}${s}`,
+      color: hasBrilliant ? SettingsHelper.BRILLIANT_COLOR : (userScore >= 0 ? '#22c55e' : '#ef4444'),
+      analysis: { ...data, evaluation: userScore, settings: currentSettings }
+    });
+  }
+}
+
 // ─── Send FEN to backend via background proxy ──────────────────
 async function sendFen(fen, isWhiteBottom) {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -285,28 +345,7 @@ async function sendFen(fen, isWhiteBottom) {
         return;
       }
 
-      const data = response.data;
-      if (!data?.bestMoves?.length) return;
-
-      const analysisTurn = (data.fen?.split(' ')[1]) || 'w';
-      const userColor    = getUserColor();
-
-      if (analysisTurn === userColor) {
-        lastDrawnFen = data.fen;
-        const rect    = getBoardRect();
-        const flipped = isBoardFlipped();
-        if (rect) drawArrows(data.bestMoves, rect, flipped);
-
-        const userScore = data.evaluation;
-        const s = (Math.abs(userScore) / 100).toFixed(1);
-        safeSend({
-          type: 'UPDATE_BADGE',
-          text: `${userScore >= 0 ? '+' : '-'}${s}`,
-          color: userScore >= 0 ? '#22c55e' : '#ef4444',
-          analysis: { ...data, evaluation: userScore }
-        });
-      }
-
+      applyAnalysis(response.data, false);
       lastSentOk = true;
       return;
     } catch (e) {
@@ -329,7 +368,13 @@ function ensureOverlay() {
   svg.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483640;overflow:visible;';
 
   const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-  [['ca0', '#22c55e'], ['ca1', '#84cc16'], ['ca2', '#94a3b8']].forEach(([id, col]) => {
+  const markers = [
+    ['ca0', '#22c55e'],
+    ['ca1', '#84cc16'],
+    ['ca2', '#94a3b8'],
+    ['cab', SettingsHelper.BRILLIANT_COLOR],
+  ];
+  markers.forEach(([id, col]) => {
     const mk = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
     mk.setAttribute('id', id); mk.setAttribute('markerWidth', '8');
     mk.setAttribute('markerHeight', '6'); mk.setAttribute('refX', '7');
@@ -359,15 +404,18 @@ function sqXY(file, rank, rect, flipped) {
   return { x: rect.left + (col + 0.5) * w, y: rect.top + (row + 0.5) * h };
 }
 
-function drawArrows(moves, rect, flipped) {
+function drawArrows(arrows, rect, flipped) {
   const svg = ensureOverlay();
   clearArrows();
-  const colors = ['#22c55e', '#84cc16', '#94a3b8'];
-  const widths = [10, 7, 5];
-  const alphas = [0.90, 0.65, 0.38];
 
-  moves.slice(0, 3).forEach((mi, i) => {
-    const mv = mi.move || '';
+  // Paint secondary arrows first, best & brilliant arrows on top
+  const ordered = [
+    ...arrows.filter(a => !a.brilliant).reverse(),
+    ...arrows.filter(a => a.brilliant),
+  ];
+
+  ordered.forEach((a) => {
+    const mv = a.move || '';
     if (mv.length < 4) return;
     const from = sqXY(mv[0], mv[1], rect, flipped);
     const to   = sqXY(mv[2], mv[3], rect, flipped);
@@ -375,24 +423,110 @@ function drawArrows(moves, rect, flipped) {
     const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     c.setAttribute('cx', from.x); c.setAttribute('cy', from.y);
     c.setAttribute('r', rect.width / 16 * 0.48);
-    c.setAttribute('fill', 'none'); c.setAttribute('stroke', colors[i]);
-    c.setAttribute('stroke-width', '3'); c.setAttribute('stroke-opacity', alphas[i] * 0.7);
+    c.setAttribute('fill', 'none'); c.setAttribute('stroke', a.color);
+    c.setAttribute('stroke-width', '3'); c.setAttribute('stroke-opacity', a.alpha * 0.7);
     svg.appendChild(c);
 
     const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     ln.setAttribute('x1', from.x); ln.setAttribute('y1', from.y);
     ln.setAttribute('x2', to.x);   ln.setAttribute('y2', to.y);
-    ln.setAttribute('stroke', colors[i]);
-    ln.setAttribute('stroke-width', widths[i]);
-    ln.setAttribute('stroke-opacity', alphas[i]);
+    ln.setAttribute('stroke', a.color);
+    ln.setAttribute('stroke-width', String(a.width));
+    ln.setAttribute('stroke-opacity', String(a.alpha));
     ln.setAttribute('stroke-linecap', 'round');
-    ln.setAttribute('marker-end', `url(#ca${i})`);
+    ln.setAttribute('marker-end', `url(#${a.marker})`);
     svg.appendChild(ln);
   });
 }
 
 // ─────────────────────────────────────────────────────────────
-// POLL /latest -> draw arrows for user's moves
+// COMPACT HINT BOX (outside the board, unobtrusive corner text)
+// ─────────────────────────────────────────────────────────────
+function ensureHintBox() {
+  if (hintBox && document.body.contains(hintBox)) return hintBox;
+  document.getElementById('kazak-hint-box')?.remove();
+
+  const el = document.createElement('div');
+  el.id = 'kazak-hint-box';
+  el.style.cssText = [
+    'position:fixed',
+    'pointer-events:none',
+    'z-index:2147483641',
+    'background:rgba(15,17,23,0.90)',
+    'color:#f1f5f9',
+    'border:1px solid rgba(255,255,255,0.16)',
+    'border-radius:8px',
+    'padding:6px 10px',
+    'font-family:"Segoe UI",system-ui,monospace',
+    'font-size:13px',
+    'font-weight:600',
+    'line-height:1.35',
+    'letter-spacing:0.2px',
+    'box-shadow:0 4px 14px rgba(0,0,0,0.38)',
+    'white-space:nowrap',
+    'user-select:none',
+  ].join(';');
+  document.body.appendChild(el);
+  hintBox = el;
+  return el;
+}
+
+function clearHintBox() {
+  if (hintBox) {
+    hintBox.remove();
+    hintBox = null;
+  } else {
+    document.getElementById('kazak-hint-box')?.remove();
+  }
+}
+
+function renderHintBox(hint, boardRect) {
+  if (!hint || (!hint.text && !hint.brilliantText)) {
+    clearHintBox();
+    return;
+  }
+
+  const box = ensureHintBox();
+  box.textContent = '';
+
+  const hasBrilliant = !!(hint.brilliant || hint.brilliantText);
+  box.style.borderColor = hasBrilliant
+    ? 'rgba(168,85,247,0.72)'
+    : 'rgba(255,255,255,0.16)';
+
+  if (hint.text) {
+    const primary = document.createElement('div');
+    primary.textContent = hint.brilliant ? `✨ ${hint.text}` : hint.text;
+    primary.style.color = hint.brilliant ? SettingsHelper.BRILLIANT_COLOR : '#86efac';
+    box.appendChild(primary);
+  }
+
+  if (hint.brilliantText) {
+    const secondary = document.createElement('div');
+    secondary.textContent = `✨ ${hint.brilliantText}`;
+    secondary.style.color = SettingsHelper.BRILLIANT_COLOR;
+    secondary.style.marginTop = '2px';
+    box.appendChild(secondary);
+  }
+
+  const measured = box.getBoundingClientRect();
+  const pos = SettingsHelper.pickHintCorner(
+    boardRect,
+    { width: window.innerWidth, height: window.innerHeight },
+    { width: measured.width || 140, height: measured.height || 34 },
+    14
+  );
+  box.style.left = `${Math.round(pos.left)}px`;
+  box.style.top  = `${Math.round(pos.top)}px`;
+}
+
+function clearOverlay() {
+  clearArrows();
+  clearHintBox();
+}
+
+// ─────────────────────────────────────────────────────────────
+// POLL /latest -> apply live settings & draw for user's moves
 // ─────────────────────────────────────────────────────────────
 async function pollAndDraw() {
   if (!isEnabled || !ctxOk()) return;
@@ -410,34 +544,18 @@ async function pollAndDraw() {
     });
 
     if (!response || response.status === 204 || response.error || !response.data) return;
-    const data = response.data;
-    if (!data?.bestMoves?.length) return;
-
-    const analysisTurn = (data.fen?.split(' ')[1]) || 'w';
-    const userColor    = getUserColor();
-
-    if (analysisTurn !== userColor) {
-      clearArrows();
-      return;
-    }
-
-    if (data.fen === lastDrawnFen) return;
-    lastDrawnFen = data.fen;
-
-    const rect    = getBoardRect();
-    const flipped = isBoardFlipped();
-    if (rect) drawArrows(data.bestMoves, rect, flipped);
-
-    const userScore = data.evaluation;
-    const s = (Math.abs(userScore) / 100).toFixed(1);
-    safeSend({
-      type: 'UPDATE_BADGE',
-      text: `${userScore >= 0 ? '+' : '-'}${s}`,
-      color: userScore >= 0 ? '#22c55e' : '#ef4444',
-      analysis: { ...data, evaluation: userScore }
-    });
+    applyAnalysis(response.data, false);
   } catch (_) {}
 }
+
+// Reposition arrows / compact hint box cleanly when viewport resizes
+window.addEventListener('resize', () => {
+  if (!isEnabled || !lastAnalysis) return;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (isEnabled && lastAnalysis) applyAnalysis(lastAnalysis, true);
+  }, 150);
+});
 
 // ─────────────────────────────────────────────────────────────
 // CORE: board changed -> read & send FEN
@@ -508,8 +626,18 @@ function attachObserver() {
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   try {
     if (msg?.type === 'TOGGLE') {
-      isEnabled = msg.enabled;
-      if (!isEnabled) { lastFen = ''; clearArrows(); }
+      isEnabled = !!msg.enabled;
+      if (!isEnabled) {
+        lastFen = '';
+        lastRenderSig = '';
+        lastAnalysis = null;
+        clearOverlay();
+      } else {
+        lastFen = '';
+        lastRenderSig = '';
+        onBoardChanged();
+        pollAndDraw();
+      }
       reply({ ok: true, isEnabled });
     } else if (msg?.type === 'GET_STATUS') {
       const r = readBoard();
@@ -521,7 +649,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         userColor     : getUserColor(),
         activeColor   : getActiveColor(),
         isUserTurn    : isUserTurn(),
-        plyCount      : getPlyCount()
+        plyCount      : getPlyCount(),
+        settings      : currentSettings,
       });
     }
   } catch (_) {}

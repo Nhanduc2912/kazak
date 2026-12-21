@@ -74,6 +74,8 @@ public class AnalysisControllerTests
     private sealed class TestBackendFactory : WebApplicationFactory<Program>
     {
         public FakeStockfishService FakeStockfish { get; } = new();
+        private readonly string _settingsPath = Path.Combine(
+            Path.GetTempPath(), $"kazak-test-settings-{Guid.NewGuid():N}.json");
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -83,7 +85,15 @@ public class AnalysisControllerTests
                 services.RemoveAll<StockfishService>();
                 services.RemoveAll<IStockfishService>();
                 services.AddSingleton<IStockfishService>(FakeStockfish);
+                services.RemoveAll<SettingsService>();
+                services.AddSingleton(new SettingsService(NullLogger<SettingsService>.Instance, _settingsPath));
             });
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            try { if (File.Exists(_settingsPath)) File.Delete(_settingsPath); } catch { }
         }
     }
 
@@ -95,11 +105,14 @@ public class AnalysisControllerTests
         var cache = new FenCacheService(config);
         var evaluator = new EvaluationService();
         var state = new AnalysisStateService();
+        var settingsPath = Path.Combine(Path.GetTempPath(), $"kazak-ctrl-settings-{Guid.NewGuid():N}.json");
+        var settings = new SettingsService(NullLogger<SettingsService>.Instance, settingsPath);
         var controller = new AnalysisController(
             stockfish,
             cache,
             evaluator,
             state,
+            settings,
             new NoOpHubContext(),
             NullLogger<AnalysisController>.Instance)
         {

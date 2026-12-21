@@ -4,20 +4,21 @@ Thank you for contributing to `kazak`! This guide describes repository conventio
 
 ## Scope & Architecture
 
-- **Core** (`brain-backend` + `chrome-extension`) must remain self-contained, zero-prerequisite on setup, and free of Node.js or Python dependencies.
-- **Optional modules** (`overlay-ui`, `vision-module`) must remain decoupled from the default `START_HERE` path.
+- **Core** (`brain-backend`, `desktop-app/Kazak.Desktop`, and `chrome-extension`) must remain self-contained, zero-prerequisite on setup, and free of Node.js or Python dependencies.
+- **Optional module** (`vision-module`) must remain decoupled from the default `START_HERE` path.
 
 ## Branch & Commit Conventions
 
 Use focused topic branches and [Conventional Commits](https://www.conventionalcommits.org/):
 
 - `feat(backend): ...` — new backend feature
+- `feat(desktop): ...` — Avalonia desktop app changes
 - `feat(extension): ...` — Chrome extension changes
 - `fix(...): ...` — bug fixes
 - `test(...): ...` — test additions or improvements
 - `chore(...): ...` / `docs(...): ...` / `ci(...): ...`
 
-Keep runtime artifacts (`.dotnet/`, `brain-backend/Engine/*`, `venv/`, `node_modules/`, `bin/`, `obj/`, `.env`, PID files) out of Git.
+Keep runtime artifacts (`.dotnet/`, `brain-backend/Engine/*`, `venv/`, `bin/`, `obj/`, `.env`, `.kazak-launcher`, PID files) out of Git.
 
 ## Line Endings, Encoding & Script Safety Rules
 
@@ -38,13 +39,13 @@ CI enforces strict formatting and safety checks across all scripts:
 
 4. **Safe Process Management**:
    - Never use blanket process kills (`taskkill /F /IM dotnet.exe`, `taskkill /F /IM node.exe`, `taskkill /F /IM python.exe`, `pkill dotnet`, or `pkill node`).
-   - Always track spawned PIDs (`.backend.pid`, `.kazak.pids`) or filter specifically on `BrainBackend` / `brain-backend`.
+   - Always track spawned PIDs (`.backend.pid`, `.kazak.pids`) or filter specifically to processes belonging to the current repository path.
 
 ## Local Verification Commands (Matching CI)
 
 Run these checks before opening a pull request:
 
-### 1. Backend Build & Tests (.NET 9)
+### 1. Solution Build & Tests (.NET 9 — Backend + Desktop App)
 
 ```bash
 dotnet restore kazak.sln
@@ -81,12 +82,9 @@ Get-ChildItem -Filter *.ps1 | ForEach-Object {
 }
 ```
 
-### 4. Optional Modules (if touched)
+### 4. Optional Module (`vision-module`, if touched)
 
 ```bash
-# overlay-ui lint & production build
-cd overlay-ui && npm ci && npm run lint && npm run build
-
 # vision-module Python syntax check
 python3 -m py_compile vision-module/*.py vision-module/utils/*.py
 ```
