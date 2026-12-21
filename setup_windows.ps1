@@ -5,7 +5,7 @@
 .DESCRIPTION
     Detects or installs .NET 9 SDK, downloads OS/CPU-appropriate Stockfish 17
     (with AVX2 detection and automatic non-AVX2 fallback), builds brain-backend
-    in Release configuration, and generates .env if absent.
+    and Kazak.Desktop in Release configuration, and generates .env if absent.
 #>
 [CmdletBinding()]
 param(
@@ -306,27 +306,49 @@ if ((Test-Path $stockfishExe) -and (Test-StockfishUci $stockfishExe)) {
 }
 
 # -----------------------------------------------------------------------------
-# Step 4: Restore & Build brain-backend (Release)
+# Step 4: Restore & Build brain-backend & Kazak.Desktop (Release)
 # -----------------------------------------------------------------------------
-Write-Step "4/5 - Restore & Build brain-backend (Release)"
+Write-Step "4/5 - Restore & Build brain-backend & Kazak.Desktop (Release)"
 
 $csprojPath = Join-Path $ScriptDir "brain-backend\brain-backend.csproj"
-Write-INFO "Running dotnet restore..."
+Write-INFO "Running dotnet restore for brain-backend..."
 & $dotnetExe restore $csprojPath
 if ($LASTEXITCODE -ne 0) {
-    Write-ERR "dotnet restore failed."
+    Write-ERR "dotnet restore failed for brain-backend."
     Invoke-PauseIfInteractive
     exit 1
 }
 
-Write-INFO "Running dotnet build -c Release --no-restore..."
+Write-INFO "Running dotnet build -c Release --no-restore for brain-backend..."
 & $dotnetExe build $csprojPath -c Release --no-restore
 if ($LASTEXITCODE -ne 0) {
-    Write-ERR "dotnet build failed."
+    Write-ERR "dotnet build failed for brain-backend."
     Invoke-PauseIfInteractive
     exit 1
 }
 Write-OK "brain-backend Release build succeeded."
+
+$desktopCsprojPath = Join-Path $ScriptDir "desktop-app\Kazak.Desktop\Kazak.Desktop.csproj"
+if (Test-Path $desktopCsprojPath) {
+    Write-INFO "Running dotnet restore for Kazak.Desktop..."
+    & $dotnetExe restore $desktopCsprojPath
+    if ($LASTEXITCODE -ne 0) {
+        Write-ERR "dotnet restore failed for Kazak.Desktop."
+        Invoke-PauseIfInteractive
+        exit 1
+    }
+
+    Write-INFO "Running dotnet build -c Release --no-restore for Kazak.Desktop..."
+    & $dotnetExe build $desktopCsprojPath -c Release --no-restore
+    if ($LASTEXITCODE -ne 0) {
+        Write-ERR "dotnet build failed for Kazak.Desktop."
+        Invoke-PauseIfInteractive
+        exit 1
+    }
+    Write-OK "Kazak.Desktop Release build succeeded."
+} else {
+    Write-WARN "Desktop app project not found at $desktopCsprojPath; skipping desktop build."
+}
 
 # -----------------------------------------------------------------------------
 # Step 5: Generate .env if absent
@@ -371,9 +393,9 @@ if (Test-Path $envFile) {
 
 Write-Host ""
 Write-Host "Setup complete!" -ForegroundColor Green
-Write-Host "  1. Start Core backend:   START_HERE.bat" -ForegroundColor Cyan
-Write-Host "  2. Stop Core backend:    STOP_HERE.bat" -ForegroundColor Cyan
-Write-Host "  3. Chrome Extension:     chrome://extensions/ -> Load unpacked -> chrome-extension\" -ForegroundColor Cyan
+Write-Host "  1. Start kazak (Lite or Desktop App): START_HERE.bat" -ForegroundColor Cyan
+Write-Host "  2. Stop kazak:                        STOP_HERE.bat" -ForegroundColor Cyan
+Write-Host "  3. Chrome Extension:                  chrome://extensions/ -> Load unpacked -> chrome-extension\" -ForegroundColor Cyan
 Write-Host ""
 
 Invoke-PauseIfInteractive

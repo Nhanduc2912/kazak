@@ -7,6 +7,7 @@ if /I "%~1"=="-q" set "QUIET=1"
 if /I "%CI%"=="true" set "QUIET=1"
 
 cd /d "%~dp0"
+set "KAZAK_REPO_ROOT=%CD%"
 
 if "%QUIET%"=="0" (
     echo ===================================================
@@ -34,17 +35,20 @@ if exist ".kazak.pids" (
     del /f /q ".kazak.pids" >nul 2>&1
 )
 
-if "%QUIET%"=="0" echo Cleaning up stray kazak processes (scoped to BrainBackend and local Engine)...
+if "%QUIET%"=="0" echo Cleaning up stray kazak processes ^(scoped to this directory^)...
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-    "$repoEngine = [IO.Path]::GetFullPath((Join-Path '%CD%' 'brain-backend\Engine'));" ^
+    "$repoRoot = [IO.Path]::GetFullPath($env:KAZAK_REPO_ROOT).TrimEnd('\') + '\';" ^
+    "$repoEngine = [IO.Path]::GetFullPath((Join-Path $repoRoot 'brain-backend\Engine'));" ^
     "$procs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue;" ^
     "foreach ($p in $procs) {" ^
     "  $name = [string]$p.Name;" ^
     "  $cmd = [string]$p.CommandLine;" ^
     "  $exe = [string]$p.ExecutablePath;" ^
-    "  if ($name -ieq 'BrainBackend.exe') {" ^
+    "  if ($name -ieq 'BrainBackend.exe' -and $exe -and $exe.StartsWith($repoRoot, [StringComparison]::OrdinalIgnoreCase)) {" ^
     "    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue;" ^
-    "  } elseif ($name -ieq 'dotnet.exe' -and ($cmd -match 'brain-backend|BrainBackend')) {" ^
+    "  } elseif ($name -ieq 'Kazak.Desktop.exe' -and $exe -and $exe.StartsWith($repoRoot, [StringComparison]::OrdinalIgnoreCase)) {" ^
+    "    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue;" ^
+    "  } elseif ($name -ieq 'dotnet.exe' -and $cmd -and ($cmd.IndexOf($repoRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0) -and ($cmd -match 'brain-backend|BrainBackend')) {" ^
     "    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue;" ^
     "  } elseif ($name -ieq 'stockfish.exe' -and $exe -and $exe.StartsWith($repoEngine, [StringComparison]::OrdinalIgnoreCase)) {" ^
     "    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue;" ^
