@@ -1,0 +1,98 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Kazak.Desktop.ViewModels"
+        x:Class="Kazak.Desktop.Views.MiniHintWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{Binding L[MiniWindowTitle]}"
+        Width="270"
+        SizeToContent="Height"
+        CanResize="False"
+        Topmost="True"
+        SystemDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        WindowStartupLocation="Manual">
+
+  <Border Classes="mini-card"
+          Classes.brilliant="{Binding HasBrilliantMove}"
+          PointerPressed="OnDragPointerPressed">
+    <StackPanel Spacing="6">
+      <!-- Top Row -->
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Ellipse Classes="status-dot" Classes.online="{Binding IsBackendOnline}" />
+          <TextBlock Text="kazak"
+                     FontSize="11"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+          <Border IsVisible="{Binding HasBrilliantMove}"
+                  Background="{DynamicResource BrilliantAccentBrush}"
+                  CornerRadius="4"
+                  Padding="5,1">
+            <TextBlock Text="!!"
+                       FontSize="10"
+                       FontWeight="Bold"
+                       Foreground="#FFFFFF" />
+          </Border>
+        </StackPanel>
+
+        <Button Grid.Column="1"
+                Content="×"
+                FontSize="13"
+                FontWeight="Bold"
+                Padding="6,0"
+                MinHeight="20"
+                MinWidth="22"
+                Background="Transparent"
+                BorderThickness="0"
+                Foreground="{DynamicResource MutedTextBrush}"
+                ToolTip.Tip="{Binding L[MiniCloseTooltip]}"
+                Click="OnCloseClicked" />
+      </Grid>
+
+      <!-- Move & Score -->
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBlock IsVisible="{Binding HasAnalysis}"
+                     Text="{Binding BestMoveHintText}"
+                     FontSize="20"
+                     FontWeight="Bold"
+                     FontFamily="Consolas, Cascadia Mono, monospace"
+                     Foreground="{DynamicResource PrimaryTextBrush}" />
+          <TextBlock IsVisible="{Binding HasBestMoveSan}"
+                     Text="{Binding BestMoveSanText}"
+                     FontSize="14"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource AccentBrush}" />
+          <TextBlock IsVisible="{Binding !HasAnalysis}"
+                     Text="{Binding L[MiniWaiting]}"
+                     FontSize="13"
+                     FontStyle="Italic"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+
+        <TextBlock Grid.Column="1"
+                   Text="{Binding EvalScoreText}"
+                   FontSize="16"
+                   FontWeight="Bold"
+                   FontFamily="Consolas, Cascadia Mono, monospace"
+                   Foreground="{DynamicResource PrimaryTextBrush}"
+                   VerticalAlignment="Center" />
+      </Grid>
+
+      <!-- Compact Eval Strip -->
+      <Border BorderBrush="{DynamicResource CardBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="4"
+              ClipToBounds="True">
+        <ProgressBar Classes="eval-bar"
+                     Height="6"
+                     MinHeight="6"
+                     Minimum="0"
+                     Maximum="100"
+                     Value="{Binding WhiteAdvantagePercent}" />
+      </Border>
+    </StackPanel>
+  </Border>
+</Window>

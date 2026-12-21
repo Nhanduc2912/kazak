@@ -1,0 +1,471 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Kazak.Desktop.ViewModels"
+        x:Class="Kazak.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{Binding L[AppTitle]}"
+        Width="490"
+        Height="740"
+        MinWidth="430"
+        MinHeight="580"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}"
+        WindowStartupLocation="CenterScreen">
+
+  <DockPanel Margin="16" LastChildFill="True">
+    <!-- Top Header -->
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="kazak"
+                     FontSize="22"
+                     FontWeight="Bold"
+                     Foreground="{DynamicResource PrimaryTextBrush}" />
+          <Border Background="{DynamicResource AccentTintBrush}"
+                  BorderBrush="{DynamicResource AccentBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="6,2"
+                  VerticalAlignment="Center">
+            <TextBlock Text="v1.1.0"
+                       FontSize="11"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource AccentBrush}" />
+          </Border>
+        </StackPanel>
+        <TextBlock Text="{Binding L[AppSubtitle]}"
+                   FontSize="12"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+      </StackPanel>
+
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button Classes="pill"
+                Classes.active="{Binding IsMiniWindowOpen}"
+                Command="{Binding ToggleMiniWindowCommand}"
+                Content="{Binding L[MiniWindowButton]}"
+                ToolTip.Tip="{Binding L[MiniWindowTooltip]}" />
+        <Button Classes="pill"
+                Command="{Binding ToggleLanguageCommand}"
+                Content="{Binding LanguageSwitchLabel}"
+                ToolTip.Tip="{Binding L[LanguageTooltip]}" />
+        <Button Classes="pill"
+                Command="{Binding ToggleThemeCommand}"
+                Content="{Binding ThemeSwitchLabel}"
+                ToolTip.Tip="{Binding L[ThemeTooltip]}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Scrollable Main Dashboard -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12" Margin="0,0,10,4">
+
+        <!-- 1. Connection Status & Backend Controls (vii-b) -->
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[SectionStatus]}"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding BackendUrl}"
+                         FontSize="11"
+                         FontFamily="Consolas, Cascadia Mono, monospace"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         VerticalAlignment="Center" />
+            </Grid>
+
+            <!-- Status Badges -->
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+              <Border Grid.Column="0"
+                      Background="{DynamicResource SubtleSurfaceBrush}"
+                      CornerRadius="8"
+                      Padding="10,8">
+                <StackPanel Spacing="4">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse Classes="status-dot" Classes.online="{Binding IsBackendOnline}" />
+                    <TextBlock Text="{Binding L[StatusBackend]}"
+                               FontSize="11"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding BackendStatusLabel}"
+                             FontSize="13"
+                             FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Border>
+
+              <Border Grid.Column="1"
+                      Background="{DynamicResource SubtleSurfaceBrush}"
+                      CornerRadius="8"
+                      Padding="10,8">
+                <StackPanel Spacing="4">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse Classes="status-dot" Classes.online="{Binding IsStockfishAlive}" />
+                    <TextBlock Text="{Binding L[StatusStockfish]}"
+                               FontSize="11"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding StockfishStatusLabel}"
+                             FontSize="13"
+                             FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Border>
+
+              <Border Grid.Column="2"
+                      Background="{DynamicResource SubtleSurfaceBrush}"
+                      CornerRadius="8"
+                      Padding="10,8">
+                <StackPanel Spacing="4">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Ellipse Classes="status-dot" Classes.online="{Binding IsExtensionConnected}" />
+                    <TextBlock Text="{Binding L[StatusExtension]}"
+                               FontSize="11"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding ExtensionStatusLabel}"
+                             FontSize="13"
+                             FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Border>
+            </Grid>
+
+            <!-- Start / Stop Buttons -->
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <Button Grid.Column="0"
+                      Classes="primary"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      IsEnabled="{Binding CanStartBackend}"
+                      Command="{Binding StartBackendCommand}"
+                      Content="{Binding L[BtnStartBackend]}" />
+              <Button Grid.Column="1"
+                      Classes="danger"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      IsEnabled="{Binding CanStopBackend}"
+                      Command="{Binding StopBackendCommand}"
+                      Content="{Binding L[BtnStopBackend]}" />
+            </Grid>
+
+            <TextBlock IsVisible="{Binding IsAttachedExternal}"
+                       Text="{Binding L[AttachedNotice]}"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+        </Border>
+
+        <!-- 2. Eval Bar + Score + Compact Hint + Top-3 PV Lines (vii-a, iii, v) -->
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[SectionEval]}"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         VerticalAlignment="Center" />
+              <Border Grid.Column="1"
+                      Background="{DynamicResource SubtleSurfaceBrush}"
+                      CornerRadius="6"
+                      Padding="8,3">
+                <TextBlock Text="{Binding ClassificationText}"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource PrimaryTextBrush}" />
+              </Border>
+            </Grid>
+
+            <!-- Eval Bar & Score -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <Border Grid.Column="0"
+                      BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      ClipToBounds="True"
+                      VerticalAlignment="Center">
+                <ProgressBar Classes="eval-bar"
+                             Minimum="0"
+                             Maximum="100"
+                             Value="{Binding WhiteAdvantagePercent}" />
+              </Border>
+              <TextBlock Grid.Column="1"
+                         Text="{Binding EvalScoreText}"
+                         FontSize="20"
+                         FontWeight="Bold"
+                         FontFamily="Consolas, Cascadia Mono, monospace"
+                         MinWidth="64"
+                         TextAlignment="Right"
+                         VerticalAlignment="Center" />
+            </Grid>
+
+            <!-- Compact Best Move / Brilliant Box -->
+            <Border Classes="hint-box"
+                    Classes.brilliant="{Binding HasBrilliantMove}"
+                    IsVisible="{Binding HasAnalysis}">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="2">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{Binding L[CompactHintLabel]}"
+                               FontSize="11"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <Border IsVisible="{Binding HasBrilliantMove}"
+                            Background="{DynamicResource BrilliantAccentBrush}"
+                            CornerRadius="4"
+                            Padding="5,1">
+                      <TextBlock Text="{Binding L[BrilliantBadge]}"
+                                 FontSize="10"
+                                 FontWeight="Bold"
+                                 Foreground="#FFFFFF" />
+                    </Border>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding BestMoveHintText}"
+                               FontSize="19"
+                               FontWeight="Bold"
+                               FontFamily="Consolas, Cascadia Mono, monospace" />
+                    <TextBlock IsVisible="{Binding HasBestMoveSan}"
+                               Text="{Binding BestMoveSanText}"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource AccentBrush}" />
+                  </StackPanel>
+                </StackPanel>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding BestMoveDepthText}"
+                           FontSize="12"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+
+            <!-- Waiting State -->
+            <TextBlock IsVisible="{Binding !HasAnalysis}"
+                       Text="{Binding L[NoAnalysisYet]}"
+                       FontSize="12"
+                       FontStyle="Italic"
+                       Foreground="{DynamicResource MutedTextBrush}"
+                       Margin="2,4" />
+
+            <!-- Top-3 PV Lines -->
+            <ItemsControl ItemsSource="{Binding TopPvLines}" IsVisible="{Binding HasAnalysis}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="6" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PvLineViewModel">
+                  <Border Classes="pv-row" Classes.brilliant="{Binding IsBrilliant}">
+                    <Grid ColumnDefinitions="34,*,Auto,Auto" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0"
+                                 Text="{Binding RankLabel}"
+                                 FontSize="12"
+                                 FontWeight="Bold"
+                                 Foreground="{DynamicResource MutedTextBrush}"
+                                 VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding MoveText}"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   FontFamily="Consolas, Cascadia Mono, monospace" />
+                        <TextBlock IsVisible="{Binding HasSan}"
+                                   Text="{Binding SanText}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                        <Border IsVisible="{Binding IsBrilliant}"
+                                Background="{DynamicResource BrilliantAccentBrush}"
+                                CornerRadius="4"
+                                Padding="5,1"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="!!"
+                                     FontSize="10"
+                                     FontWeight="Bold"
+                                     Foreground="#FFFFFF" />
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Grid.Column="2"
+                                 Text="{Binding DepthText}"
+                                 FontSize="11"
+                                 Foreground="{DynamicResource MutedTextBrush}"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3"
+                                 Text="{Binding ScoreText}"
+                                 FontSize="13"
+                                 FontWeight="Bold"
+                                 FontFamily="Consolas, Cascadia Mono, monospace"
+                                 MinWidth="52"
+                                 TextAlignment="Right"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <!-- 3. Feature Toggles (i, ii, iii, iv, v) -->
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Text="{Binding L[SectionSettings]}"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+
+            <!-- ii. Show Move Arrows -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Text="{Binding L[ToggleShowArrows]}" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding L[ToggleShowArrowsDesc]}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            IsChecked="{Binding ShowArrows, Mode=TwoWay}"
+                            OnContent=""
+                            OffContent=""
+                            VerticalAlignment="Center" />
+            </Grid>
+
+            <Separator Background="{DynamicResource CardBorderBrush}" Height="1" Margin="0,1" />
+
+            <!-- iv. Best Move Only -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Text="{Binding L[ToggleBestMoveOnly]}" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding L[ToggleBestMoveOnlyDesc]}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            IsChecked="{Binding BestMoveOnly, Mode=TwoWay}"
+                            OnContent=""
+                            OffContent=""
+                            VerticalAlignment="Center" />
+            </Grid>
+
+            <Separator Background="{DynamicResource CardBorderBrush}" Height="1" Margin="0,1" />
+
+            <!-- iii. Compact Hint Mode -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Text="{Binding L[ToggleCompactHint]}" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding L[ToggleCompactHintDesc]}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            IsChecked="{Binding CompactHint, Mode=TwoWay}"
+                            OnContent=""
+                            OffContent=""
+                            VerticalAlignment="Center" />
+            </Grid>
+
+            <Separator Background="{DynamicResource CardBorderBrush}" Height="1" Margin="0,1" />
+
+            <!-- v. Brilliant Search Mode -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{Binding L[ToggleBrilliantMode]}" FontSize="13" FontWeight="SemiBold" />
+                  <Border Background="{DynamicResource BrilliantAccentBrush}"
+                          CornerRadius="4"
+                          Padding="5,1"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="!!" FontSize="10" FontWeight="Bold" Foreground="#FFFFFF" />
+                  </Border>
+                </StackPanel>
+                <TextBlock Text="{Binding L[ToggleBrilliantModeDesc]}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            IsChecked="{Binding BrilliantMode, Mode=TwoWay}"
+                            OnContent=""
+                            OffContent=""
+                            VerticalAlignment="Center" />
+            </Grid>
+
+            <Separator Background="{DynamicResource CardBorderBrush}" Height="1" Margin="0,1" />
+
+            <!-- i. Debug Log Panel -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Text="{Binding L[ToggleDebugLog]}" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding L[ToggleDebugLogDesc]}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            IsChecked="{Binding DebugLog, Mode=TwoWay}"
+                            OnContent=""
+                            OffContent=""
+                            VerticalAlignment="Center" />
+            </Grid>
+
+            <TextBlock IsVisible="{Binding HasSettingsSyncMessage}"
+                       Text="{Binding SettingsSyncMessage}"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource WarningTextBrush}" />
+          </StackPanel>
+        </Border>
+
+        <!-- 4. Collapsible Debug Log Panel (i) -->
+        <Border Classes="card" IsVisible="{Binding DebugLog}">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[SectionDebugLog]}"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         VerticalAlignment="Center" />
+              <Button Grid.Column="1"
+                      Classes="pill"
+                      Command="{Binding ClearLogCommand}"
+                      Content="{Binding L[BtnClearLog]}" />
+            </Grid>
+
+            <Border Background="{DynamicResource LogBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="8"
+                    Height="170">
+              <Grid>
+                <TextBlock IsVisible="{Binding !HasLogLines}"
+                           Text="{Binding L[LogEmpty]}"
+                           FontSize="12"
+                           FontFamily="Consolas, Cascadia Mono, monospace"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           Margin="4" />
+                <ScrollViewer x:Name="LogScrollViewer"
+                              IsVisible="{Binding HasLogLines}"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Auto">
+                  <SelectableTextBlock Text="{Binding LogText}"
+                                       FontSize="11"
+                                       FontFamily="Consolas, Cascadia Mono, monospace"
+                                       Foreground="{DynamicResource LogForegroundBrush}"
+                                       TextWrapping="NoWrap" />
+                </ScrollViewer>
+              </Grid>
+            </Border>
+          </StackPanel>
+        </Border>
+
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

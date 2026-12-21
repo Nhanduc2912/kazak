@@ -1,0 +1,475 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using Kazak.Desktop.Models;
+
+namespace Kazak.Desktop.Services;
+
+public sealed class BackendProcessManager : IBackendProcessManager
+{
+    private readonly AppStartupOptions _options;
+    private readonly IKazakApiClient _apiClient;
+    private readonly object _sync = new();
+
+    private Process? _ownedProcess;
+    private int? _ownedPid;
+    private BackendProcessState _state = BackendProcessState.Stopped;
+    private bool _disposed;
+
+    public BackendProcessManager(AppStartupOptions options, IKazakApiClient apiClient)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
+    }
+
+    public BackendProcessState State
+    {
+        get
+        {
+            lock (_sync)
+                return _state;
+        }
+    }
+
+    public int? OwnedPid
+    {
+        get
+        {
+            lock (_sync)
+                return _ownedPid;
+        }
+    }
+
+    public bool CanStart
+    {
+        get
+        {
+            lock (_sync)
+                return _state == BackendProcessState.Stopped;
+        }
+    }
+
+    public bool CanStop
+    {
+        get
+        {
+            lock (_sync)
+                return _state == BackendProcessState.RunningOwned || _state == BackendProcessState.Starting;
+        }
+    }
+
+    public event Action<BackendProcessState>? StateChanged;
+    public event Action<string>? OutputReceived;
+
+    public async Task<BackendProcessState> StartOrAttachAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_sync)
+        {
+            if (_state is BackendProcessState.RunningOwned or BackendProcessState.AttachedExternal or BackendProcessState.Starting)
+                return _state;
+
+            SetStateLocked(BackendProcessState.Starting);
+        }
+
+        // Attach if a backend is already reachable on the configured URL.
+        if (await _apiClient.IsReachableAsync(cancellationToken).ConfigureAwait(false))
+        {
+            EmitOutput($"[Desktop] Backend already reachable at {_options.BackendUrl} — attached (external process).");
+            lock (_sync)
+            {
+                SetStateLocked(BackendProcessState.AttachedExternal);
+                return _state;
+            }
+        }
+
+        try
+        {
+            var startInfo = BuildStartInfo(_options);
+            var projectPath = Path.Combine(_options.RepoRoot, "brain-backend", "brain-backend.csproj");
+            if (!File.Exists(projectPath))
+            {
+                EmitOutput($"[Desktop] Error: backend project not found at '{projectPath}'.");
+                lock (_sync)
+                {
+                    SetStateLocked(BackendProcessState.Stopped);
+                    return _state;
+                }
+            }
+
+            EmitOutput($"[Desktop] Starting backend: {startInfo.FileName} {string.Join(' ', startInfo.ArgumentList)}");
+            EmitOutput($"[Desktop] WorkingDirectory={startInfo.WorkingDirectory} | ASPNETCORE_URLS={_options.BackendUrl}");
+
+            var process = new Process
+            {
+                StartInfo = startInfo,
+                EnableRaisingEvents = true
+            };
+
+            process.OutputDataReceived += (_, e) =>
+            {
+                if (e.Data != null)
+                    EmitOutput(e.Data);
+            };
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (e.Data != null)
+                    EmitOutput("[ERR] " + e.Data);
+            };
+            process.Exited += (_, _) => OnOwnedProcessExited(process);
+
+            if (!process.Start())
+            {
+                process.Dispose();
+                EmitOutput("[Desktop] Failed to start backend process.");
+                lock (_sync)
+                {
+                    SetStateLocked(BackendProcessState.Stopped);
+                    return _state;
+                }
+            }
+
+            var pid = process.Id;
+            lock (_sync)
+            {
+                _ownedProcess = process;
+                _ownedPid = pid;
+                SetStateLocked(BackendProcessState.RunningOwned);
+            }
+
+            WritePidFile(_options.RepoRoot, pid);
+            EmitOutput($"[Desktop] Backend started (PID={pid}), tracked in .backend.pid.");
+
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
+            return BackendProcessState.RunningOwned;
+        }
+        catch (Exception ex)
+        {
+            EmitOutput($"[Desktop] Exception while starting backend: {ex.Message}");
+            lock (_sync)
+            {
+                SetStateLocked(BackendProcessState.Stopped);
+                return _state;
+            }
+        }
+    }
+
+    public async Task StopOwnedAsync(CancellationToken cancellationToken = default)
+    {
+        Process? procToStop;
+        int? pidToStop;
+
+        lock (_sync)
+        {
+            if (_state == BackendProcessState.AttachedExternal)
+            {
+                EmitOutput("[Desktop] Backend is external (attached); not stopping processes owned outside this app.");
+                return;
+            }
+
+            if (_ownedProcess == null)
+            {
+                SetStateLocked(BackendProcessState.Stopped);
+                return;
+            }
+
+            procToStop = _ownedProcess;
+            pidToStop = _ownedPid;
+            _ownedProcess = null;
+            _ownedPid = null;
+            SetStateLocked(BackendProcessState.Stopping);
+        }
+
+        await Task.Run(() =>
+        {
+            try
+            {
+                if (!procToStop.HasExited)
+                {
+                    EmitOutput($"[Desktop] Stopping owned backend process tree (PID={pidToStop})...");
+                    procToStop.Kill(entireProcessTree: true);
+                    procToStop.WaitForExit(3000);
+                }
+            }
+            catch (Exception ex)
+            {
+                EmitOutput($"[Desktop] Error stopping backend PID={pidToStop}: {ex.Message}");
+            }
+            finally
+            {
+                procToStop.Dispose();
+                if (pidToStop.HasValue)
+                {
+                    CleanupPidFileIfOwned(_options.RepoRoot, pidToStop.Value);
+                }
+            }
+        }, cancellationToken).ConfigureAwait(false);
+
+        lock (_sync)
+        {
+            SetStateLocked(BackendProcessState.Stopped);
+        }
+
+        EmitOutput("[Desktop] Owned backend stopped.");
+    }
+
+    public void MarkExternalReachability(bool isReachable)
+    {
+        lock (_sync)
+        {
+            if (_ownedProcess != null)
+                return;
+
+            if (isReachable && _state == BackendProcessState.Stopped)
+            {
+                SetStateLocked(BackendProcessState.AttachedExternal);
+            }
+            else if (!isReachable && _state == BackendProcessState.AttachedExternal)
+            {
+                SetStateLocked(BackendProcessState.Stopped);
+            }
+        }
+    }
+
+    internal static ProcessStartInfo BuildStartInfo(AppStartupOptions options)
+    {
+        var repoRoot = options.RepoRoot;
+        var (dotnetExe, localDotnetDir) = ResolveDotnetExecutable(repoRoot);
+        var projectRelPath = Path.Combine("brain-backend", "brain-backend.csproj");
+        var releaseDll = Path.Combine(repoRoot, "brain-backend", "bin", "Release", "net9.0", "BrainBackend.dll");
+        var hasReleaseBuild = File.Exists(releaseDll);
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = dotnetExe,
+            WorkingDirectory = repoRoot,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        startInfo.ArgumentList.Add("run");
+        if (hasReleaseBuild)
+        {
+            startInfo.ArgumentList.Add("--no-build");
+        }
+        startInfo.ArgumentList.Add("--no-launch-profile");
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add("Release");
+        startInfo.ArgumentList.Add("--project");
+        startInfo.ArgumentList.Add(projectRelPath);
+        startInfo.ArgumentList.Add("--");
+        startInfo.ArgumentList.Add("--urls");
+        startInfo.ArgumentList.Add(options.BackendUrl);
+
+        // Load .env into child process environment (same behavior as START_HERE.bat).
+        var dotEnv = RepoLocator.LoadDotEnv(repoRoot);
+        foreach (var kvp in dotEnv)
+        {
+            if (!string.IsNullOrWhiteSpace(kvp.Key))
+            {
+                startInfo.Environment[kvp.Key] = kvp.Value;
+            }
+        }
+
+        // Honor .dotnet bootstrap when present.
+        if (!string.IsNullOrEmpty(localDotnetDir))
+        {
+            startInfo.Environment["DOTNET_ROOT"] = localDotnetDir;
+            var currentPath = startInfo.Environment.TryGetValue("PATH", out var envPath)
+                ? envPath
+                : Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+            var sep = Path.PathSeparator;
+            startInfo.Environment["PATH"] = string.IsNullOrEmpty(currentPath)
+                ? localDotnetDir
+                : $"{localDotnetDir}{sep}{currentPath}";
+        }
+
+        // Ensure ASPNETCORE_URLS matches the configured backend URL.
+        startInfo.Environment["ASPNETCORE_URLS"] = options.BackendUrl;
+
+        return startInfo;
+    }
+
+    internal static (string Executable, string? LocalDotnetDir) ResolveDotnetExecutable(string repoRoot)
+    {
+        var exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
+        var localDotnetDir = Path.Combine(repoRoot, ".dotnet");
+        var localDotnetExe = Path.Combine(localDotnetDir, exeName);
+        if (File.Exists(localDotnetExe))
+            return (localDotnetExe, localDotnetDir);
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrEmpty(localAppData))
+            {
+                var userDotnet = Path.Combine(localAppData, "Microsoft", "dotnet", "dotnet.exe");
+                if (File.Exists(userDotnet) && !IsDotnetOnPath())
+                    return (userDotnet, null);
+            }
+        }
+
+        return ("dotnet", null);
+    }
+
+    private static bool IsDotnetOnPath()
+    {
+        var pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(pathEnv))
+            return false;
+
+        var exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
+        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(dir.Trim(), exeName)))
+                    return true;
+            }
+            catch
+            {
+                // Ignore malformed PATH entries.
+            }
+        }
+
+        return false;
+    }
+
+    internal static void WritePidFile(string repoRoot, int pid)
+    {
+        try
+        {
+            var pidPath = Path.Combine(repoRoot, ".backend.pid");
+            File.WriteAllText(pidPath, pid.ToString(CultureInfo.InvariantCulture), Encoding.ASCII);
+        }
+        catch
+        {
+            // Non-fatal if repo directory is read-only.
+        }
+    }
+
+    internal static void CleanupPidFileIfOwned(string repoRoot, int ownedPid)
+    {
+        try
+        {
+            var pidPath = Path.Combine(repoRoot, ".backend.pid");
+            if (!File.Exists(pidPath))
+                return;
+
+            var content = File.ReadAllText(pidPath, Encoding.ASCII).Trim();
+            if (int.TryParse(content, NumberStyles.Integer, CultureInfo.InvariantCulture, out var filePid) &&
+                filePid == ownedPid)
+            {
+                File.Delete(pidPath);
+            }
+        }
+        catch
+        {
+            // Non-fatal cleanup error.
+        }
+    }
+
+    private void OnOwnedProcessExited(Process exitedProcess)
+    {
+        int? exitCode = null;
+        try
+        {
+            exitCode = exitedProcess.ExitCode;
+        }
+        catch
+        {
+            // Ignore if process already disposed.
+        }
+
+        int? pidToClean = null;
+        var shouldTransition = false;
+
+        lock (_sync)
+        {
+            if (ReferenceEquals(_ownedProcess, exitedProcess))
+            {
+                pidToClean = _ownedPid;
+                _ownedProcess = null;
+                _ownedPid = null;
+                if (_state != BackendProcessState.Stopping)
+                {
+                    SetStateLocked(BackendProcessState.Stopped);
+                    shouldTransition = true;
+                }
+            }
+        }
+
+        if (pidToClean.HasValue)
+        {
+            CleanupPidFileIfOwned(_options.RepoRoot, pidToClean.Value);
+        }
+
+        if (shouldTransition)
+        {
+            EmitOutput($"[Desktop] Backend process exited (code={exitCode?.ToString(CultureInfo.InvariantCulture) ?? "?"}).");
+        }
+    }
+
+    private void SetStateLocked(BackendProcessState newState)
+    {
+        if (_state == newState)
+            return;
+
+        _state = newState;
+        StateChanged?.Invoke(newState);
+    }
+
+    private void EmitOutput(string line)
+    {
+        OutputReceived?.Invoke(line);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        Process? procToStop;
+        int? pidToStop;
+
+        lock (_sync)
+        {
+            procToStop = _ownedProcess;
+            pidToStop = _ownedPid;
+            _ownedProcess = null;
+            _ownedPid = null;
+            _state = BackendProcessState.Stopped;
+        }
+
+        if (procToStop != null)
+        {
+            try
+            {
+                if (!procToStop.HasExited)
+                {
+                    procToStop.Kill(entireProcessTree: true);
+                    procToStop.WaitForExit(2000);
+                }
+            }
+            catch
+            {
+                // Best-effort shutdown on exit.
+            }
+            finally
+            {
+                procToStop.Dispose();
+                if (pidToStop.HasValue)
+                {
+                    CleanupPidFileIfOwned(_options.RepoRoot, pidToStop.Value);
+                }
+            }
+        }
+    }
+}
