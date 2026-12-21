@@ -1,6 +1,6 @@
 # kazak — Chrome Extension (MV3)
 
-Reads live board positions directly from the DOM on **Chess.com** and **Lichess**, sends FEN updates to the local `brain-backend` (`http://localhost:5000`), and draws SVG best-move arrows directly over the board.
+Reads live board positions directly from the DOM on **Chess.com** and **Lichess**, sends FEN updates to the local `brain-backend` (`http://localhost:5000`), and displays move hints according to the live settings configured in the kazak desktop app.
 
 ## Installation (Load Unpacked)
 
@@ -11,21 +11,29 @@ Reads live board positions directly from the DOM on **Chess.com** and **Lichess*
 
 ## Usage
 
-1. Start the local backend with `START_HERE.bat` (Windows) or `./START_HERE.sh` (Linux/macOS).
+1. Start kazak with `START_HERE.bat` (Windows — Lite or Desktop App mode) or `./START_HERE.sh` (Linux/macOS).
 2. Open a game on **Chess.com** or **Lichess**.
-3. Click the **kazak** extension icon to verify engine status (`Stockfish Online`), evaluation score, and top 3 moves.
-4. On your turn, up to 3 recommended move arrows are rendered directly on the board.
+3. Click the **kazak** extension icon to verify Backend/Stockfish status, read-only mode flags, evaluation score, and top moves.
+4. Live display modes (echoed by the backend from the desktop app settings):
+   - **Show Arrows**: off hides all board arrows and hints.
+   - **Best Move Only**: draws only the PV #1 arrow instead of MultiPV arrows.
+   - **Compact Hint**: draws no board arrows; displays an unobtrusive text box in a page corner outside the board (e.g. `e2 → e4 (e4)`).
+   - **Brilliant Mode**: highlights any flagged `brilliantMove` in purple (`#a855f7`) on the board arrow or compact hint text.
 
 ## Architecture
 
 ```text
 Chess.com / Lichess DOM
-  → content.js (FEN extraction + SVG arrows)
-  → background.js (MV3 service worker proxy)
-  → POST http://localhost:5000/api/analyze
+  → kazak-settings.js (pure settings & overlay planner)
+  → content.js (FEN extraction + SVG arrows / corner hint box)
+  → background.js (MV3 service worker proxy, adds X-Kazak-Client: extension)
+  → http://localhost:5000/api/*
   → brain-backend (Stockfish)
 ```
 
-- `GET http://localhost:5000/api/analyze/status` — Engine health and cache stats (`popup.js`)
-- `GET http://localhost:5000/api/analyze/latest` — Latest analysis result (`popup.js` & `background.js`)
-- `POST http://localhost:5000/api/analyze/reset` — Reset per-game evaluation state on new game (`background.js`)
+All backend calls go through `background.js` with the `X-Kazak-Client: extension` header:
+- `POST http://localhost:5000/api/analyze` — Analyze current FEN
+- `GET http://localhost:5000/api/analyze/latest` — Latest analysis result + echoed `settings`
+- `POST http://localhost:5000/api/analyze/reset` — Reset per-game state on new game
+- `GET http://localhost:5000/api/analyze/status` — Backend & Stockfish health (`popup.js`)
+- `GET http://localhost:5000/api/settings` — Read-only mode flags (`popup.js`)
