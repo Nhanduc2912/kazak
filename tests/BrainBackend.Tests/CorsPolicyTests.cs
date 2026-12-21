@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BrainBackend.Tests;
 
@@ -20,6 +21,9 @@ public class CorsPolicyTests
 
     private sealed class TestCorsFactory : WebApplicationFactory<Program>
     {
+        private readonly string _settingsPath = Path.Combine(
+            Path.GetTempPath(), $"kazak-cors-settings-{Guid.NewGuid():N}.json");
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
@@ -28,7 +32,15 @@ public class CorsPolicyTests
                 services.RemoveAll<StockfishService>();
                 services.RemoveAll<IStockfishService>();
                 services.AddSingleton<IStockfishService>(new StubStockfishService());
+                services.RemoveAll<SettingsService>();
+                services.AddSingleton(new SettingsService(NullLogger<SettingsService>.Instance, _settingsPath));
             });
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            try { if (File.Exists(_settingsPath)) File.Delete(_settingsPath); } catch { }
         }
     }
 
@@ -109,5 +121,47 @@ public class CorsPolicyTests
         var signalRResponse = await client.SendAsync(signalRRequest);
 
         Assert.False(signalRResponse.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
+    [Theory]
+    [InlineData("chrome-extension://abcdefghijklmnopabcdefghijklmnop")]
+    [InlineData("http://localhost:5173")]
+    [InlineData("http://127.0.0.1:3000")]
+    public async Task HttpCors_PreflightPutAndExtensionHeader_AllowedForPermittedOrigins(string origin)
+    {
+        using var factory = new TestCorsFactory();
+        using var client = factory.CreateClient();
+
+        using var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/settings");
+        preflight.Headers.Add("Origin", origin);
+        preflight.Headers.Add("Access-Control-Request-Method", "PUT");
+        preflight.Headers.Add("Access-Control-Request-Headers", "content-type, x-kazak-client");
+
+        var response = await client.SendAsync(preflight);
+
+        Assert.True(response.Headers.TryGetValues("Access-Control-Allow-Origin", out var origins));
+        Assert.Contains(origin, origins);
+        Assert.True(response.Headers.TryGetValues("Access-Control-Allow-Methods", out var methods));
+        Assert.Contains("PUT", string.Join(",", methods), StringComparison.OrdinalIgnoreCase);
+        Assert.True(response.Headers.TryGetValues("Access-Control-Allow-Headers", out var headers));
+        Assert.Contains("x-kazak-client", string.Join(",", headers), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("https://evil.com")]
+    [InlineData("https://chess.com")]
+    public async Task HttpCors_PreflightPutAndExtensionHeader_BlockedForDisallowedOrigins(string origin)
+    {
+        using var factory = new TestCorsFactory();
+        using var client = factory.CreateClient();
+
+        using var preflight = new HttpRequestMessage(HttpMethod.Options, "/api/settings");
+        preflight.Headers.Add("Origin", origin);
+        preflight.Headers.Add("Access-Control-Request-Method", "PUT");
+        preflight.Headers.Add("Access-Control-Request-Headers", "content-type, x-kazak-client");
+
+        var response = await client.SendAsync(preflight);
+
+        Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
     }
 }
