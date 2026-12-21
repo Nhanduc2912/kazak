@@ -35,7 +35,12 @@ public class StockfishService : IStockfishService, IDisposable
     private readonly int _threads;
     private readonly int _hashMb;
     private readonly int _timeoutMs;
+    private readonly int _brilliantMultiPv;
+    private readonly int _brilliantDepth;
+    private readonly int _brilliantMoveTimeMs;
+    private readonly int _brilliantTimeoutMs;
     private readonly string _enginePath;
+    private int _activeMultiPv;
 
     public bool IsAlive => _process is { HasExited: false } && !_isRestarting && !_disposed;
     public bool IsRestarting => _isRestarting;
@@ -51,14 +56,47 @@ public class StockfishService : IStockfishService, IDisposable
         _threads = config.GetValue("Stockfish:Threads", 4);
         _hashMb = config.GetValue("Stockfish:HashMB", 256);
         _timeoutMs = config.GetValue("Stockfish:TimeoutMs", 5000);
+        _brilliantMultiPv = config.GetValue("Stockfish:BrilliantMultiPV", Math.Max(_multiPv, 5));
+        _brilliantDepth = config.GetValue("Stockfish:BrilliantDepth", Math.Max(_depth + 4, 16));
+        _brilliantMoveTimeMs = config.GetValue("Stockfish:BrilliantMoveTimeMs", Math.Max(_moveTimeMs * 3, 1800));
+        _brilliantTimeoutMs = config.GetValue("Stockfish:BrilliantTimeoutMs", Math.Max(_timeoutMs, 10000));
         _enginePath = config.GetValue("Stockfish:EnginePath", "") ?? string.Empty;
+        _activeMultiPv = _multiPv;
 
         _logger.LogInformation(
-            "[StockfishService] Initializing with config -> MultiPV={MultiPV} | Depth={Depth} | MoveTime={MoveTime}ms | Threads={Threads} | Hash={Hash}MB | Timeout={Timeout}ms",
-            _multiPv, _depth, _moveTimeMs, _threads, _hashMb, _timeoutMs);
+            "[StockfishService] Initializing with config -> MultiPV={MultiPV} (Brilliant={BMultiPV}) | Depth={Depth} (Brilliant={BDepth}) | MoveTime={MoveTime}ms (Brilliant={BMoveTime}ms) | Threads={Threads} | Hash={Hash}MB | Timeout={Timeout}ms",
+            _multiPv, _brilliantMultiPv, _depth, _brilliantDepth, _moveTimeMs, _brilliantMoveTimeMs, _threads, _hashMb, _timeoutMs);
 
         StartProcess();
     }
+
+    public readonly record struct SearchParameters(int MultiPv, int Depth, int MoveTimeMs, int TimeoutMs);
+
+    public static SearchParameters ComputeSearchParameters(
+        int baseMultiPv,
+        int baseDepth,
+        int baseMoveTimeMs,
+        int baseTimeoutMs,
+        bool brilliantMode,
+        int? brilliantMultiPv = null,
+        int? brilliantDepth = null,
+        int? brilliantMoveTimeMs = null,
+        int? brilliantTimeoutMs = null)
+    {
+        if (!brilliantMode)
+            return new SearchParameters(baseMultiPv, baseDepth, baseMoveTimeMs, baseTimeoutMs);
+
+        return new SearchParameters(
+            MultiPv: brilliantMultiPv ?? Math.Max(baseMultiPv, 5),
+            Depth: brilliantDepth ?? Math.Max(baseDepth + 4, 16),
+            MoveTimeMs: brilliantMoveTimeMs ?? Math.Max(baseMoveTimeMs * 3, 1800),
+            TimeoutMs: brilliantTimeoutMs ?? Math.Max(baseTimeoutMs, 10000));
+    }
+
+    internal SearchParameters ResolveSearchParameters(bool brilliantMode) => ComputeSearchParameters(
+        _multiPv, _depth, _moveTimeMs, _timeoutMs,
+        brilliantMode,
+        _brilliantMultiPv, _brilliantDepth, _brilliantMoveTimeMs, _brilliantTimeoutMs);
 
     public static string BuildGoCommand(int depth, int moveTimeMs)
         => UciParser.BuildGoCommand(depth, moveTimeMs);
@@ -236,6 +274,7 @@ public class StockfishService : IStockfishService, IDisposable
             SendCommand("uci");
             WaitForResponse(channel, "uciok", 3000);
             SendCommand($"setoption name MultiPV value {_multiPv}");
+            _activeMultiPv = _multiPv;
             SendCommand($"setoption name Threads value {_threads}");
             SendCommand($"setoption name Hash value {_hashMb}");
             SendCommand("isready");
@@ -337,7 +376,10 @@ public class StockfishService : IStockfishService, IDisposable
         }
     }
 
-    public async Task<List<MoveInfo>?> AnalyzeAsync(string fen, CancellationToken ct = default)
+    public Task<List<MoveInfo>?> AnalyzeAsync(string fen, CancellationToken ct = default)
+        => AnalyzeAsync(fen, brilliantMode: false, ct);
+
+    public async Task<List<MoveInfo>?> AnalyzeAsync(string fen, bool brilliantMode, CancellationToken ct = default)
     {
         if (ct.IsCancellationRequested)
         {
@@ -392,7 +434,7 @@ public class StockfishService : IStockfishService, IDisposable
             try
             {
                 linkedCt.ThrowIfCancellationRequested();
-                return await AnalyzeInternalAsync(fen, linkedCt);
+                return await AnalyzeInternalAsync(fen, brilliantMode, linkedCt);
             }
             finally
             {
@@ -417,7 +459,7 @@ public class StockfishService : IStockfishService, IDisposable
         }
     }
 
-    private async Task<List<MoveInfo>?> AnalyzeInternalAsync(string fen, CancellationToken ct)
+    private async Task<List<MoveInfo>?> AnalyzeInternalAsync(string fen, bool brilliantMode, CancellationToken ct)
     {
         var channel = _stdoutChannel;
         var stdin = _stdin;
@@ -428,9 +470,16 @@ public class StockfishService : IStockfishService, IDisposable
         }
 
         var sw = Stopwatch.StartNew();
+        var searchParams = ResolveSearchParameters(brilliantMode);
 
         try
         {
+            if (_activeMultiPv != searchParams.MultiPv)
+            {
+                SendCommand($"setoption name MultiPV value {searchParams.MultiPv}");
+                _activeMultiPv = searchParams.MultiPv;
+            }
+
             // Sync with isready and discard any leftover info/bestmove lines before starting search
             SendCommand("isready");
             var ready = await WaitForReadyOkAsync(channel, 1000, ct);
@@ -441,16 +490,16 @@ public class StockfishService : IStockfishService, IDisposable
                 return null;
             }
 
-            var goCommand = BuildGoCommand(_depth, _moveTimeMs);
+            var goCommand = BuildGoCommand(searchParams.Depth, searchParams.MoveTimeMs);
             SendCommand($"position fen {fen}");
             SendCommand(goCommand);
 
             _logger.LogDebug(
-                "[StockfishService] Search started | FEN: {Fen} | Cmd: {Cmd} | Timeout={Timeout}ms",
-                fen, goCommand, _timeoutMs);
+                "[StockfishService] Search started | Brilliant={Brilliant} | MultiPV={MultiPV} | FEN: {Fen} | Cmd: {Cmd} | Timeout={Timeout}ms",
+                brilliantMode, searchParams.MultiPv, fen, goCommand, searchParams.TimeoutMs);
 
             var results = new Dictionary<int, MoveInfo>();
-            using var timeoutCts = new CancellationTokenSource(_timeoutMs);
+            using var timeoutCts = new CancellationTokenSource(searchParams.TimeoutMs);
             using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
 
             var timedOut = false;
@@ -490,7 +539,7 @@ public class StockfishService : IStockfishService, IDisposable
                 timedOut = true;
                 _logger.LogWarning(
                     "[StockfishService] Search timeout reached ({Timeout}ms) for FEN: {Fen} | Partial PVs: {Count}",
-                    _timeoutMs, fen, results.Count);
+                    searchParams.TimeoutMs, fen, results.Count);
                 SendCommand("stop");
                 await DrainUntilBestMoveAsync(channel, 500);
             }
@@ -614,6 +663,10 @@ public class StockfishService : IStockfishService, IDisposable
             multiPv = _multiPv,
             depth = _depth,
             moveTimeMs = _moveTimeMs,
+            brilliantMultiPv = _brilliantMultiPv,
+            brilliantDepth = _brilliantDepth,
+            brilliantMoveTimeMs = _brilliantMoveTimeMs,
+            brilliantTimeoutMs = _brilliantTimeoutMs,
             threads = _threads,
             hashMb = _hashMb,
             timeoutMs = _timeoutMs,

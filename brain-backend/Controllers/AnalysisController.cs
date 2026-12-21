@@ -17,6 +17,7 @@ public class AnalysisController : ControllerBase
     private readonly FenCacheService _cache;
     private readonly EvaluationService _evaluator;
     private readonly AnalysisStateService _state;
+    private readonly SettingsService _settings;
     private readonly IHubContext<ChessHub> _hubContext;
     private readonly ILogger<AnalysisController> _logger;
 
@@ -25,6 +26,7 @@ public class AnalysisController : ControllerBase
         FenCacheService cache,
         EvaluationService evaluator,
         AnalysisStateService state,
+        SettingsService settings,
         IHubContext<ChessHub> hubContext,
         ILogger<AnalysisController> logger)
     {
@@ -32,6 +34,7 @@ public class AnalysisController : ControllerBase
         _cache = cache;
         _evaluator = evaluator;
         _state = state;
+        _settings = settings;
         _hubContext = hubContext;
         _logger = logger;
     }
@@ -42,6 +45,7 @@ public class AnalysisController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Analyze([FromBody] AnalysisRequest? request)
     {
+        RecordExtensionIfPresent();
         var sw = Stopwatch.StartNew();
         var reqNum = _state.IncrementTotalRequests();
 
@@ -74,17 +78,21 @@ public class AnalysisController : ControllerBase
             return StatusCode(503, new { error = "Stockfish engine is unavailable.", restarting = false });
         }
 
-        var fenHash = ComputeSha256(request.Fen);
-        if (_cache.TryGet(fenHash, out var cached) && cached != null)
+        var currentSettings = _settings.Get();
+        var brilliantMode = currentSettings.BrilliantMode;
+        var cacheKey = ComputeCacheKey(request.Fen, brilliantMode);
+
+        if (_cache.TryGet(cacheKey, out var cached) && cached != null)
         {
             var cacheHits = _state.IncrementCacheHits();
             _logger.LogInformation(
-                "[AnalysisController] Cache HIT | Hash={Hash} | Class={Class} | Score={Score} | Elapsed={Elapsed}ms | HitRate={Rate:P0}",
-                fenHash[..8], cached.Classification, cached.Evaluation,
+                "[AnalysisController] Cache HIT | Hash={Hash} | Brilliant={Brilliant} | Class={Class} | Score={Score} | Elapsed={Elapsed}ms | HitRate={Rate:P0}",
+                cacheKey[..8], brilliantMode, cached.Classification, cached.Evaluation,
                 sw.ElapsedMilliseconds,
                 reqNum > 0 ? (double)cacheHits / reqNum : 0);
 
             var response = cached.CloneWithContext(request.Bbox, request.IsWhiteBottom);
+            response.Settings = currentSettings.Clone();
             _state.SupersedeWithCachedResult(response);
             await ChessHub.BroadcastAnalysis(_hubContext, response);
             return Ok(response);
@@ -95,7 +103,7 @@ public class AnalysisController : ControllerBase
 
         try
         {
-            var moves = await _stockfish.AnalyzeAsync(request.Fen, linkedToken);
+            var moves = await _stockfish.AnalyzeAsync(request.Fen, brilliantMode, linkedToken);
 
             if (moves == null || moves.Count == 0)
             {
@@ -112,7 +120,10 @@ public class AnalysisController : ControllerBase
                 return StatusCode(500, new { error = "Stockfish analysis failed or timed out." });
             }
 
-            var currentScore = moves[0].Score;
+            var clonedMoves = moves.Select(m => m.Clone()).ToList();
+            var brilliantMove = BrilliantMoveDetector.AnnotateMoves(request.Fen, clonedMoves, brilliantMode);
+
+            var currentScore = clonedMoves[0].Score;
             var parts = request.Fen.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var activeColor = parts.Length > 1 ? parts[1] : "w";
             var activeScore = activeColor == "b" ? -currentScore : currentScore;
@@ -120,13 +131,17 @@ public class AnalysisController : ControllerBase
             var isUserTurn = (request.IsWhiteBottom && activeColor == "w") || (!request.IsWhiteBottom && activeColor == "b");
             var userScore = isUserTurn ? activeScore : -activeScore;
 
+            var latestSettings = _settings.Get();
             var result = new AnalysisResult
             {
-                BestMoves = moves.Select(m => m.Clone()).ToList(),
+                BestMoves = clonedMoves,
                 Evaluation = activeScore,
                 Bbox = (request.Bbox ?? new BoardBBox()).Clone(),
                 IsWhiteBottom = request.IsWhiteBottom,
-                Fen = request.Fen
+                Fen = request.Fen,
+                BrilliantMode = brilliantMode,
+                BrilliantMove = brilliantMove,
+                Settings = latestSettings
             };
 
             if (!_state.CompleteAnalysis(generationId, result, userScore, _evaluator))
@@ -138,13 +153,14 @@ public class AnalysisController : ControllerBase
                 return StatusCode(499, new { status = "cancelled", message = "Analysis superseded by a newer position." });
             }
 
-            _cache.Set(fenHash, result);
+            _cache.Set(cacheKey, result);
             await ChessHub.BroadcastAnalysis(_hubContext, result);
 
             var okCount = _state.IncrementAnalysisOk();
             _logger.LogInformation(
-                "[AnalysisController] Analysis OK | Score={Score} | Class={Class} | BestMove={Move} | PVs={Count} | Elapsed={Elapsed}ms | TotalOK={Total}",
-                currentScore, result.Classification, moves[0].Move, moves.Count,
+                "[AnalysisController] Analysis OK | Score={Score} | Class={Class} | BestMove={Move} | Brilliant={Brilliant} | PVs={Count} | Elapsed={Elapsed}ms | TotalOK={Total}",
+                currentScore, result.Classification, clonedMoves[0].Move,
+                brilliantMove?.Move ?? "-", clonedMoves.Count,
                 sw.ElapsedMilliseconds, okCount);
 
             return Ok(result);
@@ -175,9 +191,11 @@ public class AnalysisController : ControllerBase
     [HttpGet("status")]
     public IActionResult Status()
     {
+        RecordExtensionIfPresent();
         var uptime = DateTime.UtcNow - _state.ServiceStart;
         var total = _state.TotalRequests;
         var cacheHits = _state.CacheHits;
+        var (extConnected, extLastSeenUtc) = _state.GetExtensionStatus();
 
         return Ok(new
         {
@@ -185,6 +203,11 @@ public class AnalysisController : ControllerBase
             cacheEntries = _cache.Count,
             timestamp = DateTime.UtcNow,
             uptime = uptime.ToString(@"hh\:mm\:ss"),
+            extension = new
+            {
+                connected = extConnected,
+                lastSeenUtc = extLastSeenUtc
+            },
             requests = new
             {
                 total,
@@ -203,10 +226,12 @@ public class AnalysisController : ControllerBase
     [HttpGet("diagnostics")]
     public IActionResult Diagnostics()
     {
+        RecordExtensionIfPresent();
         var uptime = DateTime.UtcNow - _state.ServiceStart;
         var total = _state.TotalRequests;
         var cacheHits = _state.CacheHits;
         var analysisOk = _state.AnalysisOk;
+        var (extConnected, extLastSeenUtc) = _state.GetExtensionStatus();
 
         _logger.LogDebug("[AnalysisController] Diagnostics requested");
         return Ok(new
@@ -217,6 +242,11 @@ public class AnalysisController : ControllerBase
                 uptimeSeconds = (int)uptime.TotalSeconds,
                 startedAt = _state.ServiceStart,
                 lastAnalysis = _state.GetLatest()?.Classification,
+            },
+            extension = new
+            {
+                connected = extConnected,
+                lastSeenUtc = extLastSeenUtc
             },
             requests = new
             {
@@ -242,9 +272,12 @@ public class AnalysisController : ControllerBase
     [HttpGet("latest")]
     public IActionResult Latest()
     {
+        RecordExtensionIfPresent();
         var latest = _state.GetLatest();
         if (latest == null)
             return NoContent();
+
+        latest.Settings = _settings.Get();
         return Ok(latest);
     }
 
@@ -252,6 +285,7 @@ public class AnalysisController : ControllerBase
     [HttpPost("reset")]
     public IActionResult Reset()
     {
+        RecordExtensionIfPresent();
         _state.Reset();
         _cache.Clear();
         _logger.LogInformation(
@@ -261,8 +295,18 @@ public class AnalysisController : ControllerBase
         return Ok(new { status = "reset" });
     }
 
-    private static string ComputeSha256(string input)
+    private void RecordExtensionIfPresent()
     {
+        if (HttpContext?.Request?.Headers.TryGetValue(AnalysisStateService.ClientHeaderName, out var client) == true &&
+            client.ToString().Trim().Equals(AnalysisStateService.ExtensionClientValue, StringComparison.OrdinalIgnoreCase))
+        {
+            _state.RecordExtensionSeen();
+        }
+    }
+
+    private static string ComputeCacheKey(string fen, bool brilliantMode)
+    {
+        var input = brilliantMode ? $"{fen}|brilliant=1" : $"{fen}|brilliant=0";
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }
