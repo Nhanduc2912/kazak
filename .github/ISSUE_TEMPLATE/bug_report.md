@@ -21,7 +21,7 @@ What you expected to happen.
 - OS & architecture: (e.g., Windows 11 x64, Ubuntu 24.04 x64, macOS Apple Silicon)
 - `.NET SDK` (`dotnet --list-sdks` or bootstrapped `.dotnet`):
 - Chrome version (if extension issue):
-- Module affected: `setup` / `brain-backend` / `chrome-extension` / `overlay-ui` / `vision-module`
+- Module affected: `setup` / `brain-backend` / `desktop-app` / `chrome-extension` / `vision-module`
 
 ## Logs / Screenshots
 Paste relevant terminal output or browser console logs here.

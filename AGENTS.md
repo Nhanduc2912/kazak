@@ -1,0 +1,36 @@
+# kazak — Project Instructions & Agent Rules
+
+This repository (`f:\kazak`) is the canonical workspace for **kazak** — an open-source (MIT), zero-prerequisite Stockfish chess analysis assistant with an Avalonia (.NET 9) Windows desktop app and Chrome extension.
+
+All planning, architecture decisions, feature development, and testing for `kazak` live in this workspace. See [`ROADMAP.md`](./ROADMAP.md) for current release status and upcoming work.
+
+## Repository Layout
+
+- `brain-backend/` — ASP.NET Core (.NET 9) + SignalR analysis server (`Kazak.BrainBackend`) wrapping Stockfish 17 (`GET/PUT /api/settings`, `POST /api/analyze`, `GET /api/status`, SignalR hub).
+- `desktop-app/Kazak.Desktop/` — Avalonia (.NET 9) Windows desktop app (live eval bar, top-3 PV, debug logs, move-arrow toggles, compact hint + always-on-top `MiniHintWindow`, brilliant-move mode `#a855f7`, Light/Dark theme, VI/EN i18n, backend process lifecycle).
+- `chrome-extension/` — Manifest V3 Chrome extension for Chess.com and Lichess (`X-Kazak-Client: extension`, live settings sync, board arrows, outside-board compact hint `#kazak-hint-box`, purple brilliant highlight).
+- `vision-module/` — Optional Python board-vision module (kept optional; core workflow does not depend on it).
+- `tests/` — Unit & integration tests (`BrainBackend.Tests`, `Kazak.Desktop.Tests`).
+- `scripts/` — Setup/bootstrap helper scripts.
+- Root lifecycle scripts: `setup_windows.ps1`, `setup_linux.sh`, `START_HERE.bat`, `START_HERE.sh`, `STOP_HERE.bat`, `STOP_HERE.sh`.
+
+## Hard Scope Boundaries
+
+- **Never implement auto-play or automated board input**: Do not add automatic move execution, simulated mouse clicks/keystrokes on Chess.com or Lichess, or humanized/anti-cheat evasion delays. `kazak` is strictly an analysis and visual-hint assistant.
+- **GitHub remote (`origin` → `https://github.com/Nhanduc2912/kazak.git`)**: Never push to remote unless explicitly requested by the user.
+
+## Engineering & CI Invariants
+
+- **Zero-prerequisite setup**: Running `setup_windows.ps1` / `setup_linux.sh` must bootstrap a local `.NET 9` SDK (`.dotnet/`) and Stockfish 17 (`brain-backend/Engine/`, with non-AVX2 fallback) cleanly on machines without preinstalled toolchains.
+- **Script encoding & syntax (enforced by CI)**:
+  - `*.ps1`: UTF-8 **with BOM** (`0xEF 0xBB 0xBF`), CRLF line endings, valid PowerShell AST.
+  - `*.sh`: LF line endings only (no `\r`), Bash 3.2+ compatible (macOS stock bash), passes `bash -n`.
+  - `*.bat`: CRLF line endings.
+- **Process & port safety**:
+  - Never issue blanket process kills (`taskkill /F /IM dotnet.exe` or `node.exe`). Always manage only PIDs recorded in `.backend.pid` / `.kazak.pids`.
+  - Run automated E2E/integration backend instances on non-default ports (`5101+`) so an active user backend on port `5000` is never disrupted.
+- **Verification before committing**:
+  - `dotnet build kazak.sln -c Release` (0 warnings, 0 errors)
+  - `dotnet test kazak.sln -c Release` (all tests green)
+  - `node --check` on all `chrome-extension/*.js`
+  - PowerShell AST check on `*.ps1`, `bash -n` on `*.sh`
