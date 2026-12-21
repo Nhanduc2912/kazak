@@ -1,10 +1,10 @@
 /**
  * kazak — Popup JS
- * Handles UI updates and communicates with content script.
+ * Displays backend/Stockfish status, read-only mode flags, and live analysis.
+ * All backend requests are proxied via background.js (which attaches X-Kazak-Client: extension).
  */
 
-const BACKEND_STATUS_URL = 'http://localhost:5000/api/analyze/status';
-const BACKEND_LATEST_URL = 'http://localhost:5000/api/analyze/latest';
+const SettingsHelper = globalThis.KazakSettings;
 
 // Suppress known Chrome extension lifecycle errors in popup context
 window.addEventListener('unhandledrejection', ev => {
@@ -25,13 +25,17 @@ const CLASS_EMOJI = {
   'Inaccuracy': '⚠️', 'Mistake': '❌', 'Blunder': '💀',
 };
 
-let engineOnline = false;
+let backendOnline = false;
+let engineOnline  = false;
+let lastAnalysisSig = '';
 
 // ─────────────────────────────────────────────────────────────
 // DOM elements
 // ─────────────────────────────────────────────────────────────
 const engineDot    = document.getElementById('engineDot');
 const engineStatus = document.getElementById('engineStatus');
+const boardStatus  = document.getElementById('boardStatus');
+const modesGrid    = document.getElementById('modesGrid');
 const mainContent  = document.getElementById('mainContent');
 const toggleSwitch = document.getElementById('toggleSwitch');
 const toggleLabel  = document.getElementById('toggleLabel');
@@ -46,27 +50,66 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
+function sendBg(msg) {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage(msg, (res) => {
+        if (chrome.runtime.lastError) {
+          resolve({ error: chrome.runtime.lastError.message });
+        } else {
+          resolve(res || null);
+        }
+      });
+    } catch (err) {
+      resolve({ error: err?.message || String(err) });
+    }
+  });
+}
+
 // ─────────────────────────────────────────────────────────────
-// Check backend health
+// Render read-only mode flags
+// ─────────────────────────────────────────────────────────────
+function renderModes(settings, available) {
+  if (!modesGrid) return;
+  const items = SettingsHelper.describeModes(settings);
+  modesGrid.innerHTML = items.map((item) => {
+    const isBrilliant = item.key === 'brilliantMode';
+    const stateClass = !available ? 'off' : (item.on ? 'on' : 'off');
+    const stateText  = !available ? '—' : (item.on ? 'ON' : 'OFF');
+    return `
+      <div class="mode-pill ${isBrilliant ? 'brilliant ' : ''}${stateClass}" title="${escapeHtml(item.label)} (read-only)">
+        <span>${escapeHtml(item.label)}</span>
+        <span class="mode-state">${stateText}</span>
+      </div>`;
+  }).join('');
+}
+
+// ─────────────────────────────────────────────────────────────
+// Check backend & Stockfish health + current settings
 // ─────────────────────────────────────────────────────────────
 async function checkEngineStatus() {
-  try {
-    const resp = await fetch(BACKEND_STATUS_URL, { signal: AbortSignal.timeout(1500) });
-    if (resp.ok) {
-      const data = await resp.json();
-      engineOnline = !!data.stockfishAlive;
-      engineDot.className = 'dot ' + (engineOnline ? 'green' : 'yellow');
-      engineStatus.textContent = engineOnline
-        ? `Stockfish Online • ${data.cacheEntries} cached`
-        : 'Backend reachable — Stockfish starting...';
-      return;
+  const res = await sendBg({ type: 'STATUS_REQUEST' });
+  if (res?.ok && res.data) {
+    const data = res.data;
+    backendOnline = true;
+    engineOnline = !!data.stockfishAlive;
+    engineDot.className = 'dot ' + (engineOnline ? 'green' : 'yellow');
+    engineStatus.textContent = engineOnline
+      ? `Backend Online • Stockfish Ready (${data.cacheEntries ?? 0} cached)`
+      : 'Backend Online • Stockfish Starting...';
+
+    const settingsRes = await sendBg({ type: 'SETTINGS_REQUEST' });
+    if (settingsRes?.ok && settingsRes.data) {
+      renderModes(settingsRes.data, true);
     }
-  } catch (_) {
-    // Backend offline
+    return;
   }
+
+  backendOnline = false;
   engineOnline = false;
   engineDot.className = 'dot red';
-  engineStatus.textContent = 'Backend offline — run START_HERE';
+  engineStatus.textContent = 'Backend Offline • Stockfish Unavailable';
+  renderModes(null, false);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -75,17 +118,31 @@ async function checkEngineStatus() {
 function renderAnalysis(analysis) {
   if (!analysis) return;
 
+  if (analysis.settings) {
+    renderModes(analysis.settings, true);
+  }
+
   const color = CLASS_COLORS[analysis.classification] || '#94a3b8';
   const emoji = CLASS_EMOJI[analysis.classification] || '';
-  const scorePawns = (analysis.evaluation / 100).toFixed(2);
-  const sign = analysis.evaluation >= 0 ? '+' : '';
+  const evalCp = typeof analysis.evaluation === 'number' ? analysis.evaluation : 0;
+  const scorePawns = (evalCp / 100).toFixed(2);
+  const sign = evalCp >= 0 ? '+' : '';
 
-  const movesHtml = (analysis.bestMoves || []).slice(0, 3).map((m, i) => `
-    <div class="move-row ${i === 0 ? 'best' : 'alt'}">
-      <span class="move-name" style="color: ${i === 0 ? '#86efac' : '#cbd5e1'}">${escapeHtml(m.move)}</span>
-      <span class="move-score">${m.score >= 0 ? '+' : ''}${(m.score / 100).toFixed(2)}</span>
-    </div>
-  `).join('');
+  const moves = SettingsHelper.collectPopupMoves(analysis);
+  const movesHtml = moves.map((m) => {
+    const rowClass = m.isBrilliant ? 'brilliant' : (m.isBest ? 'best' : 'alt');
+    const moveColor = m.isBrilliant
+      ? SettingsHelper.BRILLIANT_COLOR
+      : (m.isBest ? '#86efac' : '#cbd5e1');
+    const prefix = m.isBrilliant ? '✨ ' : '';
+    const uciText = SettingsHelper.formatUci(m.move) || m.move;
+    const sanHtml = m.san ? `<span class="move-san">(${escapeHtml(m.san)})</span>` : '';
+    return `
+      <div class="move-row ${rowClass}">
+        <span class="move-name" style="color: ${moveColor}">${prefix}${escapeHtml(uciText)}${sanHtml}</span>
+        <span class="move-score">${m.score >= 0 ? '+' : ''}${(m.score / 100).toFixed(2)}</span>
+      </div>`;
+  }).join('');
 
   mainContent.innerHTML = `
     <div class="content">
@@ -133,11 +190,13 @@ toggleSwitch.addEventListener('change', async () => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// Listen for real-time analysis from background/content
+// Listen for real-time analysis from background/content (sync)
 // ─────────────────────────────────────────────────────────────
 chrome.runtime.onMessage.addListener((msg) => {
+  if (!toggleSwitch.checked) return false;
   if (msg?.type === 'ANALYSIS_RESULT' || msg?.type === 'FEN_UPDATE') {
     if (msg.analysis) {
+      lastAnalysisSig = SettingsHelper.overlaySignature(msg.analysis, msg.analysis.settings, false);
       renderAnalysis(msg.analysis);
     } else if (msg.fen && waitingMsg) {
       waitingMsg.textContent = 'Position detected. Analyzing...';
@@ -158,6 +217,7 @@ async function checkBoardStatus() {
     const isChessSite = url.includes('chess.com') || url.includes('lichess.org');
 
     if (!isChessSite) {
+      boardStatus.textContent = '';
       mainContent.innerHTML = `
         <div class="no-board">
           <strong>⚠️ Not on a chess site</strong>
@@ -169,11 +229,20 @@ async function checkBoardStatus() {
     const response = await chrome.tabs.sendMessage(tab.id, { type: 'GET_STATUS' });
     if (!response) return;
 
+    if (typeof response.isEnabled === 'boolean') {
+      toggleSwitch.checked = response.isEnabled;
+      toggleLabel.textContent = response.isEnabled ? 'On' : 'Off';
+    }
+
+    if (response.settings && backendOnline) {
+      renderModes(response.settings, true);
+    }
+
     if (response.boardDetected) {
       const colorIcon  = response.userColor === 'w' ? '♞' : '♚';
       const colorLabel = response.userColor === 'w' ? 'White' : 'Black';
       const turnLabel  = response.isUserTurn ? '🟢 Your turn' : '⏳ Opponent thinking...';
-      engineStatus.textContent = `Stockfish Online • Playing ${colorLabel} ${colorIcon} • ${turnLabel}`;
+      boardStatus.textContent = `Playing ${colorLabel} ${colorIcon} • ${turnLabel}`;
 
       if (!response.isUserTurn) {
         mainContent.innerHTML = `
@@ -183,6 +252,7 @@ async function checkBoardStatus() {
           </div>`;
       }
     } else {
+      boardStatus.textContent = '';
       mainContent.innerHTML = `
         <div class="no-board">
           <strong>⚠️ Board not detected</strong>
@@ -190,6 +260,7 @@ async function checkBoardStatus() {
         </div>`;
     }
   } catch (_) {
+    boardStatus.textContent = '';
     mainContent.innerHTML = `
       <div class="no-board">
         <strong>⚠️ Not ready</strong>
@@ -201,22 +272,20 @@ async function checkBoardStatus() {
 // ─────────────────────────────────────────────────────────────
 // Poll /api/analyze/latest every 800ms for fresh analysis
 // ─────────────────────────────────────────────────────────────
-let lastFenSeen = '';
-
 async function pollForResult() {
-  if (!engineOnline) return;
-  try {
-    const resp = await fetch(BACKEND_LATEST_URL, {
-      signal: AbortSignal.timeout(1000)
-    });
-    if (resp.status === 204 || !resp.ok) return;
-    const analysis = await resp.json();
-    if (analysis && analysis.fen !== lastFenSeen) {
-      lastFenSeen = analysis.fen;
-      renderAnalysis(analysis);
-    }
-  } catch (_) {
-    // Backend offline
+  if (!engineOnline || !toggleSwitch.checked) return;
+  const res = await sendBg({ type: 'LATEST_REQUEST' });
+  if (!res?.ok || !res.data) return;
+
+  const analysis = res.data;
+  if (analysis.settings) {
+    renderModes(analysis.settings, true);
+  }
+
+  const sig = SettingsHelper.overlaySignature(analysis, analysis.settings, false);
+  if (sig && sig !== lastAnalysisSig) {
+    lastAnalysisSig = sig;
+    renderAnalysis(analysis);
   }
 }
 
@@ -224,8 +293,10 @@ async function pollForResult() {
 // Init
 // ─────────────────────────────────────────────────────────────
 (async function init() {
+  renderModes(null, false);
   await checkEngineStatus();
   await checkBoardStatus();
+  await pollForResult();
 
   setInterval(checkEngineStatus, 3000);
   setInterval(pollForResult, 800);
