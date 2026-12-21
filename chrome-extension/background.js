@@ -2,11 +2,22 @@
  * kazak — Background Service Worker (MV3)
  * Handles badge updates, message routing, and proxies requests to localhost backend
  * to bypass browser Mixed Content (HTTPS -> HTTP) and CORS/CSP restrictions.
+ * Every backend fetch includes the `X-Kazak-Client: extension` header.
  */
 
-const BACKEND_URL = 'http://localhost:5000/api/analyze';
-const LATEST_URL  = 'http://localhost:5000/api/analyze/latest';
-const RESET_URL   = 'http://localhost:5000/api/analyze/reset';
+const BACKEND_BASE = 'http://localhost:5000';
+const BACKEND_URL  = `${BACKEND_BASE}/api/analyze`;
+const LATEST_URL   = `${BACKEND_BASE}/api/analyze/latest`;
+const RESET_URL    = `${BACKEND_BASE}/api/analyze/reset`;
+const STATUS_URL   = `${BACKEND_BASE}/api/analyze/status`;
+const SETTINGS_URL = `${BACKEND_BASE}/api/settings`;
+
+const CLIENT_HEADER = { 'X-Kazak-Client': 'extension' };
+
+function backendFetch(url, options = {}) {
+  const headers = Object.assign({}, CLIENT_HEADER, options.headers || {});
+  return fetch(url, Object.assign({}, options, { headers }));
+}
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.action.setBadgeText({ text: '♟' });
@@ -37,7 +48,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'ANALYZE_REQUEST') {
     (async () => {
       try {
-        const resp = await fetch(BACKEND_URL, {
+        const resp = await backendFetch(BACKEND_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -45,7 +56,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             bbox: msg.bbox,
             isWhiteBottom: msg.isWhiteBottom
           }),
-          signal: AbortSignal.timeout(6000)
+          signal: AbortSignal.timeout(12000)
         });
 
         if (resp.status === 499) {
@@ -74,7 +85,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'LATEST_REQUEST') {
     (async () => {
       try {
-        const resp = await fetch(LATEST_URL, { signal: AbortSignal.timeout(2000) });
+        const resp = await backendFetch(LATEST_URL, { signal: AbortSignal.timeout(2000) });
         if (resp.status === 204) {
           sendResponse({ status: 204 });
           return;
@@ -97,11 +108,49 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'RESET_REQUEST') {
     (async () => {
       try {
-        const resp = await fetch(RESET_URL, {
+        const resp = await backendFetch(RESET_URL, {
           method: 'POST',
           signal: AbortSignal.timeout(2000)
         });
         sendResponse({ ok: resp.ok });
+      } catch (err) {
+        sendResponse({ error: err?.message || String(err) });
+      }
+    })();
+    return true;
+  }
+
+  // Proxy STATUS_REQUEST to brain-backend (used by popup)
+  if (msg.type === 'STATUS_REQUEST') {
+    (async () => {
+      try {
+        const resp = await backendFetch(STATUS_URL, { signal: AbortSignal.timeout(2000) });
+        if (!resp.ok) {
+          sendResponse({ error: `HTTP error ${resp.status}` });
+          return;
+        }
+
+        const data = await resp.json();
+        sendResponse({ ok: true, data });
+      } catch (err) {
+        sendResponse({ error: err?.message || String(err) });
+      }
+    })();
+    return true;
+  }
+
+  // Proxy SETTINGS_REQUEST to brain-backend (used by popup for read-only mode flags)
+  if (msg.type === 'SETTINGS_REQUEST') {
+    (async () => {
+      try {
+        const resp = await backendFetch(SETTINGS_URL, { signal: AbortSignal.timeout(2000) });
+        if (!resp.ok) {
+          sendResponse({ error: `HTTP error ${resp.status}` });
+          return;
+        }
+
+        const data = await resp.json();
+        sendResponse({ ok: true, data });
       } catch (err) {
         sendResponse({ error: err?.message || String(err) });
       }
