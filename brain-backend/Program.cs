@@ -1,5 +1,6 @@
 using BrainBackend.Hubs;
 using BrainBackend.Logging;
+using BrainBackend.Models;
 using BrainBackend.Services;
 using Microsoft.Extensions.Logging.Console;
 
@@ -24,6 +25,8 @@ builder.Services.AddSingleton<IStockfishService>(sp => sp.GetRequiredService<Sto
 builder.Services.AddSingleton<FenCacheService>();
 builder.Services.AddSingleton<AnalysisStateService>();
 builder.Services.AddSingleton<SettingsService>();
+builder.Services.AddSingleton<IOpeningBookService, OpeningBookService>();
+builder.Services.AddSingleton<GameReviewService>();
 builder.Services.AddScoped<EvaluationService>();
 
 // CORS: Restrict both REST API and SignalR to localhost/127.0.0.1, chrome-extension://, and configured extra origins
@@ -71,6 +74,25 @@ builder.Logging.AddFilter("BrainBackend", LogLevel.Debug);
 // 2. Build app
 var app = builder.Build();
 
+// Apply persisted engine options to Stockfish at startup so tuning survives restarts.
+{
+    var savedSettings = app.Services.GetRequiredService<SettingsService>().Get();
+    var hasPersistedEngineOptions =
+        !string.IsNullOrWhiteSpace(savedSettings.EnginePreset) ||
+        savedSettings.EngineThreads.HasValue ||
+        savedSettings.EngineHashMb.HasValue ||
+        savedSettings.EngineDepth.HasValue ||
+        savedSettings.EngineMoveTimeMs.HasValue ||
+        savedSettings.EngineMultiPv.HasValue;
+
+    if (hasPersistedEngineOptions)
+    {
+        var stockfishSvc = app.Services.GetRequiredService<IStockfishService>();
+        var startupOptions = EngineOptions.FromSettings(savedSettings, stockfishSvc.GetActiveOptions());
+        stockfishSvc.ApplyOptionsAsync(startupOptions).GetAwaiter().GetResult();
+    }
+}
+
 if (app.Environment.IsDevelopment())
     app.UseDeveloperExceptionPage();
 
@@ -84,7 +106,7 @@ app.MapHub<ChessHub>("/chessHub").RequireCors("SignalRPolicy");
 app.MapGet("/", () => Results.Ok(new
 {
     service = "Chess Brain Backend",
-    version = "1.1",
+    version = "1.3.0",
     status = "running",
     endpoints = new[]
     {
@@ -95,6 +117,9 @@ app.MapGet("/", () => Results.Ok(new
         "POST /api/analyze/reset",
         "GET  /api/settings",
         "PUT  /api/settings",
+        "GET  /api/review/current",
+        "GET  /api/review/last",
+        "POST /api/review/reset",
         "WS   /chessHub"
     }
 }));

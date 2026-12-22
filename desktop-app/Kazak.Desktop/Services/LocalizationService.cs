@@ -71,7 +71,39 @@ public sealed class LocalizationService : ObservableObject
             ["SettingsSyncError"] = "Không thể lưu cài đặt lên backend.",
             ["MiniWaiting"] = "Đang chờ nước đi...",
             ["MiniPinned"] = "Luôn nổi",
-            ["MiniCloseTooltip"] = "Đóng cửa sổ nhỏ"
+            ["MiniCloseTooltip"] = "Đóng cửa sổ nhỏ",
+
+            ["SectionEngineSettings"] = "Cấu hình Stockfish",
+            ["EnginePresetLabel"] = "Chế độ tìm kiếm (Preset)",
+            ["EnginePresetFast"] = "Nhanh",
+            ["EnginePresetBalanced"] = "Cân bằng",
+            ["EnginePresetDeep"] = "Sâu",
+            ["EnginePresetCustom"] = "Tùy chỉnh",
+            ["EngineThreadsLabel"] = "Luồng CPU (Threads)",
+            ["EngineThreadsUnit"] = "luồng",
+            ["EngineThreadsRecommendedPrefix"] = "Tối đa khuyến nghị:",
+            ["EngineHashLabel"] = "Bộ nhớ Hash (MB)",
+            ["EngineHashHint"] = "16 – 2048 MB (bảng băm Stockfish)",
+            ["EngineDepthLabel"] = "Độ sâu tối đa (Depth)",
+            ["EngineMoveTimeLabel"] = "Thời gian suy nghĩ (ms)",
+            ["EngineApplyNote"] = "Tự động áp dụng qua UCI mà không cần khởi động lại",
+            ["BtnResetEngineDefaults"] = "Mặc định",
+
+            ["OpeningLabel"] = "Khai cuộc",
+            ["OpeningInBook"] = "Trong sách",
+            ["OpeningOutOfBook"] = "Ngoài sách",
+
+            ["BtnReview"] = "Tổng kết",
+            ["ReviewTooltip"] = "Mở hoặc đóng bảng tổng kết ván đấu thụ động",
+            ["SectionGameReview"] = "Tổng kết ván đấu",
+            ["ReviewTabCurrent"] = "Ván hiện tại",
+            ["ReviewTabLast"] = "Ván trước",
+            ["BtnResetReview"] = "Xóa",
+            ["ReviewEmpty"] = "Chưa có nước đi nào được ghi nhận trong ván này.",
+            ["ReviewAccuracyLabel"] = "Độ chính xác",
+            ["ReviewAcplLabel"] = "ACPL",
+            ["ReviewMovesLabel"] = "Số nước",
+            ["ReviewKeyMomentsLabel"] = "Khoảnh khắc đáng chú ý"
         });
 
     private static readonly IReadOnlyDictionary<string, string> EnStrings = new ReadOnlyDictionary<string, string>(
@@ -136,7 +168,39 @@ public sealed class LocalizationService : ObservableObject
             ["SettingsSyncError"] = "Could not save settings to backend.",
             ["MiniWaiting"] = "Waiting for move...",
             ["MiniPinned"] = "Always on top",
-            ["MiniCloseTooltip"] = "Close mini window"
+            ["MiniCloseTooltip"] = "Close mini window",
+
+            ["SectionEngineSettings"] = "Stockfish Engine",
+            ["EnginePresetLabel"] = "Search Preset",
+            ["EnginePresetFast"] = "Fast",
+            ["EnginePresetBalanced"] = "Balanced",
+            ["EnginePresetDeep"] = "Deep",
+            ["EnginePresetCustom"] = "Custom",
+            ["EngineThreadsLabel"] = "CPU Threads",
+            ["EngineThreadsUnit"] = "threads",
+            ["EngineThreadsRecommendedPrefix"] = "Recommended max:",
+            ["EngineHashLabel"] = "Hash Memory (MB)",
+            ["EngineHashHint"] = "16 – 2048 MB (Stockfish transposition table)",
+            ["EngineDepthLabel"] = "Max Depth",
+            ["EngineMoveTimeLabel"] = "Move Time (ms)",
+            ["EngineApplyNote"] = "Applies live via UCI without restarting backend",
+            ["BtnResetEngineDefaults"] = "Reset",
+
+            ["OpeningLabel"] = "Opening",
+            ["OpeningInBook"] = "In book",
+            ["OpeningOutOfBook"] = "Out of book",
+
+            ["BtnReview"] = "Review",
+            ["ReviewTooltip"] = "Toggle passive post-game review summary",
+            ["SectionGameReview"] = "Game Review Summary",
+            ["ReviewTabCurrent"] = "Current Game",
+            ["ReviewTabLast"] = "Last Game",
+            ["BtnResetReview"] = "Reset",
+            ["ReviewEmpty"] = "No moves recorded in this game yet.",
+            ["ReviewAccuracyLabel"] = "Accuracy",
+            ["ReviewAcplLabel"] = "ACPL",
+            ["ReviewMovesLabel"] = "Moves",
+            ["ReviewKeyMomentsLabel"] = "Key Moments"
         });
 
     private string _language = "vi";

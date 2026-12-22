@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -45,12 +45,28 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Check Chrome Extension JS syntax
+      - name: Check Chrome Extension JS syntax & manifest icons
         run: |
+          set -euo pipefail
           for f in chrome-extension/*.js; do
             echo "Checking $f"
             node --check "$f"
           done
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const m = JSON.parse(fs.readFileSync("chrome-extension/manifest.json", "utf8"));
+            if (m.manifest_version !== 3) throw new Error("Expected MV3");
+            const icons = new Set([
+              ...Object.values(m.icons || {}),
+              ...Object.values((m.action && m.action.default_icon) || {})
+            ]);
+            for (const rel of icons) {
+              const p = path.join("chrome-extension", rel);
+              if (!fs.existsSync(p)) throw new Error("Missing icon: " + p);
+            }
+            console.log("Verified manifest.json v" + m.version + " and " + icons.size + " icon(s)");
+          '
 
       - name: Verify shell scripts (bash -n, LF line endings, and safe process stop)
         run: |
@@ -77,7 +93,7 @@ jobs:
             exit 1
           fi
 
-      - name: Verify PowerShell scripts (UTF-8 BOM and AST syntax)
+      - name: Verify PowerShell scripts (UTF-8 BOM, CRLF, and AST syntax)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -87,6 +103,10 @@ jobs:
             if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
               throw "Missing UTF-8 BOM on $($file.FullName)"
             }
+            $text = [System.Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+            if ($text -match '(?<!\r)\n') {
+              throw "Non-CRLF line ending detected in $($file.FullName)"
+            }
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
@@ -94,7 +114,7 @@ jobs:
               $msg = ($errors | ForEach-Object { $_.ToString() }) -join "`n"
               throw "PowerShell parse error(s) in $($file.FullName):`n$msg"
             }
-            Write-Host "Verified BOM + AST: $($file.FullName)"
+            Write-Host "Verified BOM + CRLF + AST: $($file.FullName)"
           }
 
       - name: Check Python syntax (optional vision-module)

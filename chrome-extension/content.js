@@ -158,6 +158,7 @@ function checkNewGame(ply) {
     lastFen = ''; lastRenderSig = ''; lastAnalysis = null; lastPlyCount = 0; lastSentOk = true;
     if (ctxOk()) {
       chrome.runtime.sendMessage({ type: 'RESET_REQUEST' }).catch(() => {});
+      chrome.runtime.sendMessage({ type: 'CLEAR_BADGE' }).catch(() => {});
     }
     clearOverlay();
     return true;
@@ -442,6 +443,30 @@ function drawArrows(arrows, rect, flipped) {
 // ─────────────────────────────────────────────────────────────
 // COMPACT HINT BOX (outside the board, unobtrusive corner text)
 // ─────────────────────────────────────────────────────────────
+function createHintEmblem() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 512 512');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.cssText = 'flex-shrink:0;display:block;';
+  const shapes = [
+    ['256,14 355,134 305,184 256,135 207,184 157,134', '#FF3B4E'],
+    ['14,256 134,157 184,207 135,256 184,305 134,355', '#E11D48'],
+    ['498,256 378,157 328,207 377,256 328,305 378,355', '#BE123C'],
+    ['256,498 157,378 207,328 256,377 305,328 355,378', '#9F1239'],
+    ['256,174 338,256 256,338 174,256', '#FF4D5E'],
+  ];
+  shapes.forEach(([pts, fill]) => {
+    const p = document.createElementNS(ns, 'polygon');
+    p.setAttribute('points', pts);
+    p.setAttribute('fill', fill);
+    svg.appendChild(p);
+  });
+  return svg;
+}
+
 function ensureHintBox() {
   if (hintBox && document.body.contains(hintBox)) return hintBox;
   document.getElementById('kazak-hint-box')?.remove();
@@ -452,9 +477,12 @@ function ensureHintBox() {
     'position:fixed',
     'pointer-events:none',
     'z-index:2147483641',
-    'background:rgba(15,17,23,0.90)',
+    'display:flex',
+    'align-items:center',
+    'gap:8px',
+    'background:rgba(15,17,23,0.92)',
     'color:#f1f5f9',
-    'border:1px solid rgba(255,255,255,0.16)',
+    'border:1px solid rgba(225,29,72,0.42)',
     'border-radius:8px',
     'padding:6px 10px',
     'font-family:"Segoe UI",system-ui,monospace',
@@ -462,7 +490,7 @@ function ensureHintBox() {
     'font-weight:600',
     'line-height:1.35',
     'letter-spacing:0.2px',
-    'box-shadow:0 4px 14px rgba(0,0,0,0.38)',
+    'box-shadow:0 4px 14px rgba(0,0,0,0.42)',
     'white-space:nowrap',
     'user-select:none',
   ].join(';');
@@ -492,13 +520,18 @@ function renderHintBox(hint, boardRect) {
   const hasBrilliant = !!(hint.brilliant || hint.brilliantText);
   box.style.borderColor = hasBrilliant
     ? 'rgba(168,85,247,0.72)'
-    : 'rgba(255,255,255,0.16)';
+    : 'rgba(225,29,72,0.45)';
+
+  box.appendChild(createHintEmblem());
+
+  const lines = document.createElement('div');
+  lines.style.minWidth = '0';
 
   if (hint.text) {
     const primary = document.createElement('div');
     primary.textContent = hint.brilliant ? `✨ ${hint.text}` : hint.text;
     primary.style.color = hint.brilliant ? SettingsHelper.BRILLIANT_COLOR : '#86efac';
-    box.appendChild(primary);
+    lines.appendChild(primary);
   }
 
   if (hint.brilliantText) {
@@ -506,8 +539,27 @@ function renderHintBox(hint, boardRect) {
     secondary.textContent = `✨ ${hint.brilliantText}`;
     secondary.style.color = SettingsHelper.BRILLIANT_COLOR;
     secondary.style.marginTop = '2px';
-    box.appendChild(secondary);
+    lines.appendChild(secondary);
   }
+
+  if (hint.openingText) {
+    const opening = document.createElement('div');
+    opening.className = 'kazak-hint-opening';
+    opening.textContent = hint.openingText;
+    opening.style.cssText = [
+      'font-size:11px',
+      'font-weight:500',
+      'color:#94a3b8',
+      'margin-top:2px',
+      'max-width:220px',
+      'overflow:hidden',
+      'text-overflow:ellipsis',
+      'white-space:nowrap',
+    ].join(';');
+    lines.appendChild(opening);
+  }
+
+  box.appendChild(lines);
 
   const measured = box.getBoundingClientRect();
   const pos = SettingsHelper.pickHintCorner(
@@ -632,6 +684,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         lastRenderSig = '';
         lastAnalysis = null;
         clearOverlay();
+        safeSend({ type: 'CLEAR_BADGE' });
       } else {
         lastFen = '';
         lastRenderSig = '';

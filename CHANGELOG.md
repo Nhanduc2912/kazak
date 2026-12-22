@@ -5,6 +5,54 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-22
+
+### Added
+- **Automated GitHub Releases Packaging (`.github/workflows/release.yml`)**:
+  - Tag-triggered (`v*.*.*`) and manual dry-run (`workflow_dispatch`) release pipeline producing self-contained Windows (`kazak-<tag>-win-x64.zip`), Chrome Extension (`kazak-<tag>-chrome-extension.zip`), and Unix (`linux-x64`, `osx-arm64`) archives plus verified `SHA256SUMS.txt`.
+  - Dedicated packaging scripts: `scripts/package_windows_release.ps1` (UTF-8 BOM, CRLF, PowerShell 5.1+) and `scripts/package_extension.sh` (LF, Bash 3.2+), plus `THIRD_PARTY_LICENSES.md` clearly documenting MIT (`kazak`) vs external GPL-3.0 (`Stockfish 17`) licensing.
+  - Automated unpacked Windows release smoke test on isolated port `5120` with PID-only teardown.
+- **Packaged-Binary Runtime Support (`Kazak.Desktop` & Launchers)**:
+  - `RepoLocator` and `BackendProcessManager` detect packaged release directories (`backend/BrainBackend(.exe)` or adjacent `BrainBackend(.exe)`) even without `kazak.sln` or `.NET SDK`, falling back cleanly to dev-repo `dotnet run`.
+  - `StockfishService.ResolveEnginePath` resolves packaged `backend/Engine/`, root `Engine/`, and sibling `brain-backend/Engine/` paths seamlessly.
+  - `START_HERE.bat` detects packaged `Kazak.Desktop.exe` and `backend\BrainBackend.exe` to launch directly without requiring `.NET 9 SDK`.
+- **Cross-Platform Desktop Packaging & Launchers (Linux & macOS)**:
+  - `START_HERE.sh` (Bash 3.2+, LF-only) keeps **Lite terminal mode as default** while adding optional `--app`, `--lite`, `--fallback-lite`, `--non-interactive`, `-h`/`--help`, packaged-binary detection, and an interactive TTY+GUI menu remembering last choice in `.kazak-launcher`.
+  - `STOP_HERE.sh` safely stops tracked `.kazak.pids` and `.backend.pid` (including `Kazak.Desktop` and `BrainBackend`) with repo-scoped fallback only.
+  - `setup_linux.sh` adds optional `--with-desktop` / `--no-desktop` pre-build support without breaking headless Lite installs.
+  - Scoped Win32 `<ApplicationIcon>` / `<ApplicationManifest>` in `Kazak.Desktop.csproj`, unified cross-platform Skia `Window.Icon` (`kazak-logo-128.png`) and UI/mono font fallbacks, and expanded `.github/workflows/ci.yml` to `ubuntu-latest`, `windows-latest`, and `macos-latest`.
+
+## [1.2.0] - 2026-12-22
+
+### Added
+- **Dynamic Stockfish Engine Settings UI (`brain-backend`, `Kazak.Desktop`, `chrome-extension`)**:
+  - Configurable **Presets** (`fast`, `balanced`, `deep`, `custom`), **Threads** (hardware-clamped to `Environment.ProcessorCount`), **Hash MB** (`16`–`2048`), **Depth** (`1`–`30`), **MoveTime ms** (`50`–`15000`), and **MultiPV** persisted via `GET/PUT /api/settings`, broadcast over SignalR `ReceiveSettings`, and applied at startup.
+  - Live UCI `setoption` emission in `StockfishService.ApplyOptionsAsync` (emitting only changed options + `isready`/`readyok` handshake, auto-reapplied after unexpected process restarts) and engine-option-aware cache keys in `AnalysisController`.
+  - Collapsible `EngineSettingsCard` in Desktop App (Light/Dark + VI/EN, 300ms debounced save, Reset defaults) and read-only `#engineSummary` badge in Chrome Extension popup.
+- **Embedded ECO Opening Book (`brain-backend`, `Kazak.Desktop`, `chrome-extension`)**:
+  - Embedded `brain-backend/Data/eco-openings.tsv` (**1,101 legal ECO A00–E99 positions**, loaded into a `FrozenDictionary` in `<15ms`) indexed by 2-field position-only FEN (`<placement> <w|b>`) matching both full FENs and simplified extension FENs (`... - - 0 1`).
+  - Sticky opening tracking in `AnalysisStateService` (in-book → sticky out-of-book → cleared on reset/startpos), displayed in Desktop App header, `MiniHintWindow` ECO pill/tooltip, Chrome Extension `#kazak-hint-box` subtitle, and popup `.opening-chip`.
+- **Passive Post-Game Review Summary (`brain-backend`, `Kazak.Desktop`)**:
+  - `GameReviewService` & `EvaluationService` deterministic Win%/Accuracy% and ACPL tracker across 6 move classifications (`Brilliant`, `Best`, `Good`, `Inaccuracy`, `Mistake`, `Blunder`), FEN deduplication, and top-5 `KeyMoments`.
+  - New endpoints `GET /api/review/current`, `GET /api/review/last`, `POST /api/review/reset`, SignalR `ReceiveReviewSummary`, and `POST /api/analyze/reset` auto-archiving completed games.
+  - Toggleable `GameReviewPanel` drawer in Desktop App with `Current Game` / `Last Game` tabs, color-coded chips, Key Moments, and Copy FEN button.
+- **Expanded Automated Test Suite**: **310 tests** passing (`BrainBackend.Tests`: 248, `Kazak.Desktop.Tests`: 62).
+
+## [1.1.1] - 2026-12-22
+
+### Added
+- **Distinctive Red Geometric Brand Identity (`assets/logo/`)**:
+  - Bespoke crimson/scarlet/ruby geometric vector mark (`kazak-logo.svg`, `kazak-logo-small.svg`, anti-aliased `16`–`512px` PNGs, and multi-resolution `kazak-logo.ico`) with zero chess pieces and zero text/letters.
+  - Integrated across `Kazak.Desktop` (`<ApplicationIcon>`, `Window.Icon`, `MainWindow` & `MiniHintWindow` headers), `chrome-extension` (`manifest.json`, `icons/icon{16,32,48,128}.png`, `popup.html`, `#kazak-hint-box`), and `README.md`.
+- **Full-Stack QA Plan & Report**:
+  - Added 5-layer executable test plan [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) (51/51 test cases executed & passing), QA report [`docs/TEST_REPORT_v1.1.1.md`](docs/TEST_REPORT_v1.1.1.md), and multi-version architecture plan [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md).
+
+### Fixed
+- Aligned `Kazak.Desktop` `KazakSettings` engine JSON field names (`enginePreset`, `engineThreads`, `engineHashMb`, `engineDepth`, `engineMoveTimeMs`, `engineMultiPv`) 1:1 with `brain-backend` so Desktop `PUT /api/settings` preserves engine tuning.
+- Removed legacy `♟` default badge in `chrome-extension/background.js` so the red 16px geometric toolbar icon is never obscured.
+- Fixed `MainWindowViewModel.PollOnceAsync` to refresh external `/api/settings` updates even while `/api/analyze/latest` returns `204 No Content`.
+- Fixed `AnalysisStateService` initial `_lastScore` baseline (`int?`, `null` after startup/reset) so the first evaluated position records `delta = 0` (`Best`) instead of spurious `Blunder`/`Brilliant` labels.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added

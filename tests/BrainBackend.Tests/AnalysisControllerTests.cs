@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using BrainBackend.Controllers;
 using BrainBackend.Hubs;
 using BrainBackend.Models;
@@ -27,6 +28,7 @@ public class AnalysisControllerTests
         public bool IsAlive { get; set; } = true;
         public bool IsRestarting { get; set; }
         public int AnalyzeCallCount { get; private set; }
+        public EngineOptions ActiveOptions { get; set; } = EngineOptions.Default;
 
         public Func<string, CancellationToken, Task<List<MoveInfo>?>>? Handler { get; set; }
 
@@ -38,9 +40,17 @@ public class AnalysisControllerTests
 
             return Task.FromResult<List<MoveInfo>?>(
             [
-                new MoveInfo { Move = "e2e4", Score = 35, Depth = 12 }
+                new MoveInfo { Move = "e2e4", Score = 35, Depth = ActiveOptions.Depth }
             ]);
         }
+
+        public Task ApplyOptionsAsync(EngineOptions options, CancellationToken ct = default)
+        {
+            ActiveOptions = options.Clamp();
+            return Task.CompletedTask;
+        }
+
+        public EngineOptions GetActiveOptions() => ActiveOptions;
 
         public object GetDiagnostics() => new { alive = IsAlive, restarting = IsRestarting };
     }
@@ -323,5 +333,221 @@ public class AnalysisControllerTests
         });
         Assert.Equal(HttpStatusCode.OK, secondAnalyzeResp.StatusCode);
         Assert.Equal(2, factory.FakeStockfish.AnalyzeCallCount);
+    }
+
+    [Fact]
+    public async Task QaBug4_FirstPositionAfterStartupOrReset_NeverProducesSpuriousBlunderOrBrilliant()
+    {
+        using var factory = new TestBackendFactory();
+        using var client = factory.CreateClient();
+
+        const string highEvalFen = "r1bq1rk1/ppp2ppp/2n1pn2/3p4/1b1P4/2NBPN2/PPP2PPP/R1BQK2R w KQ - 0 1";
+        const string lowEvalFen = "rnbqkbnr/ppp2ppp/8/3pp3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3";
+
+        // 1. First position after startup has +840cp -> MUST be delta=0, Best (not Brilliant vs imaginary 0).
+        factory.FakeStockfish.Handler = (_, _) => Task.FromResult<List<MoveInfo>?>(
+            [new MoveInfo { Move = "d3h7", Score = 840, Depth = 12 }]);
+
+        var firstResp = await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest
+        {
+            Fen = highEvalFen,
+            IsWhiteBottom = true
+        });
+        Assert.Equal(HttpStatusCode.OK, firstResp.StatusCode);
+        var first = await firstResp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(first);
+        Assert.Equal(0, first!.Delta);
+        Assert.Equal("Best", first.Classification);
+
+        // 2. Subsequent drop to +200cp -> compares against +840cp -> delta=-640, Blunder.
+        factory.FakeStockfish.Handler = (_, _) => Task.FromResult<List<MoveInfo>?>(
+            [new MoveInfo { Move = "e1g1", Score = 200, Depth = 12 }]);
+
+        var secondResp = await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest
+        {
+            Fen = lowEvalFen,
+            IsWhiteBottom = true
+        });
+        Assert.Equal(HttpStatusCode.OK, secondResp.StatusCode);
+        var second = await secondResp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(second);
+        Assert.Equal(-640, second!.Delta);
+        Assert.Equal("Blunder", second.Classification);
+
+        // 3. After /api/analyze/reset, a losing first position (-650cp) MUST be delta=0, Best (not Blunder vs 0).
+        var resetResp = await client.PostAsync("/api/analyze/reset", null);
+        Assert.Equal(HttpStatusCode.OK, resetResp.StatusCode);
+
+        factory.FakeStockfish.Handler = (_, _) => Task.FromResult<List<MoveInfo>?>(
+            [new MoveInfo { Move = "g1f3", Score = -650, Depth = 12 }]);
+
+        var afterResetResp = await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest
+        {
+            Fen = highEvalFen,
+            IsWhiteBottom = true
+        });
+        Assert.Equal(HttpStatusCode.OK, afterResetResp.StatusCode);
+        var afterReset = await afterResetResp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(afterReset);
+        Assert.Equal(0, afterReset!.Delta);
+        Assert.Equal("Best", afterReset.Classification);
+    }
+
+    [Fact]
+    public async Task StickyOpening_MatchesInBook_RetainsOutOfBook_AndClearsOnReset()
+    {
+        using var factory = new TestBackendFactory();
+        using var client = factory.CreateClient();
+
+        // Simplified extension-style FEN for Italian Game (1.e4 e5 2.Nf3 Nc6 3.Bc4)
+        const string italianExtensionFen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b - - 0 1";
+        // Arbitrary rare non-book position
+        const string outOfBookFen = "r1bqkbnr/1ppp1pp1/p1n4p/4p3/P1B1P3/5N2/1PPP1PPP/RNBQK2R w - - 0 1";
+
+        var inBookResp = await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest
+        {
+            Fen = italianExtensionFen,
+            IsWhiteBottom = true
+        });
+        Assert.Equal(HttpStatusCode.OK, inBookResp.StatusCode);
+        var inBook = await inBookResp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(inBook?.Opening);
+        Assert.Equal("C50", inBook!.Opening!.Eco);
+        Assert.Contains("Italian", inBook.Opening.Name, StringComparison.OrdinalIgnoreCase);
+        Assert.True(inBook.Opening.IsBookPosition);
+
+        var outResp = await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest
+        {
+            Fen = outOfBookFen,
+            IsWhiteBottom = true
+        });
+        Assert.Equal(HttpStatusCode.OK, outResp.StatusCode);
+        var outOfBook = await outResp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(outOfBook?.Opening);
+        Assert.Equal("C50", outOfBook!.Opening!.Eco);
+        Assert.False(outOfBook.Opening.IsBookPosition);
+
+        // Reset clears sticky opening so subsequent non-book position returns Opening == null.
+        var resetResp = await client.PostAsync("/api/analyze/reset", null);
+        Assert.Equal(HttpStatusCode.OK, resetResp.StatusCode);
+
+        var postResetOutResp = await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest
+        {
+            Fen = outOfBookFen,
+            IsWhiteBottom = true
+        });
+        Assert.Equal(HttpStatusCode.OK, postResetOutResp.StatusCode);
+        var postResetOut = await postResetOutResp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(postResetOut);
+        Assert.Null(postResetOut!.Opening);
+    }
+
+    [Fact]
+    public async Task CacheKey_IsolatesDifferentEngineSearchOptions()
+    {
+        var keyBalanced = AnalysisController.ComputeCacheKey(InitialFen, brilliantMode: false, EngineOptions.ForPreset("balanced"));
+        var keyDeep = AnalysisController.ComputeCacheKey(InitialFen, brilliantMode: false, EngineOptions.ForPreset("deep"));
+        var keyBrilliant = AnalysisController.ComputeCacheKey(InitialFen, brilliantMode: true, EngineOptions.ForPreset("balanced"));
+
+        Assert.NotEqual(keyBalanced, keyDeep);
+        Assert.NotEqual(keyBalanced, keyBrilliant);
+
+        using var factory = new TestBackendFactory();
+        using var client = factory.CreateClient();
+
+        // 1. Analyze at balanced (d12)
+        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = InitialFen });
+        Assert.Equal(1, factory.FakeStockfish.AnalyzeCallCount);
+
+        // 2. Same FEN & same engine options -> cache HIT
+        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = InitialFen });
+        Assert.Equal(1, factory.FakeStockfish.AnalyzeCallCount);
+
+        // 3. Switch active engine options directly (even without manual cache clear) -> distinct cache key -> re-analyzes
+        factory.FakeStockfish.ActiveOptions = EngineOptions.ForPreset("deep");
+        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = InitialFen });
+        Assert.Equal(2, factory.FakeStockfish.AnalyzeCallCount);
+    }
+
+    [Fact]
+    public async Task FullReviewFlow_AnalyzePopulatesCurrentReview_AndResetArchivesToLastReview()
+    {
+        using var factory = new TestBackendFactory();
+        using var client = factory.CreateClient();
+
+        const string italianFen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b - - 0 1";
+        const string afterBlunderFen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w - - 0 1";
+
+        // Initially /api/review/last returns 204 NoContent
+        var initialLast = await client.GetAsync("/api/review/last");
+        Assert.Equal(HttpStatusCode.NoContent, initialLast.StatusCode);
+
+        // Position 1: +40cp
+        factory.FakeStockfish.Handler = (_, _) => Task.FromResult<List<MoveInfo>?>(
+            [new MoveInfo { Move = "g8f6", Score = -40, Depth = 12 }]);
+        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = italianFen, IsWhiteBottom = true });
+
+        // Position 2: drop to -320cp (Blunder)
+        factory.FakeStockfish.Handler = (_, _) => Task.FromResult<List<MoveInfo>?>(
+            [new MoveInfo { Move = "e1g1", Score = -320, Depth = 12 }]);
+        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = afterBlunderFen, IsWhiteBottom = true });
+
+        var currentResp = await client.GetAsync("/api/review/current");
+        Assert.Equal(HttpStatusCode.OK, currentResp.StatusCode);
+        var current = await currentResp.Content.ReadFromJsonAsync<GameReviewSummary>();
+        Assert.NotNull(current);
+        Assert.Equal(2, current!.TotalPositionsRecorded);
+        Assert.Equal(1, current.UserMovesCount);
+        Assert.Equal(1, current.Counts.Blunder);
+        Assert.NotNull(current.Opening);
+        Assert.Equal("C50", current.Opening!.Eco);
+        Assert.False(current.IsCompleted);
+
+        // POST /api/analyze/reset archives to /api/review/last and resets /api/review/current
+        var resetResp = await client.PostAsync("/api/analyze/reset", null);
+        Assert.Equal(HttpStatusCode.OK, resetResp.StatusCode);
+
+        var lastResp = await client.GetAsync("/api/review/last");
+        Assert.Equal(HttpStatusCode.OK, lastResp.StatusCode);
+        var last = await lastResp.Content.ReadFromJsonAsync<GameReviewSummary>();
+        Assert.NotNull(last);
+        Assert.True(last!.IsCompleted);
+        Assert.NotNull(last.EndedAtUtc);
+        Assert.Equal(1, last.UserMovesCount);
+        Assert.Equal(1, last.Counts.Blunder);
+
+        var freshCurrent = await client.GetFromJsonAsync<GameReviewSummary>("/api/review/current");
+        Assert.NotNull(freshCurrent);
+        Assert.Equal(0, freshCurrent!.UserMovesCount);
+        Assert.Equal(0, freshCurrent.TotalPositionsRecorded);
+    }
+
+    [Fact]
+    public async Task StatusAndRootEndpoints_ExposeEngineCapabilitiesAndReviewRoutes()
+    {
+        using var factory = new TestBackendFactory();
+        factory.FakeStockfish.ActiveOptions = new EngineOptions("deep", Threads: 4, HashMb: 512, Depth: 18, MoveTimeMs: 2000, MultiPv: 3);
+        using var client = factory.CreateClient();
+
+        var statusResp = await client.GetAsync("/api/analyze/status");
+        Assert.Equal(HttpStatusCode.OK, statusResp.StatusCode);
+        using var statusDoc = JsonDocument.Parse(await statusResp.Content.ReadAsStringAsync());
+        var root = statusDoc.RootElement;
+        Assert.Equal("deep", root.GetProperty("enginePreset").GetString());
+        Assert.True(root.GetProperty("logicalCores").GetInt32() >= 1);
+
+        var engine = root.GetProperty("engine");
+        Assert.Equal("deep", engine.GetProperty("preset").GetString());
+        Assert.Equal(4, engine.GetProperty("threads").GetInt32());
+        Assert.True(engine.GetProperty("effectiveThreads").GetInt32() >= 1);
+        Assert.Equal(512, engine.GetProperty("hashMb").GetInt32());
+        Assert.Equal(18, engine.GetProperty("depth").GetInt32());
+        Assert.Equal(2000, engine.GetProperty("moveTimeMs").GetInt32());
+        Assert.Equal(3, engine.GetProperty("multiPv").GetInt32());
+
+        var rootResp = await client.GetStringAsync("/");
+        Assert.Contains("/api/review/current", rootResp);
+        Assert.Contains("/api/review/last", rootResp);
+        Assert.Contains("/api/review/reset", rootResp);
     }
 }

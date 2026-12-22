@@ -49,4 +49,105 @@ public class EvaluationServiceTests
         Assert.Equal(expectedDelta, delta);
         Assert.Equal(expectedClassification, classification);
     }
+
+    [Fact]
+    public void ComputeWinPercent_ZeroIsFifty_AndSymmetricAcrossSign()
+    {
+        Assert.Equal(50.0, EvaluationService.ComputeWinPercent(0), precision: 6);
+
+        foreach (var cp in new[] { 25, 100, 250, 500, 1000 })
+        {
+            var pos = EvaluationService.ComputeWinPercent(cp);
+            var neg = EvaluationService.ComputeWinPercent(-cp);
+            Assert.True(pos > 50.0 && pos < 100.0);
+            Assert.True(neg > 0.0 && neg < 50.0);
+            Assert.Equal(100.0, pos + neg, precision: 6);
+        }
+    }
+
+    [Fact]
+    public void ComputeWinPercent_IsMonotonicAndClampsMateScoresSafely()
+    {
+        int[] samples = [-1000, -600, -300, -100, 0, 100, 300, 600, 1000];
+        double prev = double.NegativeInfinity;
+        foreach (var cp in samples)
+        {
+            var winPct = EvaluationService.ComputeWinPercent(cp);
+            Assert.True(double.IsFinite(winPct));
+            Assert.True(winPct > prev, $"Expected win% at {cp} ({winPct}) > previous ({prev})");
+            prev = winPct;
+        }
+
+        var atPlus1000 = EvaluationService.ComputeWinPercent(1000);
+        var atMinus1000 = EvaluationService.ComputeWinPercent(-1000);
+
+        Assert.Equal(atPlus1000, EvaluationService.ComputeWinPercent(30000), precision: 9);
+        Assert.Equal(atPlus1000, EvaluationService.ComputeWinPercent(int.MaxValue), precision: 9);
+        Assert.Equal(atMinus1000, EvaluationService.ComputeWinPercent(-30000), precision: 9);
+        Assert.Equal(atMinus1000, EvaluationService.ComputeWinPercent(int.MinValue), precision: 9);
+    }
+
+    [Fact]
+    public void ComputeMoveAccuracy_ZeroLossNearHundred_AndDropsMonotonicallyToZero()
+    {
+        var zeroLoss = EvaluationService.ComputeMoveAccuracy(50.0, 50.0);
+        Assert.InRange(zeroLoss, 99.9, 100.0);
+
+        var gain = EvaluationService.ComputeMoveAccuracy(50.0, 75.0);
+        Assert.InRange(gain, 99.9, 100.0);
+
+        double prev = 100.0;
+        foreach (var drop in new[] { 0.0, 2.0, 5.0, 10.0, 20.0, 40.0, 70.0, 100.0 })
+        {
+            var acc = EvaluationService.ComputeMoveAccuracy(100.0, 100.0 - drop);
+            Assert.True(double.IsFinite(acc));
+            Assert.InRange(acc, 0.0, 100.0);
+            Assert.True(acc <= prev, $"Expected accuracy at drop {drop} ({acc}) <= previous ({prev})");
+            prev = acc;
+        }
+
+        Assert.Equal(0.0, EvaluationService.ComputeMoveAccuracy(100.0, 0.0), precision: 6);
+
+        // Mate swing (+30000 -> -30000) never produces NaN/Infinity
+        var mateBefore = EvaluationService.ComputeWinPercent(30000);
+        var mateAfter = EvaluationService.ComputeWinPercent(-30000);
+        var mateAcc = EvaluationService.ComputeMoveAccuracy(mateBefore, mateAfter);
+        Assert.True(double.IsFinite(mateAcc));
+        Assert.InRange(mateAcc, 0.0, 100.0);
+
+        // Non-finite inputs safely return 0
+        Assert.Equal(0.0, EvaluationService.ComputeMoveAccuracy(double.NaN, 50.0));
+        Assert.Equal(0.0, EvaluationService.ComputeMoveAccuracy(50.0, double.PositiveInfinity));
+    }
+
+    [Theory]
+    // Genuine brilliant vs horizon noise
+    [InlineData(25, true, true, "Brilliant")]
+    [InlineData(0, true, true, "Brilliant")]
+    [InlineData(-15, true, true, "Brilliant")]
+    [InlineData(-16, true, true, "Good")]
+    [InlineData(0, true, false, "Best")]
+    [InlineData(120, false, true, "Best")]
+    [InlineData(1, false, true, "Best")]
+    // Standard review bands & exact boundaries
+    [InlineData(0, false, true, "Best")]
+    [InlineData(-10, false, true, "Best")]
+    [InlineData(-11, false, true, "Good")]
+    [InlineData(-50, false, true, "Good")]
+    [InlineData(-51, false, true, "Inaccuracy")]
+    [InlineData(-150, false, true, "Inaccuracy")]
+    [InlineData(-151, false, true, "Mistake")]
+    [InlineData(-300, false, true, "Mistake")]
+    [InlineData(-301, false, true, "Blunder")]
+    [InlineData(-1000, false, true, "Blunder")]
+    public void ClassifyReviewMove_DistinguishesGenuineBrilliantAndAllBands(
+        int deltaCp,
+        bool previousHadBrilliant,
+        bool playedTopOrNearBest,
+        string expected)
+    {
+        var actual = EvaluationService.ClassifyReviewMove(deltaCp, previousHadBrilliant, playedTopOrNearBest);
+
+        Assert.Equal(expected, actual);
+    }
 }

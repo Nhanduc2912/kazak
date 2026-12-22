@@ -10,6 +10,7 @@ public class AnalysisStateService
 {
     public const string ClientHeaderName = "X-Kazak-Client";
     public const string ExtensionClientValue = "extension";
+    public const string StartingPositionKey = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w";
     public static readonly TimeSpan ExtensionConnectedWindow = TimeSpan.FromSeconds(10);
 
     private readonly object _stateLock = new();
@@ -19,7 +20,8 @@ public class AnalysisStateService
     private long _currentGeneration;
     private CancellationTokenSource? _activeCts;
     private readonly Dictionary<long, CancellationTokenSource> _activeCtsByGeneration = new();
-    private int _lastScore;
+    private int? _lastScore;
+    private OpeningInfo? _currentOpening;
     private AnalysisResult? _latestResult;
     private DateTime? _extensionLastSeenUtc;
 
@@ -43,9 +45,14 @@ public class AnalysisStateService
     public int AnalysisFailed => Volatile.Read(ref _analysisFailed);
     public int Cancelled => Volatile.Read(ref _cancelled);
 
-    public int LastScore
+    public int? LastScore
     {
         get { lock (_stateLock) return _lastScore; }
+    }
+
+    public OpeningInfo? CurrentOpening
+    {
+        get { lock (_stateLock) return _currentOpening?.Clone(); }
     }
 
     public int IncrementTotalRequests() => Interlocked.Increment(ref _totalRequests);
@@ -143,24 +150,80 @@ public class AnalysisStateService
     }
 
     /// <summary>
-    /// Atomically evaluates delta/classification against LastScore and stores LatestResult
-    /// only if generationId is still the current generation. Returns false if superseded.
+    /// Resolves opening metadata for <paramref name="fen"/> using sticky session tracking:
+    /// standard starting position clears sticky state; book hits update and return IsBookPosition=true;
+    /// book misses retain the deepest matched opening with IsBookPosition=false until reset.
+    /// </summary>
+    public OpeningInfo? ResolveStickyOpening(string? fen, IOpeningBookService? openingBook)
+    {
+        if (openingBook == null)
+            return null;
+
+        var positionKey = openingBook.NormalizePositionKey(fen);
+        var bookMatch = openingBook.LookupByFen(fen);
+
+        lock (_stateLock)
+        {
+            return ResolveStickyOpeningLocked(positionKey, bookMatch);
+        }
+    }
+
+    private OpeningInfo? ResolveStickyOpeningLocked(string? positionKey, OpeningInfo? bookMatch)
+    {
+        if (string.Equals(positionKey, StartingPositionKey, StringComparison.Ordinal))
+        {
+            _currentOpening = null;
+            return null;
+        }
+
+        if (bookMatch != null)
+        {
+            _currentOpening = bookMatch.Clone();
+            return bookMatch.Clone();
+        }
+
+        return _currentOpening?.CloneOutOfBook();
+    }
+
+    /// <summary>
+    /// Atomically evaluates delta/classification against LastScore, resolves sticky opening,
+    /// and stores LatestResult only if generationId is still the current generation.
+    /// On the first position after startup/reset (_lastScore is null), records delta=0 and "Best"
+    /// to avoid spurious Blunder/Brilliant labels against an imaginary 0cp baseline.
     /// </summary>
     public bool CompleteAnalysis(
         long generationId,
         AnalysisResult result,
         int userScore,
-        EvaluationService evaluator)
+        EvaluationService evaluator,
+        IOpeningBookService? openingBook = null)
     {
+        var positionKey = openingBook?.NormalizePositionKey(result.Fen);
+        var bookMatch = openingBook?.LookupByFen(result.Fen);
+
         lock (_stateLock)
         {
             if (generationId != _currentGeneration)
                 return false;
 
-            var (delta, classification) = evaluator.Evaluate(_lastScore, userScore);
+            if (!_lastScore.HasValue)
+            {
+                result.Delta = 0;
+                result.Classification = "Best";
+            }
+            else
+            {
+                var (delta, classification) = evaluator.Evaluate(_lastScore.Value, userScore);
+                result.Delta = delta;
+                result.Classification = classification;
+            }
+
+            if (openingBook != null)
+            {
+                result.Opening = ResolveStickyOpeningLocked(positionKey, bookMatch);
+            }
+
             _lastScore = userScore;
-            result.Delta = delta;
-            result.Classification = classification;
             _latestResult = result.Clone();
             return true;
         }
@@ -215,7 +278,8 @@ public class AnalysisStateService
             lock (_stateLock)
             {
                 _currentGeneration++;
-                _lastScore = 0;
+                _lastScore = null;
+                _currentOpening = null;
                 _latestResult = null;
             }
         }

@@ -15,15 +15,24 @@ public sealed class KazakSettings
     public string Language { get; set; } = "vi";
     public string Theme { get; set; } = "dark";
 
-    // Optional engine tuning fields preserved for forward compatibility.
+    // Optional engine tuning fields aligned 1:1 with brain-backend KazakSettings JSON contract.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? Depth { get; set; }
+    public string? EnginePreset { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? MoveTimeMs { get; set; }
+    public int? EngineThreads { get; set; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? MultiPv { get; set; }
+    public int? EngineHashMb { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EngineDepth { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EngineMoveTimeMs { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EngineMultiPv { get; set; }
 
     public KazakSettings Clone() => new()
     {
@@ -34,10 +43,28 @@ public sealed class KazakSettings
         DebugLog = DebugLog,
         Language = NormalizeLanguage(Language),
         Theme = NormalizeTheme(Theme),
-        Depth = Depth,
-        MoveTimeMs = MoveTimeMs,
-        MultiPv = MultiPv
+        EnginePreset = NormalizeEnginePreset(EnginePreset),
+        EngineThreads = EngineThreads.HasValue ? Math.Clamp(EngineThreads.Value, 1, 64) : null,
+        EngineHashMb = EngineHashMb.HasValue ? Math.Clamp(EngineHashMb.Value, 16, 2048) : null,
+        EngineDepth = EngineDepth.HasValue ? Math.Clamp(EngineDepth.Value, 1, 30) : null,
+        EngineMoveTimeMs = EngineMoveTimeMs.HasValue ? Math.Clamp(EngineMoveTimeMs.Value, 50, 15000) : null,
+        EngineMultiPv = EngineMultiPv.HasValue ? Math.Clamp(EngineMultiPv.Value, 1, 10) : null
     };
+
+    public static string? NormalizeEnginePreset(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        return value.Trim().ToLowerInvariant() switch
+        {
+            "fast" => "fast",
+            "balanced" => "balanced",
+            "deep" => "deep",
+            "custom" => "custom",
+            _ => "balanced"
+        };
+    }
 
     public static string NormalizeLanguage(string? value)
     {

@@ -4,12 +4,13 @@
         x:Class="Kazak.Desktop.Views.MiniHintWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding L[MiniWindowTitle]}"
+        Icon="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
         Width="270"
         SizeToContent="Height"
         CanResize="False"
         Topmost="True"
         SystemDecorations="None"
-        TransparencyLevelHint="Transparent"
+        TransparencyLevelHint="Transparent, None"
         Background="Transparent"
         ShowInTaskbar="False"
         WindowStartupLocation="Manual">
@@ -21,11 +22,29 @@
       <!-- Top Row -->
       <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Image Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
+                 Width="16"
+                 Height="16"
+                 VerticalAlignment="Center"
+                 RenderOptions.BitmapInterpolationMode="HighQuality" />
           <Ellipse Classes="status-dot" Classes.online="{Binding IsBackendOnline}" />
           <TextBlock Text="kazak"
                      FontSize="11"
                      FontWeight="Bold"
                      Foreground="{DynamicResource MutedTextBrush}" />
+          <Border IsVisible="{Binding HasOpeningEco}"
+                  Background="{DynamicResource AccentTintBrush}"
+                  BorderBrush="{DynamicResource AccentBrush}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  Padding="5,1"
+                  ToolTip.Tip="{Binding OpeningDisplayText}">
+            <TextBlock Text="{Binding OpeningEcoCode}"
+                       FontSize="10"
+                       FontWeight="Bold"
+                       FontFamily="{StaticResource MonoFontFamily}"
+                       Foreground="{DynamicResource AccentBrush}" />
+          </Border>
           <Border IsVisible="{Binding HasBrilliantMove}"
                   Background="{DynamicResource BrilliantAccentBrush}"
                   CornerRadius="4"
@@ -58,7 +77,7 @@
                      Text="{Binding BestMoveHintText}"
                      FontSize="20"
                      FontWeight="Bold"
-                     FontFamily="Consolas, Cascadia Mono, monospace"
+                     FontFamily="{StaticResource MonoFontFamily}"
                      Foreground="{DynamicResource PrimaryTextBrush}" />
           <TextBlock IsVisible="{Binding HasBestMoveSan}"
                      Text="{Binding BestMoveSanText}"
@@ -76,7 +95,7 @@
                    Text="{Binding EvalScoreText}"
                    FontSize="16"
                    FontWeight="Bold"
-                   FontFamily="Consolas, Cascadia Mono, monospace"
+                   FontFamily="{StaticResource MonoFontFamily}"
                    Foreground="{DynamicResource PrimaryTextBrush}"
                    VerticalAlignment="Center" />
       </Grid>

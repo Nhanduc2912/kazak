@@ -85,11 +85,11 @@ public sealed class BackendProcessManager : IBackendProcessManager
 
         try
         {
-            var startInfo = BuildStartInfo(_options);
+            var packagedBinary = ResolvePackagedBackendBinary(_options.RepoRoot);
             var projectPath = Path.Combine(_options.RepoRoot, "brain-backend", "brain-backend.csproj");
-            if (!File.Exists(projectPath))
+            if (packagedBinary == null && !File.Exists(projectPath))
             {
-                EmitOutput($"[Desktop] Error: backend project not found at '{projectPath}'.");
+                EmitOutput($"[Desktop] Error: neither packaged BrainBackend binary nor backend project found under '{_options.RepoRoot}'.");
                 lock (_sync)
                 {
                     SetStateLocked(BackendProcessState.Stopped);
@@ -97,6 +97,7 @@ public sealed class BackendProcessManager : IBackendProcessManager
                 }
             }
 
+            var startInfo = BuildStartInfo(_options);
             EmitOutput($"[Desktop] Starting backend: {startInfo.FileName} {string.Join(' ', startInfo.ArgumentList)}");
             EmitOutput($"[Desktop] WorkingDirectory={startInfo.WorkingDirectory} | ASPNETCORE_URLS={_options.BackendUrl}");
 
@@ -233,39 +234,99 @@ public sealed class BackendProcessManager : IBackendProcessManager
         }
     }
 
-    internal static ProcessStartInfo BuildStartInfo(AppStartupOptions options)
+    internal static string? ResolvePackagedBackendBinary(
+        string rootDir,
+        bool? isWindowsOverride = null,
+        Func<string, bool>? fileExists = null)
     {
+        if (string.IsNullOrWhiteSpace(rootDir))
+            return null;
+
+        var isWindows = isWindowsOverride ?? RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        var exists = fileExists ?? File.Exists;
+        var binaryName = isWindows ? "BrainBackend.exe" : "BrainBackend";
+
+        var backendSubdirCandidate = CombineOsPath(CombineOsPath(rootDir, "backend", isWindows), binaryName, isWindows);
+        if (exists(backendSubdirCandidate))
+            return backendSubdirCandidate;
+
+        var adjacentCandidate = CombineOsPath(rootDir, binaryName, isWindows);
+        if (exists(adjacentCandidate))
+            return adjacentCandidate;
+
+        return null;
+    }
+
+    internal static ProcessStartInfo BuildStartInfo(AppStartupOptions options) =>
+        BuildStartInfo(options, isWindowsOverride: null, fileExists: null);
+
+    internal static ProcessStartInfo BuildStartInfo(
+        AppStartupOptions options,
+        bool? isWindowsOverride,
+        Func<string, bool>? fileExists)
+    {
+        var isWindows = isWindowsOverride ?? RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        var exists = fileExists ?? File.Exists;
         var repoRoot = options.RepoRoot;
-        var (dotnetExe, localDotnetDir) = ResolveDotnetExecutable(repoRoot);
-        var projectRelPath = Path.Combine("brain-backend", "brain-backend.csproj");
-        var releaseDll = Path.Combine(repoRoot, "brain-backend", "bin", "Release", "net9.0", "BrainBackend.dll");
-        var hasReleaseBuild = File.Exists(releaseDll);
+        var packagedBinary = ResolvePackagedBackendBinary(repoRoot, isWindows, exists);
 
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = dotnetExe,
-            WorkingDirectory = repoRoot,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
+        ProcessStartInfo startInfo;
+        string? localDotnetDir = null;
 
-        startInfo.ArgumentList.Add("run");
-        if (hasReleaseBuild)
+        if (!string.IsNullOrEmpty(packagedBinary))
         {
-            startInfo.ArgumentList.Add("--no-build");
+            var backendWorkDir = GetOsDirectoryName(packagedBinary, isWindows) ?? repoRoot;
+            startInfo = new ProcessStartInfo
+            {
+                FileName = packagedBinary,
+                WorkingDirectory = backendWorkDir,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+            startInfo.ArgumentList.Add("--urls");
+            startInfo.ArgumentList.Add(options.BackendUrl);
         }
-        startInfo.ArgumentList.Add("--no-launch-profile");
-        startInfo.ArgumentList.Add("-c");
-        startInfo.ArgumentList.Add("Release");
-        startInfo.ArgumentList.Add("--project");
-        startInfo.ArgumentList.Add(projectRelPath);
-        startInfo.ArgumentList.Add("--");
-        startInfo.ArgumentList.Add("--urls");
-        startInfo.ArgumentList.Add(options.BackendUrl);
+        else
+        {
+            var (dotnetExe, resolvedLocalDotnetDir) = ResolveDotnetExecutable(repoRoot, isWindows, exists);
+            localDotnetDir = resolvedLocalDotnetDir;
+            var projectRelPath = CombineOsPath("brain-backend", "brain-backend.csproj", isWindows);
+            var releaseDll = CombineOsPath(
+                CombineOsPath(CombineOsPath(CombineOsPath(repoRoot, "brain-backend", isWindows), "bin", isWindows), "Release", isWindows),
+                CombineOsPath("net9.0", "BrainBackend.dll", isWindows),
+                isWindows);
+            var hasReleaseBuild = exists(releaseDll);
+
+            startInfo = new ProcessStartInfo
+            {
+                FileName = dotnetExe,
+                WorkingDirectory = repoRoot,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
+            };
+
+            startInfo.ArgumentList.Add("run");
+            if (hasReleaseBuild)
+            {
+                startInfo.ArgumentList.Add("--no-build");
+            }
+            startInfo.ArgumentList.Add("--no-launch-profile");
+            startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add("Release");
+            startInfo.ArgumentList.Add("--project");
+            startInfo.ArgumentList.Add(projectRelPath);
+            startInfo.ArgumentList.Add("--");
+            startInfo.ArgumentList.Add("--urls");
+            startInfo.ArgumentList.Add(options.BackendUrl);
+        }
 
         // Load .env into child process environment (same behavior as START_HERE.bat).
         var dotEnv = RepoLocator.LoadDotEnv(repoRoot);
@@ -277,14 +338,14 @@ public sealed class BackendProcessManager : IBackendProcessManager
             }
         }
 
-        // Honor .dotnet bootstrap when present.
+        // Honor .dotnet bootstrap when present (dev-repo mode).
         if (!string.IsNullOrEmpty(localDotnetDir))
         {
             startInfo.Environment["DOTNET_ROOT"] = localDotnetDir;
             var currentPath = startInfo.Environment.TryGetValue("PATH", out var envPath)
                 ? envPath
                 : Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-            var sep = Path.PathSeparator;
+            var sep = isWindows ? ';' : ':';
             startInfo.Environment["PATH"] = string.IsNullOrEmpty(currentPath)
                 ? localDotnetDir
                 : $"{localDotnetDir}{sep}{currentPath}";
@@ -296,15 +357,20 @@ public sealed class BackendProcessManager : IBackendProcessManager
         return startInfo;
     }
 
-    internal static (string Executable, string? LocalDotnetDir) ResolveDotnetExecutable(string repoRoot)
+    internal static (string Executable, string? LocalDotnetDir) ResolveDotnetExecutable(
+        string repoRoot,
+        bool? isWindowsOverride = null,
+        Func<string, bool>? fileExists = null)
     {
-        var exeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet";
-        var localDotnetDir = Path.Combine(repoRoot, ".dotnet");
-        var localDotnetExe = Path.Combine(localDotnetDir, exeName);
-        if (File.Exists(localDotnetExe))
+        var isWindows = isWindowsOverride ?? RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+        var exists = fileExists ?? File.Exists;
+        var exeName = isWindows ? "dotnet.exe" : "dotnet";
+        var localDotnetDir = CombineOsPath(repoRoot, ".dotnet", isWindows);
+        var localDotnetExe = CombineOsPath(localDotnetDir, exeName, isWindows);
+        if (exists(localDotnetExe))
             return (localDotnetExe, localDotnetDir);
 
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        if (isWindows && fileExists == null)
         {
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (!string.IsNullOrEmpty(localAppData))
@@ -316,6 +382,26 @@ public sealed class BackendProcessManager : IBackendProcessManager
         }
 
         return ("dotnet", null);
+    }
+
+    private static string CombineOsPath(string root, string relative, bool isWindows)
+    {
+        var sep = isWindows ? '\\' : '/';
+        var cleanRoot = (root ?? string.Empty).Replace(isWindows ? '/' : '\\', sep).TrimEnd(sep);
+        var cleanRel = (relative ?? string.Empty).Replace(isWindows ? '/' : '\\', sep).TrimStart(sep);
+        if (string.IsNullOrEmpty(cleanRoot))
+            return cleanRel;
+        if (string.IsNullOrEmpty(cleanRel))
+            return cleanRoot;
+        return $"{cleanRoot}{sep}{cleanRel}";
+    }
+
+    private static string? GetOsDirectoryName(string path, bool isWindows)
+    {
+        var sep = isWindows ? '\\' : '/';
+        var normalized = path.Replace(isWindows ? '/' : '\\', sep).TrimEnd(sep);
+        var idx = normalized.LastIndexOf(sep);
+        return idx > 0 ? normalized[..idx] : null;
     }
 
     private static bool IsDotnetOnPath()

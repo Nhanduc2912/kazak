@@ -15,6 +15,10 @@ public class StockfishService : IStockfishService, IDisposable
     private readonly ILogger<StockfishService> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly object _ctsLock = new();
+    private readonly object _optionsLock = new();
+    private readonly Action<string>? _commandSinkOverride;
+    private readonly Func<int, CancellationToken, Task<bool>>? _waitReadyOverride;
+    private readonly int? _logicalCoresOverride;
     private CancellationTokenSource? _currentCts;
 
     private Process? _process;
@@ -29,45 +33,77 @@ public class StockfishService : IStockfishService, IDisposable
     private int _totalCancelled;
     private DateTime _startedAt;
 
-    private readonly int _multiPv;
-    private readonly int _depth;
-    private readonly int _moveTimeMs;
-    private readonly int _threads;
-    private readonly int _hashMb;
-    private readonly int _timeoutMs;
+    private readonly int _baseTimeoutMs;
     private readonly int _brilliantMultiPv;
     private readonly int _brilliantDepth;
     private readonly int _brilliantMoveTimeMs;
     private readonly int _brilliantTimeoutMs;
     private readonly string _enginePath;
+
+    // Dynamic engine options guarded by _optionsLock (and _lock when sending UCI commands).
+    private string _preset;
+    private int _multiPv;
+    private int _depth;
+    private int _moveTimeMs;
+    private int _threads;
+    private int _effectiveThreads;
+    private int _hashMb;
+    private int _timeoutMs;
+
+    // Last UCI values confirmed sent to the active Stockfish process.
     private int _activeMultiPv;
+    private int _activeThreads;
+    private int _activeHashMb;
 
     public bool IsAlive => _process is { HasExited: false } && !_isRestarting && !_disposed;
     public bool IsRestarting => _isRestarting;
 
     public StockfishService(IConfiguration config, ILogger<StockfishService> logger)
+        : this(config, logger, autoStartProcess: true)
+    {
+    }
+
+    internal StockfishService(
+        IConfiguration config,
+        ILogger<StockfishService> logger,
+        bool autoStartProcess,
+        Action<string>? commandSinkOverride = null,
+        Func<int, CancellationToken, Task<bool>>? waitReadyOverride = null,
+        int? logicalCoresOverride = null)
     {
         _config = config;
         _logger = logger;
+        _commandSinkOverride = commandSinkOverride;
+        _waitReadyOverride = waitReadyOverride;
+        _logicalCoresOverride = logicalCoresOverride;
 
-        _multiPv = config.GetValue("Stockfish:MultiPV", 3);
-        _depth = config.GetValue("Stockfish:Depth", 12);
-        _moveTimeMs = config.GetValue("Stockfish:MoveTimeMs", 600);
-        _threads = config.GetValue("Stockfish:Threads", 4);
-        _hashMb = config.GetValue("Stockfish:HashMB", 256);
-        _timeoutMs = config.GetValue("Stockfish:TimeoutMs", 5000);
+        _preset = EngineOptions.DefaultPreset;
+        _multiPv = Math.Clamp(config.GetValue("Stockfish:MultiPV", EngineOptions.DefaultMultiPv), EngineOptions.MinMultiPv, EngineOptions.MaxMultiPv);
+        _depth = Math.Clamp(config.GetValue("Stockfish:Depth", EngineOptions.DefaultDepth), EngineOptions.MinDepth, EngineOptions.MaxDepth);
+        _moveTimeMs = Math.Clamp(config.GetValue("Stockfish:MoveTimeMs", EngineOptions.DefaultMoveTimeMs), EngineOptions.MinMoveTimeMs, EngineOptions.MaxMoveTimeMs);
+        _threads = Math.Clamp(config.GetValue("Stockfish:Threads", EngineOptions.DefaultThreads), EngineOptions.MinThreads, EngineOptions.MaxThreads);
+        _effectiveThreads = EngineOptions.ClampThreadsForHardware(_threads, _logicalCoresOverride);
+        _hashMb = Math.Clamp(config.GetValue("Stockfish:HashMB", EngineOptions.DefaultHashMb), EngineOptions.MinHashMb, EngineOptions.MaxHashMb);
+        _baseTimeoutMs = config.GetValue("Stockfish:TimeoutMs", 5000);
+        _timeoutMs = Math.Max(_baseTimeoutMs, _moveTimeMs + 3000);
         _brilliantMultiPv = config.GetValue("Stockfish:BrilliantMultiPV", Math.Max(_multiPv, 5));
         _brilliantDepth = config.GetValue("Stockfish:BrilliantDepth", Math.Max(_depth + 4, 16));
         _brilliantMoveTimeMs = config.GetValue("Stockfish:BrilliantMoveTimeMs", Math.Max(_moveTimeMs * 3, 1800));
-        _brilliantTimeoutMs = config.GetValue("Stockfish:BrilliantTimeoutMs", Math.Max(_timeoutMs, 10000));
+        _brilliantTimeoutMs = config.GetValue("Stockfish:BrilliantTimeoutMs", Math.Max(_baseTimeoutMs, 10000));
         _enginePath = config.GetValue("Stockfish:EnginePath", "") ?? string.Empty;
+
         _activeMultiPv = _multiPv;
+        _activeThreads = _effectiveThreads;
+        _activeHashMb = _hashMb;
 
         _logger.LogInformation(
-            "[StockfishService] Initializing with config -> MultiPV={MultiPV} (Brilliant={BMultiPV}) | Depth={Depth} (Brilliant={BDepth}) | MoveTime={MoveTime}ms (Brilliant={BMoveTime}ms) | Threads={Threads} | Hash={Hash}MB | Timeout={Timeout}ms",
-            _multiPv, _brilliantMultiPv, _depth, _brilliantDepth, _moveTimeMs, _brilliantMoveTimeMs, _threads, _hashMb, _timeoutMs);
+            "[StockfishService] Initializing with config -> MultiPV={MultiPV} (Brilliant={BMultiPV}) | Depth={Depth} (Brilliant={BDepth}) | MoveTime={MoveTime}ms (Brilliant={BMoveTime}ms) | Threads={Threads} (Effective={EffThreads}) | Hash={Hash}MB | Timeout={Timeout}ms",
+            _multiPv, _brilliantMultiPv, _depth, _brilliantDepth, _moveTimeMs, _brilliantMoveTimeMs, _threads, _effectiveThreads, _hashMb, _timeoutMs);
 
-        StartProcess();
+        if (autoStartProcess)
+        {
+            StartProcess();
+        }
     }
 
     public readonly record struct SearchParameters(int MultiPv, int Depth, int MoveTimeMs, int TimeoutMs);
@@ -93,10 +129,48 @@ public class StockfishService : IStockfishService, IDisposable
             TimeoutMs: brilliantTimeoutMs ?? Math.Max(baseTimeoutMs, 10000));
     }
 
-    internal SearchParameters ResolveSearchParameters(bool brilliantMode) => ComputeSearchParameters(
-        _multiPv, _depth, _moveTimeMs, _timeoutMs,
-        brilliantMode,
-        _brilliantMultiPv, _brilliantDepth, _brilliantMoveTimeMs, _brilliantTimeoutMs);
+    internal SearchParameters ResolveSearchParameters(bool brilliantMode)
+    {
+        int multiPv, depth, moveTimeMs, timeoutMs;
+        lock (_optionsLock)
+        {
+            multiPv = _multiPv;
+            depth = _depth;
+            moveTimeMs = _moveTimeMs;
+            timeoutMs = _timeoutMs;
+        }
+
+        if (!brilliantMode)
+            return ComputeSearchParameters(multiPv, depth, moveTimeMs, timeoutMs, brilliantMode: false);
+
+        var brilliantMultiPv = Math.Max(_brilliantMultiPv, Math.Max(multiPv, 5));
+        var brilliantDepth = Math.Min(EngineOptions.MaxDepth, Math.Max(_brilliantDepth, depth + 4));
+        var brilliantMoveTimeMs = Math.Min(EngineOptions.MaxMoveTimeMs, Math.Max(_brilliantMoveTimeMs, Math.Max(moveTimeMs * 2, 1800)));
+        var brilliantTimeoutMs = Math.Max(_brilliantTimeoutMs, Math.Max(timeoutMs, brilliantMoveTimeMs + 3000));
+
+        return ComputeSearchParameters(
+            multiPv, depth, moveTimeMs, timeoutMs,
+            brilliantMode: true,
+            brilliantMultiPv, brilliantDepth, brilliantMoveTimeMs, brilliantTimeoutMs);
+    }
+
+    internal static IReadOnlyList<string> BuildChangedUciOptionCommands(
+        int activeThreads, int desiredThreads,
+        int activeHashMb, int desiredHashMb,
+        int activeMultiPv, int desiredMultiPv)
+    {
+        var commands = new List<string>(3);
+        if (desiredThreads != activeThreads)
+            commands.Add($"setoption name Threads value {desiredThreads}");
+        if (desiredHashMb != activeHashMb)
+            commands.Add($"setoption name Hash value {desiredHashMb}");
+        if (desiredMultiPv != activeMultiPv)
+            commands.Add($"setoption name MultiPV value {desiredMultiPv}");
+        return commands;
+    }
+
+    internal static int ComputeReadyOkTimeoutMs(int desiredHashMb, bool hashChanged) =>
+        hashChanged && desiredHashMb >= 512 ? 4000 : 2000;
 
     public static string BuildGoCommand(int depth, int moveTimeMs)
         => UciParser.BuildGoCommand(depth, moveTimeMs);
@@ -111,6 +185,11 @@ public class StockfishService : IStockfishService, IDisposable
     {
         var candidates = new List<string>();
         var brainBackendDir = CombinePath(currentDirectory, "brain-backend", isWindows);
+        var packagedBackendDir = CombinePath(currentDirectory, "backend", isWindows);
+        var baseParentDir = GetParentPath(baseDirectory, isWindows);
+        var baseSiblingBrainBackendDir = !string.IsNullOrEmpty(baseParentDir)
+            ? CombinePath(baseParentDir, "brain-backend", isWindows)
+            : string.Empty;
 
         void AddRelativeCandidates(string relPath)
         {
@@ -129,7 +208,17 @@ public class StockfishService : IStockfishService, IDisposable
             if (!string.IsNullOrWhiteSpace(currentDirectory))
             {
                 candidates.Add(CombinePath(currentDirectory, relPath, isWindows));
+                candidates.Add(CombinePath(packagedBackendDir, relPath, isWindows));
                 candidates.Add(CombinePath(brainBackendDir, relPath, isWindows));
+            }
+
+            // Packaged release fallback: BrainBackend runs inside <release-root>/backend/
+            // while setup_windows.ps1 / setup_linux.sh may place Engine/stockfish(.exe)
+            // under <release-root>/Engine/ or <release-root>/brain-backend/Engine/.
+            if (!string.IsNullOrWhiteSpace(baseParentDir))
+            {
+                candidates.Add(CombinePath(baseParentDir, relPath, isWindows));
+                candidates.Add(CombinePath(baseSiblingBrainBackendDir, relPath, isWindows));
             }
         }
 
@@ -200,6 +289,17 @@ public class StockfishService : IStockfishService, IDisposable
             return cleanRoot;
 
         return $"{cleanRoot}{sep}{cleanRel}";
+    }
+
+    private static string? GetParentPath(string? path, bool isWindows)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+
+        var sep = isWindows ? '\\' : '/';
+        var normalized = path.Replace(isWindows ? '/' : '\\', sep).TrimEnd(sep);
+        var idx = normalized.LastIndexOf(sep);
+        return idx > 0 ? normalized[..idx] : null;
     }
 
     private void StartProcess()
@@ -273,16 +373,14 @@ public class StockfishService : IStockfishService, IDisposable
             _logger.LogDebug("[StockfishService] UCI handshake in progress...");
             SendCommand("uci");
             WaitForResponse(channel, "uciok", 3000);
-            SendCommand($"setoption name MultiPV value {_multiPv}");
-            _activeMultiPv = _multiPv;
-            SendCommand($"setoption name Threads value {_threads}");
-            SendCommand($"setoption name Hash value {_hashMb}");
-            SendCommand("isready");
-            WaitForResponse(channel, "readyok", 3000);
+            var (startupMultiPv, startupThreads, startupHashMb, startupDepth, startupMoveTimeMs, startupTimeoutMs) =
+                SendStartupUciOptions();
+            var readyTimeoutMs = startupHashMb >= 512 ? 4000 : 3000;
+            WaitForResponse(channel, "readyok", readyTimeoutMs);
 
             _logger.LogInformation(
                 "[StockfishService] Engine READY — PID={PID} | MultiPV={MultiPV} | Depth={Depth} | MoveTime={MoveTime}ms | Threads={Threads} | Hash={Hash}MB | Timeout={Timeout}ms | Restart#{Restart}",
-                process.Id, _multiPv, _depth, _moveTimeMs, _threads, _hashMb, _timeoutMs, _restartCount);
+                process.Id, startupMultiPv, startupDepth, startupMoveTimeMs, startupThreads, startupHashMb, startupTimeoutMs, _restartCount);
         }
         catch (Exception ex)
         {
@@ -334,8 +432,39 @@ public class StockfishService : IStockfishService, IDisposable
         }
     }
 
+    internal (int MultiPv, int EffectiveThreads, int HashMb, int Depth, int MoveTimeMs, int TimeoutMs) SendStartupUciOptions()
+    {
+        int multiPv, effectiveThreads, hashMb, depth, moveTimeMs, timeoutMs;
+        lock (_optionsLock)
+        {
+            multiPv = _multiPv;
+            effectiveThreads = _effectiveThreads;
+            hashMb = _hashMb;
+            depth = _depth;
+            moveTimeMs = _moveTimeMs;
+            timeoutMs = _timeoutMs;
+        }
+
+        SendCommand($"setoption name MultiPV value {multiPv}");
+        SendCommand($"setoption name Threads value {effectiveThreads}");
+        SendCommand($"setoption name Hash value {hashMb}");
+        SendCommand("isready");
+
+        _activeMultiPv = multiPv;
+        _activeThreads = effectiveThreads;
+        _activeHashMb = hashMb;
+
+        return (multiPv, effectiveThreads, hashMb, depth, moveTimeMs, timeoutMs);
+    }
+
     private void SendCommand(string cmd)
     {
+        if (_commandSinkOverride != null)
+        {
+            _commandSinkOverride(cmd);
+            return;
+        }
+
         try
         {
             _stdin?.WriteLine(cmd);
@@ -645,33 +774,174 @@ public class StockfishService : IStockfishService, IDisposable
         }
     }
 
-    public object GetDiagnostics() => new
+    public async Task ApplyOptionsAsync(EngineOptions options, CancellationToken ct = default)
     {
-        alive = IsAlive,
-        restarting = IsRestarting,
-        pid = _process?.Id,
-        uptime = (DateTime.UtcNow - _startedAt).ToString(@"hh\:mm\:ss"),
-        restartCount = _restartCount,
-        stats = new
+        ArgumentNullException.ThrowIfNull(options);
+        ct.ThrowIfCancellationRequested();
+
+        var clamped = options.Clamp();
+        var logicalCores = Math.Max(1, _logicalCoresOverride ?? Environment.ProcessorCount);
+        var effectiveThreads = EngineOptions.ClampThreadsForHardware(clamped.Threads, logicalCores);
+        var effectiveTimeoutMs = clamped.ComputeEffectiveTimeoutMs(_baseTimeoutMs);
+
+        if (clamped.Threads != effectiveThreads)
         {
-            analyzed = _totalAnalyzed,
-            errors = _totalErrors,
-            cancelled = _totalCancelled,
-        },
-        config = new
-        {
-            multiPv = _multiPv,
-            depth = _depth,
-            moveTimeMs = _moveTimeMs,
-            brilliantMultiPv = _brilliantMultiPv,
-            brilliantDepth = _brilliantDepth,
-            brilliantMoveTimeMs = _brilliantMoveTimeMs,
-            brilliantTimeoutMs = _brilliantTimeoutMs,
-            threads = _threads,
-            hashMb = _hashMb,
-            timeoutMs = _timeoutMs,
+            _logger.LogInformation(
+                "[StockfishService] Clamping requested Threads={Requested} to hardware LogicalCores={Cores}",
+                clamped.Threads, logicalCores);
         }
-    };
+
+        // Cancel any in-flight search so updated engine options take effect promptly.
+        CancellationTokenSource? inFlightCts;
+        lock (_ctsLock)
+        {
+            inFlightCts = _currentCts;
+        }
+
+        if (inFlightCts != null)
+        {
+            try
+            {
+                inFlightCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already completed and disposed.
+            }
+        }
+
+        await _lock.WaitAsync(ct);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+
+            lock (_optionsLock)
+            {
+                _preset = clamped.Preset;
+                _threads = clamped.Threads;
+                _effectiveThreads = effectiveThreads;
+                _hashMb = clamped.HashMb;
+                _depth = clamped.Depth;
+                _moveTimeMs = clamped.MoveTimeMs;
+                _multiPv = clamped.MultiPv;
+                _timeoutMs = effectiveTimeoutMs;
+            }
+
+            var hashChanged = clamped.HashMb != _activeHashMb;
+            var uciCommands = BuildChangedUciOptionCommands(
+                _activeThreads, effectiveThreads,
+                _activeHashMb, clamped.HashMb,
+                _activeMultiPv, clamped.MultiPv);
+
+            if (uciCommands.Count > 0 && (IsAlive || _commandSinkOverride != null))
+            {
+                foreach (var cmd in uciCommands)
+                {
+                    SendCommand(cmd);
+                }
+
+                _activeThreads = effectiveThreads;
+                _activeHashMb = clamped.HashMb;
+                _activeMultiPv = clamped.MultiPv;
+
+                SendCommand("isready");
+                var readyTimeoutMs = ComputeReadyOkTimeoutMs(clamped.HashMb, hashChanged);
+                var ready = await WaitForAppliedOptionsReadyAsync(readyTimeoutMs, ct);
+                if (!ready)
+                {
+                    _logger.LogWarning(
+                        "[StockfishService] Engine did not reply readyok within {Timeout}ms after applying options",
+                        readyTimeoutMs);
+                }
+            }
+
+            _logger.LogInformation(
+                "[StockfishService] Active engine options updated | Preset={Preset} | Threads={Threads} (Effective={EffThreads}) | Hash={Hash}MB | Depth={Depth} | MoveTime={MoveTime}ms | MultiPV={MultiPV} | Timeout={Timeout}ms | UciSent={UciCount}",
+                clamped.Preset, clamped.Threads, effectiveThreads, clamped.HashMb,
+                clamped.Depth, clamped.MoveTimeMs, clamped.MultiPv, effectiveTimeoutMs, uciCommands.Count);
+        }
+        finally
+        {
+            try { _lock.Release(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private Task<bool> WaitForAppliedOptionsReadyAsync(int timeoutMs, CancellationToken ct)
+    {
+        if (_waitReadyOverride != null)
+            return _waitReadyOverride(timeoutMs, ct);
+
+        var channel = _stdoutChannel;
+        if (channel == null)
+            return Task.FromResult(true);
+
+        return WaitForReadyOkAsync(channel, timeoutMs, ct);
+    }
+
+    public EngineOptions GetActiveOptions()
+    {
+        lock (_optionsLock)
+        {
+            return new EngineOptions(
+                Preset: _preset,
+                Threads: _threads,
+                HashMb: _hashMb,
+                Depth: _depth,
+                MoveTimeMs: _moveTimeMs,
+                MultiPv: _multiPv);
+        }
+    }
+
+    public object GetDiagnostics()
+    {
+        string preset;
+        int multiPv, depth, moveTimeMs, threads, effectiveThreads, hashMb, timeoutMs;
+        lock (_optionsLock)
+        {
+            preset = _preset;
+            multiPv = _multiPv;
+            depth = _depth;
+            moveTimeMs = _moveTimeMs;
+            threads = _threads;
+            effectiveThreads = _effectiveThreads;
+            hashMb = _hashMb;
+            timeoutMs = _timeoutMs;
+        }
+
+        var logicalCores = Math.Max(1, _logicalCoresOverride ?? Environment.ProcessorCount);
+        var brilliantParams = ResolveSearchParameters(brilliantMode: true);
+
+        return new
+        {
+            alive = IsAlive,
+            restarting = IsRestarting,
+            pid = _process?.Id,
+            uptime = (DateTime.UtcNow - _startedAt).ToString(@"hh\:mm\:ss"),
+            restartCount = _restartCount,
+            stats = new
+            {
+                analyzed = _totalAnalyzed,
+                errors = _totalErrors,
+                cancelled = _totalCancelled,
+            },
+            config = new
+            {
+                preset,
+                multiPv,
+                depth,
+                moveTimeMs,
+                brilliantMultiPv = brilliantParams.MultiPv,
+                brilliantDepth = brilliantParams.Depth,
+                brilliantMoveTimeMs = brilliantParams.MoveTimeMs,
+                brilliantTimeoutMs = brilliantParams.TimeoutMs,
+                threads,
+                effectiveThreads,
+                logicalCores,
+                hashMb,
+                timeoutMs,
+            }
+        };
+    }
 
     public void Dispose()
     {

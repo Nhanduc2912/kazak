@@ -89,10 +89,56 @@ public static class RepoLocator
             ? startDirectory
             : AppContext.BaseDirectory;
 
-        var found = FindSolutionDirectory(searchStart)
+        var found = FindPackagedRootDirectory(searchStart)
+            ?? FindSolutionDirectory(searchStart)
+            ?? FindPackagedRootDirectory(Directory.GetCurrentDirectory())
             ?? FindSolutionDirectory(Directory.GetCurrentDirectory());
 
         return found ?? Path.GetFullPath(searchStart);
+    }
+
+    public static string? FindPackagedRootDirectory(string? startDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(startDirectory))
+            return null;
+
+        DirectoryInfo? dir;
+        try
+        {
+            dir = new DirectoryInfo(Path.GetFullPath(startDirectory));
+        }
+        catch
+        {
+            return null;
+        }
+
+        // Check startDirectory (Windows layout: Kazak.Desktop.exe + backend\BrainBackend.exe)
+        // and its parent (Unix layout: desktop/Kazak.Desktop + backend/BrainBackend).
+        for (var depth = 0; depth < 2 && dir != null; depth++, dir = dir.Parent)
+        {
+            if (IsPackagedRootDirectory(dir.FullName))
+                return dir.FullName;
+        }
+
+        return null;
+    }
+
+    public static bool IsPackagedRootDirectory(string? directory)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+            return false;
+
+        try
+        {
+            return File.Exists(Path.Combine(directory, "backend", "BrainBackend.exe")) ||
+                   File.Exists(Path.Combine(directory, "backend", "BrainBackend")) ||
+                   File.Exists(Path.Combine(directory, "BrainBackend.exe")) ||
+                   File.Exists(Path.Combine(directory, "BrainBackend"));
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static string? FindSolutionDirectory(string? startDirectory)

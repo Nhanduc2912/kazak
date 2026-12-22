@@ -35,23 +35,42 @@ if not defined ASPNETCORE_URLS (
     set "ASPNETCORE_URLS=http://localhost:5000"
 )
 
-if exist "%CD%\.dotnet\dotnet.exe" (
-    set "DOTNET_ROOT=%CD%\.dotnet"
-    set "PATH=%CD%\.dotnet;%PATH%"
-) else (
-    where dotnet >nul 2>&1
-    if errorlevel 1 (
-        if exist "%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe" (
-            set "PATH=%LOCALAPPDATA%\Microsoft\dotnet;%PATH%"
-        )
-    )
+set "PACKAGED_DESKTOP="
+if exist "%CD%\Kazak.Desktop.exe" set "PACKAGED_DESKTOP=%CD%\Kazak.Desktop.exe"
+
+set "PACKAGED_BACKEND="
+set "PACKAGED_BACKEND_DIR="
+if exist "%CD%\backend\BrainBackend.exe" (
+    set "PACKAGED_BACKEND=%CD%\backend\BrainBackend.exe"
+    set "PACKAGED_BACKEND_DIR=%CD%\backend"
+) else if exist "%CD%\BrainBackend.exe" (
+    set "PACKAGED_BACKEND=%CD%\BrainBackend.exe"
+    set "PACKAGED_BACKEND_DIR=%CD%"
 )
 
-where dotnet >nul 2>&1
-if errorlevel 1 (
-    echo [ERR] .NET 9 SDK not found. Run setup_windows.ps1 first.
-    if "%NON_INTERACTIVE%"=="0" pause
-    exit /b 1
+set "HAS_PACKAGED=0"
+if defined PACKAGED_DESKTOP set "HAS_PACKAGED=1"
+if defined PACKAGED_BACKEND set "HAS_PACKAGED=1"
+
+if "%HAS_PACKAGED%"=="0" (
+    if exist "%CD%\.dotnet\dotnet.exe" (
+        set "DOTNET_ROOT=%CD%\.dotnet"
+        set "PATH=%CD%\.dotnet;%PATH%"
+    ) else (
+        where dotnet >nul 2>&1
+        if errorlevel 1 (
+            if exist "%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe" (
+                set "PATH=%LOCALAPPDATA%\Microsoft\dotnet;%PATH%"
+            )
+        )
+    )
+
+    where dotnet >nul 2>&1
+    if errorlevel 1 (
+        echo [ERR] .NET 9 SDK not found. Run setup_windows.ps1 first.
+        if "%NON_INTERACTIVE%"=="0" pause
+        exit /b 1
+    )
 )
 
 if defined MODE goto :dispatch_mode
@@ -109,6 +128,17 @@ goto :launch_lite
 :launch_app
 echo.
 echo Mode: Desktop App ^(Kazak.Desktop^)
+if defined PACKAGED_DESKTOP (
+    echo [1/1] Starting packaged kazak Desktop App ^(manages backend automatically^)...
+    start "" "%PACKAGED_DESKTOP%" --repo-root "%CD%"
+    if errorlevel 1 (
+        echo [ERR] Failed to start packaged Kazak.Desktop.exe.
+        if "%NON_INTERACTIVE%"=="0" pause
+        exit /b 1
+    )
+    goto :app_started
+)
+
 set "DESKTOP_CSPROJ=desktop-app\Kazak.Desktop\Kazak.Desktop.csproj"
 set "DESKTOP_EXE=desktop-app\Kazak.Desktop\bin\Release\net9.0\Kazak.Desktop.exe"
 
@@ -150,6 +180,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
+:app_started
 echo.
 echo ===================================================
 echo  kazak DESKTOP APP LAUNCHED!
@@ -166,6 +197,24 @@ echo Mode: Lite ^(brain-backend on %ASPNETCORE_URLS%^)
 echo [1/3] Stopping any previous kazak instance...
 call "%~dp0STOP_HERE.bat" --quiet
 timeout /t 1 /nobreak >nul 2>&1 || ping -n 2 127.0.0.1 >nul
+
+if defined PACKAGED_BACKEND (
+    echo [2/3] Using packaged BrainBackend binary.
+    echo [3/3] Starting packaged Core brain-backend ^(%ASPNETCORE_URLS%^)...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+        "$repo = $env:KAZAK_REPO_ROOT;" ^
+        "$exe = $env:PACKAGED_BACKEND;" ^
+        "$workdir = $env:PACKAGED_BACKEND_DIR;" ^
+        "$urls = $env:ASPNETCORE_URLS;" ^
+        "$p = Start-Process -FilePath $exe -ArgumentList '--urls',$urls -WorkingDirectory $workdir -PassThru;" ^
+        "Set-Content -Path (Join-Path $repo '.backend.pid') -Value $p.Id -Encoding ASCII"
+    if errorlevel 1 (
+        echo [ERR] Failed to start packaged BrainBackend.exe.
+        if "%NON_INTERACTIVE%"=="0" pause
+        exit /b 1
+    )
+    goto :lite_started
+)
 
 if not exist "brain-backend\bin\Release\net9.0\BrainBackend.dll" (
     echo [2/3] Building brain-backend ^(Release^)...
@@ -192,6 +241,8 @@ if errorlevel 1 (
     if "%NON_INTERACTIVE%"=="0" pause
     exit /b 1
 )
+
+:lite_started
 
 timeout /t 3 /nobreak >nul 2>&1 || ping -n 4 127.0.0.1 >nul
 

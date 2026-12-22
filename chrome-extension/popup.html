@@ -18,22 +18,27 @@
 
     /* Header */
     .header {
-      background: linear-gradient(135deg, #1e3a5f 0%, #0f1b2d 100%);
+      background: linear-gradient(135deg, #211018 0%, #11131a 100%);
       padding: 14px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
+      border-bottom: 1px solid rgba(225,29,72,0.28);
     }
     .logo {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
       font-weight: 700;
-      font-size: 14px;
+      font-size: 15px;
       letter-spacing: 0.3px;
     }
-    .logo-icon { font-size: 20px; }
+    .logo-icon {
+      width: 22px;
+      height: 22px;
+      display: block;
+      flex-shrink: 0;
+    }
 
     /* Toggle switch */
     .toggle-wrap {
@@ -155,6 +160,82 @@
     .mode-pill.on .mode-state { color: #22c55e; }
     .mode-pill.brilliant.on .mode-state { color: #a855f7; }
     .mode-pill.off .mode-state { color: #475569; }
+
+    /* Read-only engine summary strip */
+    .engine-summary {
+      margin-top: 6px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.07);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+    }
+    .engine-summary[hidden] { display: none; }
+    .engine-summary-label {
+      color: #64748b;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      flex-shrink: 0;
+    }
+    .engine-summary-value {
+      color: #cbd5e1;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Opening ECO chip */
+    .opening-chip {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 14px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      background: rgba(225,29,72,0.10);
+      border: 1px solid rgba(225,29,72,0.28);
+      font-size: 11px;
+      line-height: 1.3;
+    }
+    .opening-chip.out-of-book {
+      background: rgba(255,255,255,0.035);
+      border-color: rgba(255,255,255,0.09);
+    }
+    .opening-eco {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(225,29,72,0.24);
+      color: #fda4af;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      flex-shrink: 0;
+    }
+    .opening-chip.out-of-book .opening-eco {
+      background: rgba(148,163,184,0.16);
+      color: #94a3b8;
+    }
+    .opening-name {
+      color: #f1f5f9;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .opening-chip.out-of-book .opening-name {
+      color: #94a3b8;
+      font-weight: 500;
+    }
 
     /* Main content */
     .content { padding: 14px 16px; }
@@ -279,7 +360,7 @@
 <body>
   <div class="header">
     <div class="logo">
-      <span class="logo-icon">♟</span>
+      <img class="logo-icon" src="icons/icon32.png" alt="kazak" width="22" height="22" />
       kazak
     </div>
     <div class="toggle-wrap">
@@ -305,6 +386,10 @@
       <span class="modes-note">Read-only • Set in desktop app</span>
     </div>
     <div class="modes-grid" id="modesGrid"></div>
+    <div class="engine-summary" id="engineSummary" hidden aria-label="Read-only Stockfish engine configuration">
+      <span class="engine-summary-label">Engine</span>
+      <span class="engine-summary-value" id="engineSummaryValue">—</span>
+    </div>
   </div>
 
   <div id="mainContent">
@@ -315,7 +400,7 @@
   </div>
 
   <div class="footer">
-    ♟ kazak v1.1.0 • Powered by Stockfish
+    kazak v1.3.0 • Powered by Stockfish
   </div>
 
   <script src="kazak-settings.js"></script>

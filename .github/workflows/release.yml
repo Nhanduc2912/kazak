@@ -1,0 +1,352 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version_override:
+        description: 'Version tag to package (e.g. v1.3.0; empty uses manifest.json version)'
+        required: false
+        default: ''
+        type: string
+      draft:
+        description: 'Create GitHub Release as draft (workflow_dispatch only)'
+        required: false
+        default: true
+        type: boolean
+      publish_release:
+        description: 'Publish GitHub Release after packaging (false = dry-run artifacts only)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  verify-gates:
+    name: Quality & Version Gates
+    runs-on: ubuntu-latest
+    outputs:
+      tag_version: ${{ steps.version.outputs.tag_version }}
+      sem_version: ${{ steps.version.outputs.sem_version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Resolve & verify release version
+        id: version
+        run: |
+          set -euo pipefail
+          MANIFEST_VER="$(node -e 'const fs=require("fs"); process.stdout.write(JSON.parse(fs.readFileSync("chrome-extension/manifest.json","utf8")).version);')"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG_VER="${{ github.ref_name }}"
+            SEM_VER="${TAG_VER#v}"
+            if [ "$SEM_VER" != "$MANIFEST_VER" ]; then
+              echo "ERROR: Tag version ($SEM_VER) does not match chrome-extension/manifest.json ($MANIFEST_VER)." >&2
+              exit 1
+            fi
+          else
+            RAW_OVERRIDE="${{ inputs.version_override }}"
+            if [ -n "$RAW_OVERRIDE" ]; then
+              case "$RAW_OVERRIDE" in
+                v*) TAG_VER="$RAW_OVERRIDE" ;;
+                *)  TAG_VER="v${RAW_OVERRIDE}" ;;
+              esac
+            else
+              TAG_VER="v${MANIFEST_VER}"
+            fi
+            SEM_VER="${TAG_VER#v}"
+          fi
+          echo "tag_version=$TAG_VER" >> "$GITHUB_OUTPUT"
+          echo "sem_version=$SEM_VER" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version: $TAG_VER (semver=$SEM_VER)"
+
+      - name: Build & test kazak.sln (Release)
+        run: |
+          dotnet restore kazak.sln
+          dotnet build kazak.sln --no-restore -c Release
+          dotnet test kazak.sln --no-build -c Release --verbosity normal
+
+      - name: Verify Chrome Extension JS & Script Invariants
+        run: |
+          set -euo pipefail
+          for f in chrome-extension/*.js; do
+            node --check "$f"
+          done
+          for f in setup_linux.sh START_HERE.sh STOP_HERE.sh scripts/*.sh; do
+            bash -n "$f"
+          done
+          if grep -Urn $'\r' *.sh scripts/*.sh; then
+            echo "ERROR: CRLF detected in .sh script(s)." >&2
+            exit 1
+          fi
+          for f in *.bat scripts/*.bat; do
+            if ! grep -Uq $'\r' "$f"; then
+              echo "ERROR: Expected CRLF in $f" >&2
+              exit 1
+            fi
+          done
+          if grep -RniE 'taskkill[[:space:]]+(/F[[:space:]]+)?/IM[[:space:]]+(dotnet|node|python)\.exe|pkill[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?(dotnet|node|python)\b' *.bat *.sh scripts/; then
+            echo "ERROR: Forbidden blanket process-kill command detected." >&2
+            exit 1
+          fi
+
+      - name: Verify PowerShell scripts (UTF-8 BOM, CRLF, AST)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in Get-ChildItem -Filter '*.ps1' -Recurse) {
+            $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+            if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) {
+              throw "Missing UTF-8 BOM on $($file.FullName)"
+            }
+            $text = [System.Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+            if ($text -match '(?<!\r)\n') {
+              throw "Non-CRLF line ending detected in $($file.FullName)"
+            }
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors -and $errors.Count -gt 0) {
+              throw "PowerShell AST error(s) in $($file.FullName)"
+            }
+          }
+
+  package-windows:
+    name: Package Windows Release (win-x64)
+    needs: verify-gates
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Build Windows Release Zip
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows_release.ps1 `
+            -Version "${{ needs.verify-gates.outputs.tag_version }}" `
+            -OutputDir artifacts `
+            -Runtime win-x64
+
+      - name: Smoke-test unpacked Windows Release backend (isolated port 5120)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ needs.verify-gates.outputs.tag_version }}"
+          $zip = Join-Path "artifacts" "kazak-$tag-win-x64.zip"
+          $smokeDir = Join-Path $env:RUNNER_TEMP "kazak-smoke-$tag"
+          if (Test-Path $smokeDir) { Remove-Item -Path $smokeDir -Recurse -Force }
+          Expand-Archive -Path $zip -DestinationPath $smokeDir -Force
+
+          $root = Join-Path $smokeDir "kazak-$tag-win-x64"
+          foreach ($req in @(
+            "Kazak.Desktop.exe",
+            "backend\BrainBackend.exe",
+            "START_HERE.bat",
+            "STOP_HERE.bat",
+            "setup_windows.ps1",
+            "THIRD_PARTY_LICENSES.md",
+            "chrome-extension\manifest.json"
+          )) {
+            $full = Join-Path $root $req
+            if (-not (Test-Path $full)) {
+              throw "Missing expected release file: $req"
+            }
+          }
+
+          if (Test-Path (Join-Path $root "backend\Engine\stockfish.exe")) {
+            throw "Unexpected bundled stockfish.exe found in MIT release archive."
+          }
+
+          $backendExe = Join-Path $root "backend\BrainBackend.exe"
+          $settingsPath = Join-Path $env:RUNNER_TEMP "kazak-smoke-settings.json"
+          $env:KAZAK_SETTINGS_PATH = $settingsPath
+          $proc = Start-Process -FilePath $backendExe `
+            -ArgumentList "--urls", "http://127.0.0.1:5120" `
+            -WorkingDirectory (Join-Path $root "backend") `
+            -PassThru
+          try {
+            $healthy = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 500
+              try {
+                $resp = Invoke-WebRequest -Uri "http://127.0.0.1:5120/api/analyze/status" -UseBasicParsing -TimeoutSec 2
+                if ($resp.StatusCode -eq 200) {
+                  Write-Host "Smoke status OK: $($resp.Content)"
+                  $healthy = $true
+                  break
+                }
+              } catch { }
+            }
+            if (-not $healthy) {
+              throw "Packaged BrainBackend.exe did not respond 200 on port 5120."
+            }
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              $proc.WaitForExit(3000) | Out-Null
+            }
+            Remove-Item -Path $settingsPath -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path $smokeDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload Windows Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-win-x64
+          path: artifacts/kazak-*-win-x64.zip
+          if-no-files-found: error
+
+  package-extension:
+    name: Package Chrome Extension
+    needs: verify-gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build Chrome Extension Zip
+        run: |
+          bash scripts/package_extension.sh \
+            --version "${{ needs.verify-gates.outputs.tag_version }}" \
+            --output-dir artifacts
+
+      - name: Upload Chrome Extension Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-chrome-extension
+          path: artifacts/kazak-*-chrome-extension.zip
+          if-no-files-found: error
+
+  package-unix:
+    name: Package Unix Release (${{ matrix.rid }})
+    needs: verify-gates
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: macos-latest
+            rid: osx-arm64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Publish & Archive Unix Release (${{ matrix.rid }})
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.verify-gates.outputs.tag_version }}"
+          RID="${{ matrix.rid }}"
+          STAGE="artifacts/staging/kazak-${TAG}-${RID}"
+          mkdir -p "$STAGE/backend/Engine" "$STAGE/desktop" "$STAGE/chrome-extension/icons"
+
+          dotnet publish brain-backend/brain-backend.csproj -c Release -r "$RID" --self-contained true -p:PublishSingleFile=false -o "$STAGE/backend"
+          rm -f "$STAGE/backend/Engine/stockfish" "$STAGE/backend/Engine/stockfish.exe"
+          dotnet publish desktop-app/Kazak.Desktop/Kazak.Desktop.csproj -c Release -r "$RID" --self-contained true -p:PublishSingleFile=false -o "$STAGE/desktop"
+
+          cp START_HERE.sh STOP_HERE.sh setup_linux.sh .env.example README.md LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
+          chmod +x "$STAGE/START_HERE.sh" "$STAGE/STOP_HERE.sh" "$STAGE/setup_linux.sh"
+          cp chrome-extension/manifest.json chrome-extension/popup.html chrome-extension/*.js "$STAGE/chrome-extension/"
+          cp chrome-extension/icons/*.png "$STAGE/chrome-extension/icons/"
+
+          tar -czf "artifacts/kazak-${TAG}-${RID}.tar.gz" -C artifacts/staging "kazak-${TAG}-${RID}"
+
+      - name: Upload Unix Artifact (${{ matrix.rid }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.rid }}
+          path: artifacts/kazak-*-${{ matrix.rid }}.tar.gz
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release & Checksums
+    needs: [verify-gates, package-windows, package-extension, package-unix]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || inputs.publish_release == true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate & verify SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum kazak-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          SEM_VER="${{ needs.verify-gates.outputs.sem_version }}"
+          TAG_VER="${{ needs.verify-gates.outputs.tag_version }}"
+          python3 - "$SEM_VER" "$TAG_VER" <<'PY'
+          import re, sys
+          sem_ver, tag_ver = sys.argv[1], sys.argv[2]
+          try:
+              text = open("CHANGELOG.md", encoding="utf-8").read()
+          except OSError:
+              text = ""
+          pattern = re.compile(rf"^##\s+\[?v?{re.escape(sem_ver)}\]?.*$", re.MULTILINE)
+          m = pattern.search(text)
+          if m:
+              start = m.end()
+              nxt = re.search(r"^##\s+", text[start:], re.MULTILINE)
+              body = text[start:start + nxt.start()].strip() if nxt else text[start:].strip()
+          else:
+              body = f"Release {tag_ver} — see CHANGELOG.md for full details."
+          notes = (
+              f"{body}\n\n"
+              "### Verification\n"
+              "- Verify archive integrity with `sha256sum -c SHA256SUMS.txt`.\n"
+              "- Stockfish 17 is provisioned separately on first setup via `setup_windows.ps1` / `setup_linux.sh` (see `THIRD_PARTY_LICENSES.md`).\n"
+          )
+          open("RELEASE_NOTES.md", "w", encoding="utf-8").write(notes)
+          PY
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.verify-gates.outputs.tag_version }}
+          name: kazak ${{ needs.verify-gates.outputs.tag_version }}
+          body_path: RELEASE_NOTES.md
+          draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
+          files: |
+            release-assets/kazak-*
+            release-assets/SHA256SUMS.txt

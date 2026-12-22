@@ -1,0 +1,361 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Kazak.Desktop.Views.Controls"
+             xmlns:models="using:Kazak.Desktop.Models"
+             x:Class="Kazak.Desktop.Views.Controls.GameReviewPanel"
+             x:Name="Root"
+             x:CompileBindings="False">
+
+  <UserControl.Resources>
+    <controls:ReviewClassificationBrushConverter x:Key="ClassBrushConverter" />
+    <controls:ReviewDeltaTextConverter x:Key="DeltaTextConverter" />
+    <controls:ReviewSuggestedMoveConverter x:Key="SuggestedMoveConverter" />
+  </UserControl.Resources>
+
+  <Border Classes="card">
+    <StackPanel Spacing="10">
+      <!-- Header + Scope Tabs + Reset -->
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Grid.Column="0"
+                   Text="{Binding L[SectionGameReview], FallbackValue='Tổng kết ván đấu'}"
+                   FontSize="13"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource MutedTextBrush}"
+                   VerticalAlignment="Center" />
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Classes="pill"
+                  Classes.active="{Binding IsReviewCurrentScope}"
+                  Command="{Binding SelectReviewScopeCommand}"
+                  CommandParameter="current"
+                  Content="{Binding L[ReviewTabCurrent], FallbackValue='Ván hiện tại'}" />
+          <Button Classes="pill"
+                  Classes.active="{Binding IsReviewLastScope}"
+                  IsEnabled="{Binding HasLastReview}"
+                  Command="{Binding SelectReviewScopeCommand}"
+                  CommandParameter="last"
+                  Content="{Binding L[ReviewTabLast], FallbackValue='Ván trước'}" />
+          <Button Classes="pill"
+                  Command="{Binding ResetReviewCommand}"
+                  Content="{Binding L[BtnResetReview], FallbackValue='Xóa'}" />
+        </StackPanel>
+      </Grid>
+
+      <!-- Empty State -->
+      <TextBlock IsVisible="{Binding !HasActiveReviewMoves}"
+                 Text="{Binding L[ReviewEmpty], FallbackValue='Chưa có nước đi nào được ghi nhận trong ván này.'}"
+                 FontSize="12"
+                 FontStyle="Italic"
+                 Foreground="{DynamicResource MutedTextBrush}"
+                 Margin="2,4" />
+
+      <!-- Active Review Summary -->
+      <StackPanel Spacing="10" IsVisible="{Binding HasActiveReviewMoves}">
+        <!-- KPI Row: Accuracy %, ACPL, Moves -->
+        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+          <Border Grid.Column="0"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="10,8">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding L[ReviewAccuracyLabel], FallbackValue='Độ chính xác'}"
+                         FontSize="11"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <TextBlock Text="{Binding ActiveReviewAccuracyText, FallbackValue='0.0%'}"
+                         FontSize="20"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource AccentBrush}" />
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Column="1"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="10,8">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding L[ReviewAcplLabel], FallbackValue='ACPL'}"
+                         FontSize="11"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <TextBlock Text="{Binding ActiveReviewAcplText, FallbackValue='0.0'}"
+                         FontSize="20"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource PrimaryTextBrush}" />
+            </StackPanel>
+          </Border>
+
+          <Border Grid.Column="2"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="10,8">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding L[ReviewMovesLabel], FallbackValue='Số nước'}"
+                         FontSize="11"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+              <TextBlock Text="{Binding ActiveReviewMovesCountText, FallbackValue='0'}"
+                         FontSize="20"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource PrimaryTextBrush}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Opening Banner -->
+        <Border IsVisible="{Binding HasActiveReviewOpening}"
+                Background="{DynamicResource SubtleSurfaceBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10,6">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border Background="{DynamicResource AccentTintBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="6,1"
+                    VerticalAlignment="Center">
+              <TextBlock Text="{Binding ActiveReviewOpeningEco}"
+                         FontSize="11"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource AccentBrush}" />
+            </Border>
+            <TextBlock Text="{Binding ActiveReviewOpeningName}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource PrimaryTextBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Border>
+
+        <!-- 2x3 Move Classification Counts Grid -->
+        <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
+          <!-- Brilliant (#A855F7) -->
+          <Border Grid.Row="0" Grid.Column="0"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="#A855F7"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="8,6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[ClassBrilliant], FallbackValue='Thiên tài'}"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         Foreground="#A855F7"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding ActiveReviewCounts.Brilliant, FallbackValue=0}"
+                         FontSize="13"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="#A855F7" />
+            </Grid>
+          </Border>
+
+          <!-- Best (#22C55E) -->
+          <Border Grid.Row="0" Grid.Column="1"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="#22C55E"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="8,6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[ClassBest], FallbackValue='Tốt nhất'}"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         Foreground="#22C55E"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding ActiveReviewCounts.Best, FallbackValue=0}"
+                         FontSize="13"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="#22C55E" />
+            </Grid>
+          </Border>
+
+          <!-- Good (#84CC16) -->
+          <Border Grid.Row="0" Grid.Column="2"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="#84CC16"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="8,6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[ClassGood], FallbackValue='Tốt'}"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         Foreground="#84CC16"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding ActiveReviewCounts.Good, FallbackValue=0}"
+                         FontSize="13"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="#84CC16" />
+            </Grid>
+          </Border>
+
+          <!-- Inaccuracy (#EAB308) -->
+          <Border Grid.Row="1" Grid.Column="0"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="#EAB308"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="8,6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[ClassInaccuracy], FallbackValue='Thiếu chính xác'}"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         Foreground="#EAB308"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding ActiveReviewCounts.Inaccuracy, FallbackValue=0}"
+                         FontSize="13"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="#EAB308" />
+            </Grid>
+          </Border>
+
+          <!-- Mistake (#F97316) -->
+          <Border Grid.Row="1" Grid.Column="1"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="#F97316"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="8,6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[ClassMistake], FallbackValue='Sai lầm'}"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         Foreground="#F97316"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding ActiveReviewCounts.Mistake, FallbackValue=0}"
+                         FontSize="13"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="#F97316" />
+            </Grid>
+          </Border>
+
+          <!-- Blunder (#EF4444) -->
+          <Border Grid.Row="1" Grid.Column="2"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="#EF4444"
+                  BorderThickness="1"
+                  CornerRadius="8"
+                  Padding="8,6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[ClassBlunder], FallbackValue='Nước đi tệ'}"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         Foreground="#EF4444"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding ActiveReviewCounts.Blunder, FallbackValue=0}"
+                         FontSize="13"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="#EF4444" />
+            </Grid>
+          </Border>
+        </Grid>
+
+        <!-- Key Moments (up to 5 items) -->
+        <StackPanel Spacing="6" IsVisible="{Binding HasActiveReviewKeyMoments}">
+          <TextBlock Text="{Binding L[ReviewKeyMomentsLabel], FallbackValue='Khoảnh khắc đáng chú ý'}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+
+          <ItemsControl ItemsSource="{Binding ActiveReviewKeyMoments}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="6" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:ReviewKeyMoment">
+                <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="8,6">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding MoveIndex, StringFormat='#{0}'}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               VerticalAlignment="Center" />
+
+                    <Border Grid.Column="1"
+                            Background="{Binding Classification, Converter={StaticResource ClassBrushConverter}}"
+                            CornerRadius="4"
+                            Padding="6,2"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Classification}"
+                                 FontSize="10"
+                                 FontWeight="Bold"
+                                 Foreground="#FFFFFF" />
+                    </Border>
+
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding ., Converter={StaticResource SuggestedMoveConverter}}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource PrimaryTextBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+
+                    <TextBlock Grid.Column="3"
+                               Text="{Binding DeltaCp, Converter={StaticResource DeltaTextConverter}}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               VerticalAlignment="Center" />
+
+                    <Button Grid.Column="4"
+                            Classes="pill"
+                            Padding="8,3"
+                            FontSize="11"
+                            Content="FEN"
+                            Tag="{Binding Fen}"
+                            ToolTip.Tip="{Binding Fen}"
+                            Click="OnCopyFenClicked" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

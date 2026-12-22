@@ -126,4 +126,83 @@ public sealed class BackendProcessManagerTests : IDisposable
         await pm.StopOwnedAsync();
         Assert.Equal(BackendProcessState.AttachedExternal, pm.State);
     }
+
+    [Fact]
+    public void BuildStartInfo_PrefersPackagedWindowsBackendBinaryOverDotnetRun()
+    {
+        var backendDir = Path.Combine(_tempRoot, "backend");
+        Directory.CreateDirectory(backendDir);
+        var packagedExe = Path.Combine(backendDir, "BrainBackend.exe");
+        File.WriteAllText(packagedExe, "stub");
+        File.WriteAllText(Path.Combine(_tempRoot, ".env"), "Stockfish__Depth=16\n");
+
+        var options = new AppStartupOptions
+        {
+            RepoRoot = _tempRoot,
+            BackendUrl = "http://127.0.0.1:5121"
+        };
+
+        var psi = BackendProcessManager.BuildStartInfo(
+            options,
+            isWindowsOverride: true,
+            fileExists: path => string.Equals(path, packagedExe, StringComparison.OrdinalIgnoreCase));
+
+        Assert.Equal(packagedExe, psi.FileName);
+        Assert.Equal(backendDir, psi.WorkingDirectory);
+        Assert.Equal(["--urls", "http://127.0.0.1:5121"], psi.ArgumentList);
+        Assert.Equal("16", psi.Environment["Stockfish__Depth"]);
+        Assert.Equal("http://127.0.0.1:5121", psi.Environment["ASPNETCORE_URLS"]);
+    }
+
+    [Fact]
+    public void BuildStartInfo_PrefersPackagedPosixBackendBinaryAndAdjacentFallback()
+    {
+        var existingSubdir = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "/opt/kazak/backend/BrainBackend"
+        };
+        var subdirPsi = BackendProcessManager.BuildStartInfo(
+            new AppStartupOptions { RepoRoot = "/opt/kazak", BackendUrl = "http://127.0.0.1:5122" },
+            isWindowsOverride: false,
+            fileExists: existingSubdir.Contains);
+
+        Assert.Equal("/opt/kazak/backend/BrainBackend", subdirPsi.FileName);
+        Assert.Equal("/opt/kazak/backend", subdirPsi.WorkingDirectory);
+        Assert.Equal(["--urls", "http://127.0.0.1:5122"], subdirPsi.ArgumentList);
+
+        var existingAdjacent = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "/opt/kazak/BrainBackend"
+        };
+        var adjacentPsi = BackendProcessManager.BuildStartInfo(
+            new AppStartupOptions { RepoRoot = "/opt/kazak", BackendUrl = "http://127.0.0.1:5123" },
+            isWindowsOverride: false,
+            fileExists: existingAdjacent.Contains);
+
+        Assert.Equal("/opt/kazak/BrainBackend", adjacentPsi.FileName);
+        Assert.Equal("/opt/kazak", adjacentPsi.WorkingDirectory);
+        Assert.Equal(["--urls", "http://127.0.0.1:5123"], adjacentPsi.ArgumentList);
+    }
+
+    [Fact]
+    public void BuildStartInfo_PosixDevRepoFallbackUsesLocalDotnetAndPosixPaths()
+    {
+        var existing = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "/home/dev/kazak/.dotnet/dotnet",
+            "/home/dev/kazak/brain-backend/bin/Release/net9.0/BrainBackend.dll"
+        };
+
+        var psi = BackendProcessManager.BuildStartInfo(
+            new AppStartupOptions { RepoRoot = "/home/dev/kazak", BackendUrl = "http://127.0.0.1:5124" },
+            isWindowsOverride: false,
+            fileExists: existing.Contains);
+
+        Assert.Equal("/home/dev/kazak/.dotnet/dotnet", psi.FileName);
+        Assert.Equal("/home/dev/kazak", psi.WorkingDirectory);
+        Assert.Contains("--no-build", psi.ArgumentList);
+        Assert.Contains("brain-backend/brain-backend.csproj", psi.ArgumentList);
+        Assert.Equal("/home/dev/kazak/.dotnet", psi.Environment["DOTNET_ROOT"]);
+        Assert.StartsWith("/home/dev/kazak/.dotnet:", psi.Environment["PATH"]);
+    }
 }

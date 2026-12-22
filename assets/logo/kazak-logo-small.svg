@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="kazak small emblem">
+  <defs>
+    <linearGradient id="s-bright" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF525E" />
+      <stop offset="100%" stop-color="#E11D48" />
+    </linearGradient>
+    <linearGradient id="s-mid" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E11D48" />
+      <stop offset="100%" stop-color="#9F1239" />
+    </linearGradient>
+    <linearGradient id="s-deep" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#BE123C" />
+      <stop offset="100%" stop-color="#6B0A22" />
+    </linearGradient>
+    <linearGradient id="s-core" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF7882" />
+      <stop offset="50%" stop-color="#FF2E4C" />
+      <stop offset="100%" stop-color="#BE123C" />
+    </linearGradient>
+  </defs>
+
+  <!-- Widened negative-space channels for razor-sharp legibility at 16px and 32px -->
+  <polygon points="256,14 355,134 305,184 256,135 207,184 157,134" fill="url(#s-bright)" />
+  <polygon points="256,14 355,134 305,184 256,135" fill="url(#s-mid)" />
+
+  <polygon points="14,256 134,157 184,207 135,256 184,305 134,355" fill="url(#s-bright)" />
+  <polygon points="14,256 135,256 184,305 134,355" fill="url(#s-mid)" />
+
+  <polygon points="498,256 378,157 328,207 377,256 328,305 378,355" fill="url(#s-mid)" />
+  <polygon points="498,256 377,256 328,305 378,355" fill="url(#s-deep)" />
+
+  <polygon points="256,498 157,378 207,328 256,377 305,328 355,378" fill="url(#s-mid)" />
+  <polygon points="256,498 256,377 305,328 355,378" fill="url(#s-deep)" />
+
+  <!-- Bold central ember core -->
+  <polygon points="256,174 338,256 256,338 174,256" fill="url(#s-core)" />
+  <polygon points="256,174 256,256 174,256" fill="#FF9AA2" fill-opacity="0.42" />
+  <polygon points="256,256 338,256 256,338" fill="#58071C" fill-opacity="0.38" />
+</svg>

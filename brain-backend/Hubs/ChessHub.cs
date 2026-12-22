@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace BrainBackend.Hubs;
 
 /// <summary>
-/// SignalR Hub — emits "ReceiveAnalysis" and "ReceiveSettings" to all connected clients.
+/// SignalR Hub — emits "ReceiveAnalysis", "ReceiveSettings", and "ReceiveReviewSummary" to all connected clients.
 /// URL: /chessHub
 /// </summary>
 public class ChessHub : Hub
@@ -37,5 +37,16 @@ public class ChessHub : Hub
         KazakSettings settings)
     {
         await hubContext.Clients.All.SendAsync("ReceiveSettings", settings);
+    }
+
+    /// <summary>
+    /// Broadcasts the latest passive game review summary to all connected clients.
+    /// </summary>
+    public static async Task BroadcastReviewSummaryAsync(
+        IHubContext<ChessHub> hubContext,
+        GameReviewSummary summary,
+        CancellationToken ct = default)
+    {
+        await hubContext.Clients.All.SendAsync("ReceiveReviewSummary", summary, ct);
     }
 }

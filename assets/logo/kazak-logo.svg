@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="kazak emblem">
+  <defs>
+    <!-- Unified top-left lighting across a cohesive fiery scarlet -> vibrant crimson -> deep ruby palette -->
+    <linearGradient id="g-bright" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF525E" />
+      <stop offset="50%" stop-color="#F42246" />
+      <stop offset="100%" stop-color="#D9143E" />
+    </linearGradient>
+    <linearGradient id="g-mid-light" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F42246" />
+      <stop offset="100%" stop-color="#BE123C" />
+    </linearGradient>
+    <linearGradient id="g-mid" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E11D48" />
+      <stop offset="100%" stop-color="#9F1239" />
+    </linearGradient>
+    <linearGradient id="g-deep" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#BE123C" />
+      <stop offset="100%" stop-color="#7A0B28" />
+    </linearGradient>
+    <linearGradient id="g-shadow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9F1239" />
+      <stop offset="100%" stop-color="#58071C" />
+    </linearGradient>
+
+    <!-- Central crimson-ember precision sighting core -->
+    <linearGradient id="g-core-tl" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF7882" />
+      <stop offset="48%" stop-color="#FF334B" />
+      <stop offset="100%" stop-color="#E11D48" />
+    </linearGradient>
+    <linearGradient id="g-core-tr" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF3B4E" />
+      <stop offset="100%" stop-color="#BE123C" />
+    </linearGradient>
+    <linearGradient id="g-core-bl" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E11D48" />
+      <stop offset="100%" stop-color="#9F1239" />
+    </linearGradient>
+    <linearGradient id="g-core-br" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9F1239" />
+      <stop offset="100%" stop-color="#58071C" />
+    </linearGradient>
+    <radialGradient id="g-core-glow" cx="40%" cy="36%" r="60%">
+      <stop offset="0%" stop-color="#FFA0A8" stop-opacity="0.5" />
+      <stop offset="52%" stop-color="#FF2E4C" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#7A0B28" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- NORTH APEX SHARD -->
+  <g id="shard-north">
+    <polygon points="256,18 356,138 304,190 256,142 208,190 156,138" fill="#E11D48" />
+    <polygon points="256,18 256,96 156,138" fill="url(#g-bright)" />
+    <polygon points="256,96 256,142 208,190 156,138" fill="url(#g-mid-light)" />
+    <polygon points="256,18 356,138 256,96" fill="url(#g-mid)" />
+    <polygon points="256,96 356,138 304,190 256,142" fill="url(#g-deep)" />
+    <polyline points="156,138 256,18 356,138" fill="none" stroke="#FF9AA2" stroke-opacity="0.48" stroke-width="2" stroke-linejoin="miter" />
+    <line x1="256" y1="20" x2="256" y2="141" stroke="#FFB3BA" stroke-opacity="0.30" stroke-width="1.5" />
+  </g>
+
+  <!-- WEST WING SHARD -->
+  <g id="shard-west">
+    <polygon points="18,256 138,156 190,208 142,256 190,304 138,356" fill="#E11D48" />
+    <polygon points="18,256 138,156 96,256" fill="url(#g-bright)" />
+    <polygon points="96,256 138,156 190,208 142,256" fill="url(#g-mid-light)" />
+    <polygon points="18,256 96,256 138,356" fill="url(#g-mid)" />
+    <polygon points="96,256 142,256 190,304 138,356" fill="url(#g-deep)" />
+    <polyline points="138,156 18,256 138,356" fill="none" stroke="#FF9AA2" stroke-opacity="0.40" stroke-width="2" stroke-linejoin="miter" />
+    <line x1="20" y1="256" x2="141" y2="256" stroke="#FFB3BA" stroke-opacity="0.24" stroke-width="1.5" />
+  </g>
+
+  <!-- EAST WING SHARD -->
+  <g id="shard-east">
+    <polygon points="494,256 374,156 322,208 370,256 322,304 374,356" fill="#BE123C" />
+    <polygon points="494,256 416,256 374,156" fill="url(#g-mid)" />
+    <polygon points="416,256 370,256 322,208 374,156" fill="url(#g-mid-light)" />
+    <polygon points="494,256 374,356 416,256" fill="url(#g-shadow)" />
+    <polygon points="416,256 374,356 322,304 370,256" fill="url(#g-deep)" />
+    <polyline points="374,156 494,256" fill="none" stroke="#FF7882" stroke-opacity="0.32" stroke-width="2" />
+    <line x1="371" y1="256" x2="492" y2="256" stroke="#18040A" stroke-opacity="0.24" stroke-width="1.5" />
+  </g>
+
+  <!-- SOUTH ANCHOR SHARD -->
+  <g id="shard-south">
+    <polygon points="256,494 156,374 208,322 256,370 304,322 356,374" fill="#BE123C" />
+    <polygon points="256,494 156,374 256,416" fill="url(#g-mid)" />
+    <polygon points="256,416 156,374 208,322 256,370" fill="url(#g-mid-light)" />
+    <polygon points="256,494 256,416 356,374" fill="url(#g-shadow)" />
+    <polygon points="256,416 256,370 304,322 356,374" fill="url(#g-deep)" />
+    <polyline points="156,374 256,494" fill="none" stroke="#FF7882" stroke-opacity="0.22" stroke-width="2" />
+    <line x1="256" y1="371" x2="256" y2="492" stroke="#18040A" stroke-opacity="0.24" stroke-width="1.5" />
+  </g>
+
+  <!-- CENTRAL PRECISION SIGHTING CORE -->
+  <g id="precision-core">
+    <polygon points="256,178 334,256 256,334 178,256" fill="#E11D48" />
+    <polygon points="256,178 256,256 178,256" fill="url(#g-core-tl)" />
+    <polygon points="256,178 334,256 256,256" fill="url(#g-core-tr)" />
+    <polygon points="256,256 256,334 178,256" fill="url(#g-core-bl)" />
+    <polygon points="256,256 334,256 256,334" fill="url(#g-core-br)" />
+    <polygon points="256,178 334,256 256,334 178,256" fill="url(#g-core-glow)" />
+    <!-- Recessed precision reticle jewel -->
+    <polygon points="256,225 287,256 256,287 225,256" fill="#18040A" fill-opacity="0.52" />
+    <polygon points="256,235 277,256 256,277 235,256" fill="#FF2E4C" />
+    <polygon points="256,235 256,256 235,256" fill="#FF9AA2" />
+    <polyline points="178,256 256,178 334,256" fill="none" stroke="#FFB3BA" stroke-opacity="0.58" stroke-width="2" stroke-linejoin="miter" />
+  </g>
+</svg>

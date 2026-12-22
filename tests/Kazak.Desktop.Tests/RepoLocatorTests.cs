@@ -112,4 +112,42 @@ public sealed class RepoLocatorTests : IDisposable
         Assert.Equal("hello=world", parsed["QUOTED"]);
         Assert.False(parsed.ContainsKey("NO_EQUALS_LINE"));
     }
+
+    [Fact]
+    public void ResolveRepoRoot_DetectsPackagedWindowsLayoutWithoutKazakSln()
+    {
+        var backendDir = Path.Combine(_tempRoot, "backend");
+        Directory.CreateDirectory(backendDir);
+        File.WriteAllText(Path.Combine(backendDir, "BrainBackend.exe"), "stub");
+
+        var resolved = RepoLocator.ResolveRepoRoot(explicitRepoRoot: null, startDirectory: _tempRoot);
+        Assert.Equal(_tempRoot, resolved);
+        Assert.True(RepoLocator.IsPackagedRootDirectory(_tempRoot));
+    }
+
+    [Fact]
+    public void ResolveRepoRoot_DetectsPackagedUnixNestedDesktopLayoutWithoutKazakSln()
+    {
+        var backendDir = Path.Combine(_tempRoot, "backend");
+        var desktopDir = Path.Combine(_tempRoot, "desktop");
+        Directory.CreateDirectory(backendDir);
+        Directory.CreateDirectory(desktopDir);
+        File.WriteAllText(Path.Combine(backendDir, "BrainBackend"), "stub");
+
+        var resolved = RepoLocator.ResolveRepoRoot(explicitRepoRoot: null, startDirectory: desktopDir);
+        Assert.Equal(_tempRoot, resolved);
+        Assert.Equal(_tempRoot, RepoLocator.FindPackagedRootDirectory(desktopDir));
+    }
+
+    [Fact]
+    public void ResolveRepoRoot_DetectsAdjacentPackagedBinaryAndPrefersPackagedOverParentSln()
+    {
+        File.WriteAllText(Path.Combine(_tempRoot, "kazak.sln"), "");
+        var extracted = Path.Combine(_tempRoot, "dist", "kazak-v1.3.0");
+        Directory.CreateDirectory(extracted);
+        File.WriteAllText(Path.Combine(extracted, "BrainBackend.exe"), "stub");
+
+        var resolved = RepoLocator.ResolveRepoRoot(explicitRepoRoot: null, startDirectory: extracted);
+        Assert.Equal(extracted, resolved);
+    }
 }

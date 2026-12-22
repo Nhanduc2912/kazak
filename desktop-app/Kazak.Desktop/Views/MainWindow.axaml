@@ -1,9 +1,11 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Kazak.Desktop.ViewModels"
+        xmlns:controls="using:Kazak.Desktop.Views.Controls"
         x:Class="Kazak.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding L[AppTitle]}"
+        Icon="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
         Width="490"
         Height="740"
         MinWidth="430"
@@ -15,30 +17,42 @@
   <DockPanel Margin="16" LastChildFill="True">
     <!-- Top Header -->
     <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
-      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock Text="kazak"
-                     FontSize="22"
-                     FontWeight="Bold"
-                     Foreground="{DynamicResource PrimaryTextBrush}" />
-          <Border Background="{DynamicResource AccentTintBrush}"
-                  BorderBrush="{DynamicResource AccentBrush}"
-                  BorderThickness="1"
-                  CornerRadius="6"
-                  Padding="6,2"
-                  VerticalAlignment="Center">
-            <TextBlock Text="v1.1.0"
-                       FontSize="11"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource AccentBrush}" />
-          </Border>
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <Image Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
+               Width="34"
+               Height="34"
+               VerticalAlignment="Center"
+               RenderOptions.BitmapInterpolationMode="HighQuality" />
+        <StackPanel Spacing="2" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBlock Text="kazak"
+                       FontSize="22"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource PrimaryTextBrush}" />
+            <Border Background="{DynamicResource AccentTintBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="6,2"
+                    VerticalAlignment="Center">
+              <TextBlock Text="v1.3.0"
+                         FontSize="11"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource AccentBrush}" />
+            </Border>
+          </StackPanel>
+          <TextBlock Text="{Binding L[AppSubtitle]}"
+                     FontSize="12"
+                     Foreground="{DynamicResource MutedTextBrush}" />
         </StackPanel>
-        <TextBlock Text="{Binding L[AppSubtitle]}"
-                   FontSize="12"
-                   Foreground="{DynamicResource MutedTextBrush}" />
       </StackPanel>
 
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button Classes="pill"
+                Classes.active="{Binding IsReviewPanelOpen}"
+                Command="{Binding ToggleReviewPanelCommand}"
+                Content="{Binding L[BtnReview]}"
+                ToolTip.Tip="{Binding L[ReviewTooltip]}" />
         <Button Classes="pill"
                 Classes.active="{Binding IsMiniWindowOpen}"
                 Command="{Binding ToggleMiniWindowCommand}"
@@ -71,7 +85,7 @@
               <TextBlock Grid.Column="1"
                          Text="{Binding BackendUrl}"
                          FontSize="11"
-                         FontFamily="Consolas, Cascadia Mono, monospace"
+                         FontFamily="{StaticResource MonoFontFamily}"
                          Foreground="{DynamicResource MutedTextBrush}"
                          VerticalAlignment="Center" />
             </Grid>
@@ -180,6 +194,44 @@
               </Border>
             </Grid>
 
+            <!-- Opening Book / ECO Display -->
+            <Border IsVisible="{Binding HasOpening}"
+                    Background="{DynamicResource SubtleSurfaceBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="8,5"
+                    ToolTip.Tip="{Binding OpeningDisplayText}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <Border Grid.Column="0"
+                        IsVisible="{Binding HasOpeningEco}"
+                        Background="{DynamicResource AccentTintBrush}"
+                        BorderBrush="{DynamicResource AccentBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="6,1"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding OpeningEcoCode}"
+                             FontSize="11"
+                             FontWeight="Bold"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             Foreground="{DynamicResource AccentBrush}" />
+                </Border>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding OpeningName}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2"
+                           Text="{Binding OpeningBookStatusLabel}"
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+
             <!-- Eval Bar & Score -->
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
               <Border Grid.Column="0"
@@ -197,7 +249,7 @@
                          Text="{Binding EvalScoreText}"
                          FontSize="20"
                          FontWeight="Bold"
-                         FontFamily="Consolas, Cascadia Mono, monospace"
+                         FontFamily="{StaticResource MonoFontFamily}"
                          MinWidth="64"
                          TextAlignment="Right"
                          VerticalAlignment="Center" />
@@ -227,7 +279,7 @@
                     <TextBlock Text="{Binding BestMoveHintText}"
                                FontSize="19"
                                FontWeight="Bold"
-                               FontFamily="Consolas, Cascadia Mono, monospace" />
+                               FontFamily="{StaticResource MonoFontFamily}" />
                     <TextBlock IsVisible="{Binding HasBestMoveSan}"
                                Text="{Binding BestMoveSanText}"
                                FontSize="15"
@@ -272,7 +324,7 @@
                         <TextBlock Text="{Binding MoveText}"
                                    FontSize="14"
                                    FontWeight="SemiBold"
-                                   FontFamily="Consolas, Cascadia Mono, monospace" />
+                                   FontFamily="{StaticResource MonoFontFamily}" />
                         <TextBlock IsVisible="{Binding HasSan}"
                                    Text="{Binding SanText}"
                                    FontSize="13"
@@ -297,7 +349,7 @@
                                  Text="{Binding ScoreText}"
                                  FontSize="13"
                                  FontWeight="Bold"
-                                 FontFamily="Consolas, Cascadia Mono, monospace"
+                                 FontFamily="{StaticResource MonoFontFamily}"
                                  MinWidth="52"
                                  TextAlignment="Right"
                                  VerticalAlignment="Center" />
@@ -421,6 +473,9 @@
           </StackPanel>
         </Border>
 
+        <!-- 3b. Collapsible Stockfish Engine Settings Card (v1.2.0) -->
+        <controls:EngineSettingsCard />
+
         <!-- 4. Collapsible Debug Log Panel (i) -->
         <Border Classes="card" IsVisible="{Binding DebugLog}">
           <StackPanel Spacing="8">
@@ -447,7 +502,7 @@
                 <TextBlock IsVisible="{Binding !HasLogLines}"
                            Text="{Binding L[LogEmpty]}"
                            FontSize="12"
-                           FontFamily="Consolas, Cascadia Mono, monospace"
+                           FontFamily="{StaticResource MonoFontFamily}"
                            Foreground="{DynamicResource MutedTextBrush}"
                            Margin="4" />
                 <ScrollViewer x:Name="LogScrollViewer"
@@ -456,7 +511,7 @@
                               HorizontalScrollBarVisibility="Auto">
                   <SelectableTextBlock Text="{Binding LogText}"
                                        FontSize="11"
-                                       FontFamily="Consolas, Cascadia Mono, monospace"
+                                       FontFamily="{StaticResource MonoFontFamily}"
                                        Foreground="{DynamicResource LogForegroundBrush}"
                                        TextWrapping="NoWrap" />
                 </ScrollViewer>
@@ -464,6 +519,9 @@
             </Border>
           </StackPanel>
         </Border>
+
+        <!-- 5. Passive Post-Game Review Summary Drawer (v1.2.0) -->
+        <controls:GameReviewPanel IsVisible="{Binding IsReviewPanelOpen}" />
 
       </StackPanel>
     </ScrollViewer>

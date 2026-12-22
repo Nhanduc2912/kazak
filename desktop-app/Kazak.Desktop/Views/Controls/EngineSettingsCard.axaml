@@ -1,0 +1,196 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Kazak.Desktop.Views.Controls"
+             x:Class="Kazak.Desktop.Views.Controls.EngineSettingsCard"
+             x:Name="Root"
+             x:CompileBindings="False">
+
+  <Border Classes="card">
+    <StackPanel Spacing="10">
+      <!-- Collapsible Header -->
+      <Button Background="Transparent"
+              BorderThickness="0"
+              Padding="0"
+              HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Stretch"
+              Click="OnToggleExpandedClicked">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding L[SectionEngineSettings], FallbackValue='Cấu hình Stockfish'}"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <TextBlock Text="{Binding EngineSummaryText, FallbackValue='Cân bằng • 4 luồng • 256 MB • d12'}"
+                       FontSize="11"
+                       FontFamily="{StaticResource MonoFontFamily}"
+                       Foreground="{DynamicResource PrimaryTextBrush}"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+
+          <Border Grid.Column="1"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="8,4"
+                  VerticalAlignment="Center">
+            <TextBlock Text="{Binding #Root.ExpandChevron}"
+                       FontSize="12"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </Border>
+        </Grid>
+      </Button>
+
+      <!-- Expanded Tuning Controls -->
+      <StackPanel Spacing="10" IsVisible="{Binding #Root.IsExpanded}">
+        <Separator Background="{DynamicResource CardBorderBrush}" Height="1" Margin="0,2" />
+
+        <!-- Preset Pills -->
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding L[EnginePresetLabel], FallbackValue='Chế độ tìm kiếm (Preset)'}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+          <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+            <Button Grid.Column="0"
+                    Classes="pill"
+                    Classes.active="{Binding IsPresetFast}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Command="{Binding SelectEnginePresetCommand}"
+                    CommandParameter="fast"
+                    Content="{Binding L[EnginePresetFast], FallbackValue='Nhanh'}" />
+            <Button Grid.Column="1"
+                    Classes="pill"
+                    Classes.active="{Binding IsPresetBalanced}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Command="{Binding SelectEnginePresetCommand}"
+                    CommandParameter="balanced"
+                    Content="{Binding L[EnginePresetBalanced], FallbackValue='Cân bằng'}" />
+            <Button Grid.Column="2"
+                    Classes="pill"
+                    Classes.active="{Binding IsPresetDeep}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Command="{Binding SelectEnginePresetCommand}"
+                    CommandParameter="deep"
+                    Content="{Binding L[EnginePresetDeep], FallbackValue='Sâu'}" />
+            <Button Grid.Column="3"
+                    Classes="pill"
+                    Classes.active="{Binding IsPresetCustom}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Command="{Binding SelectEnginePresetCommand}"
+                    CommandParameter="custom"
+                    Content="{Binding L[EnginePresetCustom], FallbackValue='Tùy chỉnh'}" />
+          </Grid>
+        </StackPanel>
+
+        <!-- CPU Threads -->
+        <StackPanel Spacing="2">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="{Binding L[EngineThreadsLabel], FallbackValue='Luồng CPU (Threads)'}"
+                       FontSize="12"
+                       FontWeight="SemiBold" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding EngineThreads, FallbackValue=4}"
+                       FontSize="12"
+                       FontWeight="Bold"
+                       FontFamily="{StaticResource MonoFontFamily}"
+                       Foreground="{DynamicResource AccentBrush}" />
+          </Grid>
+          <Slider Minimum="1"
+                  Maximum="{Binding MaxRecommendedThreads, FallbackValue=16}"
+                  Value="{Binding EngineThreads, Mode=TwoWay}"
+                  TickFrequency="1"
+                  IsSnapToTickEnabled="True" />
+          <TextBlock Text="{Binding EngineThreadsHintText, FallbackValue=''}"
+                     FontSize="11"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+
+        <!-- Hash MB -->
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+            <TextBlock Text="{Binding L[EngineHashLabel], FallbackValue='Bộ nhớ Hash (MB)'}"
+                       FontSize="12"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="{Binding L[EngineHashHint], FallbackValue='16 – 2048 MB (bảng băm Stockfish)'}"
+                       FontSize="11"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
+          <ComboBox Grid.Column="1"
+                    MinWidth="110"
+                    ItemsSource="{x:Static controls:EngineSettingsCard.HashMbOptions}"
+                    SelectedItem="{Binding EngineHashMb, Mode=TwoWay}"
+                    VerticalAlignment="Center" />
+        </Grid>
+
+        <!-- Depth -->
+        <StackPanel Spacing="2">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="{Binding L[EngineDepthLabel], FallbackValue='Độ sâu tối đa (Depth)'}"
+                       FontSize="12"
+                       FontWeight="SemiBold" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding EngineDepth, FallbackValue=12}"
+                       FontSize="12"
+                       FontWeight="Bold"
+                       FontFamily="{StaticResource MonoFontFamily}"
+                       Foreground="{DynamicResource AccentBrush}" />
+          </Grid>
+          <Slider Minimum="6"
+                  Maximum="24"
+                  Value="{Binding EngineDepth, Mode=TwoWay}"
+                  TickFrequency="1"
+                  IsSnapToTickEnabled="True" />
+        </StackPanel>
+
+        <!-- MoveTime (ms) -->
+        <StackPanel Spacing="2">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0"
+                       Text="{Binding L[EngineMoveTimeLabel], FallbackValue='Thời gian suy nghĩ (ms)'}"
+                       FontSize="12"
+                       FontWeight="SemiBold" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2">
+              <TextBlock Text="{Binding EngineMoveTimeMs, FallbackValue=600}"
+                         FontSize="12"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource AccentBrush}" />
+              <TextBlock Text="ms"
+                         FontSize="11"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Grid>
+          <Slider Minimum="100"
+                  Maximum="5000"
+                  Value="{Binding EngineMoveTimeMs, Mode=TwoWay}"
+                  TickFrequency="100"
+                  IsSnapToTickEnabled="True" />
+        </StackPanel>
+
+        <!-- Footer Reset Action -->
+        <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding L[EngineApplyNote], FallbackValue='Tự động áp dụng qua UCI mà không cần khởi động lại'}"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource MutedTextBrush}"
+                     VerticalAlignment="Center" />
+          <Button Grid.Column="1"
+                  Classes="pill"
+                  Margin="8,0,0,0"
+                  Command="{Binding ResetEngineSettingsCommand}"
+                  Content="{Binding L[BtnResetEngineDefaults], FallbackValue='Mặc định'}" />
+        </Grid>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

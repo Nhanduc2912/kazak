@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kazak.Desktop.Models;
@@ -9,6 +10,11 @@ namespace Kazak.Desktop.ViewModels;
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     public const int MaxLogLines = 500;
+    public const int DefaultThreads = 4;
+    public const int DefaultHashMb = 256;
+    public const int DefaultDepth = 12;
+    public const int DefaultMoveTimeMs = 600;
+    public const int DefaultMultiPv = 3;
 
     private readonly IKazakApiClient _apiClient;
     private readonly IBackendProcessManager _processManager;
@@ -17,17 +23,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly Action<string>? _onThemeChanged;
     private readonly SemaphoreSlim _settingsSaveLock = new(1, 1);
     private readonly TimeSpan _pollInterval;
+    private readonly TimeSpan _engineDebounceDelay;
+    private readonly object _debounceGate = new();
 
     private CancellationTokenSource? _pollCts;
     private Task? _pollTask;
+    private CancellationTokenSource? _engineDebounceCts;
     private bool _isApplyingRemoteSettings;
+    private bool _isApplyingPreset;
     private bool _hasLoadedRemoteSettings;
     private bool _hasPendingLocalSettings;
     private long _settingsRevision;
     private int _inFlightSettingsSaves;
-    private int? _preservedDepth;
-    private int? _preservedMoveTimeMs;
-    private int? _preservedMultiPv;
+    private int _pendingDebouncedSaves;
     private bool _disposed;
 
     public MainWindowViewModel(
@@ -37,7 +45,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         LocalizationService? localization = null,
         Action<Action>? marshalToUi = null,
         Action<string>? onThemeChanged = null,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null,
+        TimeSpan? engineDebounceDelay = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
@@ -46,9 +55,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _marshalToUi = marshalToUi ?? (action => action());
         _onThemeChanged = onThemeChanged;
         _pollInterval = pollInterval ?? TimeSpan.FromMilliseconds(750);
+        _engineDebounceDelay = engineDebounceDelay ?? TimeSpan.FromMilliseconds(300);
 
         BackendUrl = _options.BackendUrl;
         _processState = _processManager.State;
+        _maxRecommendedThreads = Math.Clamp(Environment.ProcessorCount, 1, 64);
 
         _processManager.StateChanged += HandleProcessStateChanged;
         _processManager.OutputReceived += OnProcessOutputReceived;
@@ -61,6 +72,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string BackendUrl { get; }
     public ObservableCollection<PvLineViewModel> TopPvLines { get; } = [];
     public ObservableCollection<string> LogLines { get; } = [];
+    public ObservableCollection<ReviewKeyMoment> ActiveReviewKeyMoments { get; } = [];
 
     public event Action<bool>? MiniWindowOpenChanged;
 
@@ -134,6 +146,52 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string LanguageSwitchLabel => IsVietnamese ? "VI" : "EN";
     public string ThemeSwitchLabel => IsDarkTheme ? L["ThemeDark"] : L["ThemeLight"];
 
+    // --- Stockfish Engine Settings (v1.2.0) ---
+
+    [ObservableProperty]
+    private string _enginePreset = "balanced";
+
+    [ObservableProperty]
+    private int _engineThreads = DefaultThreads;
+
+    [ObservableProperty]
+    private int _engineHashMb = DefaultHashMb;
+
+    [ObservableProperty]
+    private int _engineDepth = DefaultDepth;
+
+    [ObservableProperty]
+    private int _engineMoveTimeMs = DefaultMoveTimeMs;
+
+    [ObservableProperty]
+    private int _engineMultiPv = DefaultMultiPv;
+
+    [ObservableProperty]
+    private int _maxRecommendedThreads = 16;
+
+    public bool IsPresetFast => string.Equals(EnginePreset, "fast", StringComparison.OrdinalIgnoreCase);
+    public bool IsPresetBalanced => string.Equals(EnginePreset, "balanced", StringComparison.OrdinalIgnoreCase);
+    public bool IsPresetDeep => string.Equals(EnginePreset, "deep", StringComparison.OrdinalIgnoreCase);
+    public bool IsPresetCustom => string.Equals(EnginePreset, "custom", StringComparison.OrdinalIgnoreCase);
+
+    public string EngineSummaryText
+    {
+        get
+        {
+            var presetLabel = EnginePreset switch
+            {
+                "fast" => L["EnginePresetFast"],
+                "deep" => L["EnginePresetDeep"],
+                "custom" => L["EnginePresetCustom"],
+                _ => L["EnginePresetBalanced"]
+            };
+            return $"{presetLabel} • {EngineThreads} {L["EngineThreadsUnit"]} • {EngineHashMb} MB • d{EngineDepth}";
+        }
+    }
+
+    public string EngineThreadsHintText =>
+        $"{L["EngineThreadsRecommendedPrefix"]} {MaxRecommendedThreads} {L["EngineThreadsUnit"]}";
+
     // --- Analysis / Eval / Compact Hint ---
 
     [ObservableProperty]
@@ -174,6 +232,65 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _isResultBrilliantMode;
+
+    // --- Opening Book / ECO Display (v1.2.0) ---
+
+    [ObservableProperty]
+    private bool _hasOpening;
+
+    [ObservableProperty]
+    private bool _hasOpeningEco;
+
+    [ObservableProperty]
+    private string _openingEcoCode = string.Empty;
+
+    [ObservableProperty]
+    private string _openingName = string.Empty;
+
+    [ObservableProperty]
+    private string _openingDisplayText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isInOpeningBook;
+
+    public string OpeningBookStatusLabel =>
+        !HasOpening ? string.Empty : (IsInOpeningBook ? L["OpeningInBook"] : L["OpeningOutOfBook"]);
+
+    // --- Post-Game Review Summary (v1.2.0) ---
+
+    [ObservableProperty]
+    private bool _isReviewPanelOpen;
+
+    [ObservableProperty]
+    private string _reviewScope = "current";
+
+    [ObservableProperty]
+    private GameReviewSummary? _currentReview;
+
+    [ObservableProperty]
+    private GameReviewSummary? _lastReview;
+
+    [ObservableProperty]
+    private string? _lastCopiedFen;
+
+    public bool IsReviewCurrentScope => !IsReviewLastScope;
+    public bool IsReviewLastScope => string.Equals(ReviewScope, "last", StringComparison.OrdinalIgnoreCase) && HasLastReview;
+    public bool HasLastReview => LastReview != null && LastReview.UserMovesCount > 0;
+    public GameReviewSummary? ActiveReview => IsReviewLastScope ? LastReview : CurrentReview;
+    public bool HasActiveReviewMoves => ActiveReview != null && ActiveReview.UserMovesCount > 0;
+    public string ActiveReviewAccuracyText =>
+        ActiveReview != null ? $"{ActiveReview.UserAccuracyPercent.ToString("0.0", CultureInfo.InvariantCulture)}%" : "0.0%";
+    public string ActiveReviewAcplText =>
+        ActiveReview != null ? ActiveReview.AverageCentipawnLoss.ToString("0.0", CultureInfo.InvariantCulture) : "0.0";
+    public string ActiveReviewMovesCountText =>
+        ActiveReview != null ? ActiveReview.UserMovesCount.ToString(CultureInfo.InvariantCulture) : "0";
+    public bool HasActiveReviewOpening =>
+        ActiveReview?.Opening != null &&
+        (!string.IsNullOrWhiteSpace(ActiveReview.Opening.Eco) || !string.IsNullOrWhiteSpace(ActiveReview.Opening.Name));
+    public string ActiveReviewOpeningEco => ActiveReview?.Opening?.Eco?.Trim().ToUpperInvariant() ?? string.Empty;
+    public string ActiveReviewOpeningName => ActiveReview?.Opening?.Name?.Trim() ?? string.Empty;
+    public MoveClassificationCounts ActiveReviewCounts => ActiveReview?.Counts ?? new MoveClassificationCounts();
+    public bool HasActiveReviewKeyMoments => ActiveReviewKeyMoments.Count > 0;
 
     // --- Debug log ---
 
@@ -231,10 +348,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         KazakSettings? fetchedSettings = null;
         var pushedPending = false;
         AnalysisResult? latest = null;
+        GameReviewSummary? fetchedCurrentReview = null;
+        GameReviewSummary? fetchedLastReview = null;
+        var polledReview = false;
 
         if (isOnline)
         {
-            if (_hasPendingLocalSettings && Volatile.Read(ref _inFlightSettingsSaves) == 0)
+            var idleLocalSettings =
+                Volatile.Read(ref _inFlightSettingsSaves) == 0 &&
+                Volatile.Read(ref _pendingDebouncedSaves) == 0;
+
+            if (_hasPendingLocalSettings && idleLocalSettings)
             {
                 var snapshot = BuildSettingsSnapshot();
                 var saved = await _apiClient.PutSettingsAsync(snapshot, cancellationToken).ConfigureAwait(false);
@@ -244,12 +368,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                     fetchedSettings = saved;
                 }
             }
-            else if (!_hasLoadedRemoteSettings)
+
+            latest = await _apiClient.GetLatestAnalysisAsync(cancellationToken).ConfigureAwait(false);
+
+            // QA Bug #3 fix: keep external /api/settings changes synced even while /api/analyze/latest returns 204 No Content.
+            if (!pushedPending && !_hasPendingLocalSettings && idleLocalSettings && (!_hasLoadedRemoteSettings || latest?.Settings == null))
             {
                 fetchedSettings = await _apiClient.GetSettingsAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            latest = await _apiClient.GetLatestAnalysisAsync(cancellationToken).ConfigureAwait(false);
+            if (IsReviewPanelOpen || latest != null)
+            {
+                polledReview = true;
+                fetchedCurrentReview = await _apiClient.GetCurrentReviewAsync(cancellationToken).ConfigureAwait(false);
+                fetchedLastReview = await _apiClient.GetLastReviewAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
 
         _marshalToUi(() =>
@@ -258,8 +391,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsStockfishAlive = status?.StockfishAlive ?? false;
             IsExtensionConnected = status?.Extension?.Connected ?? false;
 
+            var reportedCores = status?.Engine?.LogicalCores ?? status?.LogicalCores ?? 0;
+            if (reportedCores > 0)
+            {
+                var clampedCores = Math.Clamp(reportedCores, 1, 64);
+                if (MaxRecommendedThreads != clampedCores)
+                {
+                    MaxRecommendedThreads = clampedCores;
+                    OnPropertyChanged(nameof(EngineThreadsHintText));
+                }
+            }
+
             var canApplyRemoteSettings =
                 Volatile.Read(ref _inFlightSettingsSaves) == 0 &&
+                Volatile.Read(ref _pendingDebouncedSaves) == 0 &&
                 Interlocked.Read(ref _settingsRevision) == revBeforePoll;
 
             if (isOnline && canApplyRemoteSettings)
@@ -290,6 +435,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 ApplyAnalysis(latest);
             }
 
+            if (polledReview)
+            {
+                ApplyReviewSummaries(fetchedCurrentReview, fetchedLastReview);
+            }
+
             RefreshConnectionStatusProperties();
         });
     }
@@ -303,9 +453,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         DebugLog = DebugLog,
         Language = KazakSettings.NormalizeLanguage(Language),
         Theme = KazakSettings.NormalizeTheme(Theme),
-        Depth = _preservedDepth,
-        MoveTimeMs = _preservedMoveTimeMs,
-        MultiPv = _preservedMultiPv
+        EnginePreset = KazakSettings.NormalizeEnginePreset(EnginePreset) ?? "balanced",
+        EngineThreads = Math.Clamp(EngineThreads, 1, 64),
+        EngineHashMb = Math.Clamp(EngineHashMb, 16, 2048),
+        EngineDepth = Math.Clamp(EngineDepth, 1, 30),
+        EngineMoveTimeMs = Math.Clamp(EngineMoveTimeMs, 50, 15000),
+        EngineMultiPv = Math.Clamp(EngineMultiPv, 1, 10)
     };
 
     public void ApplySettingsFromRemote(KazakSettings remote)
@@ -316,15 +469,32 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _isApplyingRemoteSettings = true;
         try
         {
-            _preservedDepth = remote.Depth;
-            _preservedMoveTimeMs = remote.MoveTimeMs;
-            _preservedMultiPv = remote.MultiPv;
-
             ShowArrows = remote.ShowArrows;
             BestMoveOnly = remote.BestMoveOnly;
             CompactHint = remote.CompactHint;
             BrilliantMode = remote.BrilliantMode;
             DebugLog = remote.DebugLog;
+
+            var preset = KazakSettings.NormalizeEnginePreset(remote.EnginePreset) ?? "balanced";
+            var (presetDepth, presetMoveTime, presetMultiPv) = GetPresetDefaults(preset);
+            EnginePreset = preset;
+            EngineThreads = remote.EngineThreads.HasValue
+                ? Math.Clamp(remote.EngineThreads.Value, 1, 64)
+                : EngineThreads;
+            EngineHashMb = remote.EngineHashMb.HasValue
+                ? Math.Clamp(remote.EngineHashMb.Value, 16, 2048)
+                : EngineHashMb;
+            EngineDepth = remote.EngineDepth.HasValue
+                ? Math.Clamp(remote.EngineDepth.Value, 1, 30)
+                : presetDepth;
+            EngineMoveTimeMs = remote.EngineMoveTimeMs.HasValue
+                ? Math.Clamp(remote.EngineMoveTimeMs.Value, 50, 15000)
+                : presetMoveTime;
+            EngineMultiPv = remote.EngineMultiPv.HasValue
+                ? Math.Clamp(remote.EngineMultiPv.Value, 1, 10)
+                : presetMultiPv;
+
+            NotifyEngineProperties();
 
             var normLang = KazakSettings.NormalizeLanguage(remote.Language);
             var langChanged = !string.Equals(Language, normLang, StringComparison.Ordinal);
@@ -364,6 +534,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         ClassificationKey = string.IsNullOrWhiteSpace(result.Classification) ? "Unknown" : result.Classification;
         ClassificationText = L.FormatClassification(ClassificationKey);
+
+        ApplyOpening(result.Opening);
 
         TopPvLines.Clear();
         var topMoves = result.BestMoves?.Take(3).ToList() ?? [];
@@ -414,6 +586,58 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void ApplyOpening(OpeningInfo? opening)
+    {
+        if (opening == null || (string.IsNullOrWhiteSpace(opening.Eco) && string.IsNullOrWhiteSpace(opening.Name)))
+        {
+            HasOpening = false;
+            HasOpeningEco = false;
+            OpeningEcoCode = string.Empty;
+            OpeningName = string.Empty;
+            OpeningDisplayText = string.Empty;
+            IsInOpeningBook = false;
+            OnPropertyChanged(nameof(OpeningBookStatusLabel));
+            return;
+        }
+
+        var eco = opening.Eco?.Trim().ToUpperInvariant() ?? string.Empty;
+        var name = opening.Name?.Trim() ?? string.Empty;
+
+        OpeningEcoCode = eco;
+        HasOpeningEco = !string.IsNullOrEmpty(eco);
+        OpeningName = name;
+        OpeningDisplayText = !string.IsNullOrEmpty(eco) && !string.IsNullOrEmpty(name)
+            ? $"{eco} · {name}"
+            : (!string.IsNullOrEmpty(name) ? name : eco);
+        IsInOpeningBook = opening.IsBookPosition;
+        HasOpening = true;
+        OnPropertyChanged(nameof(OpeningBookStatusLabel));
+    }
+
+    private void ApplyReviewSummaries(GameReviewSummary? current, GameReviewSummary? last)
+    {
+        if (current != null)
+        {
+            CurrentReview = current;
+        }
+
+        LastReview = last;
+
+        if (string.Equals(ReviewScope, "last", StringComparison.OrdinalIgnoreCase) && !HasLastReview)
+        {
+            ReviewScope = "current";
+        }
+
+        RefreshReviewComputedProperties();
+    }
+
+    public async Task RefreshReviewAsync(CancellationToken cancellationToken = default)
+    {
+        var current = await _apiClient.GetCurrentReviewAsync(cancellationToken).ConfigureAwait(false);
+        var last = await _apiClient.GetLastReviewAsync(cancellationToken).ConfigureAwait(false);
+        _marshalToUi(() => ApplyReviewSummaries(current, last));
+    }
+
     // --- Commands ---
 
     [RelayCommand]
@@ -461,6 +685,98 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         IsMiniWindowOpen = open;
         MiniWindowOpenChanged?.Invoke(open);
+    }
+
+    [RelayCommand]
+    private void ToggleReviewPanel()
+    {
+        IsReviewPanelOpen = !IsReviewPanelOpen;
+        if (IsReviewPanelOpen && IsBackendOnline)
+        {
+            _ = RefreshReviewAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void SelectReviewScope(string? scope)
+    {
+        var normalized = string.Equals(scope, "last", StringComparison.OrdinalIgnoreCase) && HasLastReview
+            ? "last"
+            : "current";
+        ReviewScope = normalized;
+        RefreshReviewComputedProperties();
+    }
+
+    [RelayCommand]
+    private async Task ResetReviewAsync()
+    {
+        var reset = await _apiClient.ResetReviewAsync().ConfigureAwait(false);
+        _marshalToUi(() =>
+        {
+            CurrentReview = reset ?? new GameReviewSummary();
+            ReviewScope = "current";
+            RefreshReviewComputedProperties();
+        });
+    }
+
+    [RelayCommand]
+    private void CopyFen(string? fen)
+    {
+        if (!string.IsNullOrWhiteSpace(fen))
+        {
+            LastCopiedFen = fen.Trim();
+        }
+    }
+
+    [RelayCommand]
+    private void SelectEnginePreset(string? preset)
+    {
+        var normalized = KazakSettings.NormalizeEnginePreset(preset) ?? "balanced";
+        CancelPendingDebounce();
+
+        _isApplyingPreset = true;
+        try
+        {
+            EnginePreset = normalized;
+            if (!string.Equals(normalized, "custom", StringComparison.Ordinal))
+            {
+                var (depth, moveTimeMs, multiPv) = GetPresetDefaults(normalized);
+                EngineDepth = depth;
+                EngineMoveTimeMs = moveTimeMs;
+                EngineMultiPv = multiPv;
+            }
+        }
+        finally
+        {
+            _isApplyingPreset = false;
+        }
+
+        NotifyEngineProperties();
+        OnLocalSettingChanged();
+    }
+
+    [RelayCommand]
+    private void ResetEngineSettings()
+    {
+        CancelPendingDebounce();
+
+        _isApplyingPreset = true;
+        try
+        {
+            EnginePreset = "balanced";
+            EngineThreads = Math.Clamp(Math.Min(DefaultThreads, MaxRecommendedThreads), 1, 64);
+            EngineHashMb = DefaultHashMb;
+            EngineDepth = DefaultDepth;
+            EngineMoveTimeMs = DefaultMoveTimeMs;
+            EngineMultiPv = DefaultMultiPv;
+        }
+        finally
+        {
+            _isApplyingPreset = false;
+        }
+
+        NotifyEngineProperties();
+        OnLocalSettingChanged();
     }
 
     [RelayCommand]
@@ -532,6 +848,120 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnLocalSettingChanged();
     }
 
+    partial void OnEnginePresetChanged(string value)
+    {
+        NotifyEngineProperties();
+    }
+
+    partial void OnEngineThreadsChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 1, 64);
+        if (clamped != value)
+        {
+            EngineThreads = clamped;
+            return;
+        }
+
+        NotifyEngineProperties();
+        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        {
+            ScheduleDebouncedSettingsSave();
+        }
+    }
+
+    partial void OnEngineHashMbChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 16, 2048);
+        if (clamped != value)
+        {
+            EngineHashMb = clamped;
+            return;
+        }
+
+        NotifyEngineProperties();
+        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        {
+            ScheduleDebouncedSettingsSave();
+        }
+    }
+
+    partial void OnEngineDepthChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 1, 30);
+        if (clamped != value)
+        {
+            EngineDepth = clamped;
+            return;
+        }
+
+        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        {
+            SwitchPresetToCustomSilently();
+            ScheduleDebouncedSettingsSave();
+        }
+
+        NotifyEngineProperties();
+    }
+
+    partial void OnEngineMoveTimeMsChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 50, 15000);
+        if (clamped != value)
+        {
+            EngineMoveTimeMs = clamped;
+            return;
+        }
+
+        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        {
+            SwitchPresetToCustomSilently();
+            ScheduleDebouncedSettingsSave();
+        }
+
+        NotifyEngineProperties();
+    }
+
+    partial void OnEngineMultiPvChanged(int value)
+    {
+        var clamped = Math.Clamp(value, 1, 10);
+        if (clamped != value)
+        {
+            EngineMultiPv = clamped;
+            return;
+        }
+
+        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        {
+            ScheduleDebouncedSettingsSave();
+        }
+
+        NotifyEngineProperties();
+    }
+
+    private void SwitchPresetToCustomSilently()
+    {
+        if (string.Equals(EnginePreset, "custom", StringComparison.Ordinal))
+            return;
+
+        _isApplyingPreset = true;
+        try
+        {
+            EnginePreset = "custom";
+        }
+        finally
+        {
+            _isApplyingPreset = false;
+        }
+    }
+
+    private static (int Depth, int MoveTimeMs, int MultiPv) GetPresetDefaults(string preset) =>
+        preset switch
+        {
+            "fast" => (10, 300, DefaultMultiPv),
+            "deep" => (18, 2000, DefaultMultiPv),
+            _ => (DefaultDepth, DefaultMoveTimeMs, DefaultMultiPv)
+        };
+
     private void OnLocalSettingChanged()
     {
         if (_isApplyingRemoteSettings)
@@ -539,6 +969,55 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var revision = Interlocked.Increment(ref _settingsRevision);
         _ = PersistSettingsAsync(revision);
+    }
+
+    private void ScheduleDebouncedSettingsSave()
+    {
+        if (_isApplyingRemoteSettings || _disposed)
+            return;
+
+        var revision = Interlocked.Increment(ref _settingsRevision);
+        CancellationToken token;
+        lock (_debounceGate)
+        {
+            _engineDebounceCts?.Cancel();
+            _engineDebounceCts?.Dispose();
+            _engineDebounceCts = new CancellationTokenSource();
+            token = _engineDebounceCts.Token;
+        }
+
+        Interlocked.Increment(ref _pendingDebouncedSaves);
+        _ = RunDebouncedSaveAsync(revision, token);
+    }
+
+    private async Task RunDebouncedSaveAsync(long revision, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(_engineDebounceDelay, token).ConfigureAwait(false);
+            if (!token.IsCancellationRequested && Interlocked.Read(ref _settingsRevision) == revision)
+            {
+                await PersistSettingsAsync(revision).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer slider/input change or disposal.
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _pendingDebouncedSaves);
+        }
+    }
+
+    private void CancelPendingDebounce()
+    {
+        lock (_debounceGate)
+        {
+            _engineDebounceCts?.Cancel();
+            _engineDebounceCts?.Dispose();
+            _engineDebounceCts = null;
+        }
     }
 
     public async Task<bool> PersistSettingsAsync(long? expectedRevision = null, CancellationToken cancellationToken = default)
@@ -607,7 +1086,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         RefreshConnectionStatusProperties();
         NotifyThemeAndLanguageProperties();
+        NotifyEngineProperties();
         ClassificationText = L.FormatClassification(ClassificationKey);
+        OnPropertyChanged(nameof(OpeningBookStatusLabel));
     }
 
     private void RefreshConnectionStatusProperties()
@@ -640,6 +1121,43 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ThemeSwitchLabel));
     }
 
+    private void NotifyEngineProperties()
+    {
+        OnPropertyChanged(nameof(IsPresetFast));
+        OnPropertyChanged(nameof(IsPresetBalanced));
+        OnPropertyChanged(nameof(IsPresetDeep));
+        OnPropertyChanged(nameof(IsPresetCustom));
+        OnPropertyChanged(nameof(EngineSummaryText));
+        OnPropertyChanged(nameof(EngineThreadsHintText));
+    }
+
+    private void RefreshReviewComputedProperties()
+    {
+        ActiveReviewKeyMoments.Clear();
+        var active = ActiveReview;
+        if (active?.KeyMoments != null)
+        {
+            foreach (var moment in active.KeyMoments.Take(5))
+            {
+                ActiveReviewKeyMoments.Add(moment);
+            }
+        }
+
+        OnPropertyChanged(nameof(IsReviewCurrentScope));
+        OnPropertyChanged(nameof(IsReviewLastScope));
+        OnPropertyChanged(nameof(HasLastReview));
+        OnPropertyChanged(nameof(ActiveReview));
+        OnPropertyChanged(nameof(HasActiveReviewMoves));
+        OnPropertyChanged(nameof(ActiveReviewAccuracyText));
+        OnPropertyChanged(nameof(ActiveReviewAcplText));
+        OnPropertyChanged(nameof(ActiveReviewMovesCountText));
+        OnPropertyChanged(nameof(HasActiveReviewOpening));
+        OnPropertyChanged(nameof(ActiveReviewOpeningEco));
+        OnPropertyChanged(nameof(ActiveReviewOpeningName));
+        OnPropertyChanged(nameof(ActiveReviewCounts));
+        OnPropertyChanged(nameof(HasActiveReviewKeyMoments));
+    }
+
     private void SetSyncMessage(string message)
     {
         SettingsSyncMessage = message;
@@ -660,6 +1178,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _disposed = true;
         _processManager.StateChanged -= HandleProcessStateChanged;
         _processManager.OutputReceived -= OnProcessOutputReceived;
+
+        CancelPendingDebounce();
 
         try
         {

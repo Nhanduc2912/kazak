@@ -196,11 +196,265 @@ public sealed class MainWindowViewModelTests
         Assert.False(vm.CanStopBackend);
     }
 
+    [Fact]
+    public async Task EnginePresetsAndManualEdits_UpdatePresetAndDebouncePersist()
+    {
+        var serverSettings = new KazakSettings();
+        var putCount = 0;
+
+        var handler = CreateMockBackendHandler(
+            () => true,
+            () => serverSettings,
+            updated =>
+            {
+                Interlocked.Increment(ref putCount);
+                serverSettings = updated.Clone();
+            },
+            () => null);
+
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            engineDebounceDelay: TimeSpan.FromMilliseconds(40));
+
+        await vm.PollOnceAsync();
+
+        // Preset switching updates depth & moveTimeMs immediately and persists.
+        vm.SelectEnginePresetCommand.Execute("deep");
+        Assert.True(vm.IsPresetDeep);
+        Assert.Equal(18, vm.EngineDepth);
+        Assert.Equal(2000, vm.EngineMoveTimeMs);
+        await vm.PersistSettingsAsync();
+        Assert.Equal("deep", serverSettings.EnginePreset);
+        Assert.Equal(18, serverSettings.EngineDepth);
+
+        // Manual edit of Depth switches preset to "custom" and debounces rapid edits.
+        var putsBefore = Volatile.Read(ref putCount);
+        vm.EngineDepth = 15;
+        vm.EngineDepth = 16;
+        vm.EngineThreads = 6;
+        vm.EngineHashMb = 512;
+        Assert.True(vm.IsPresetCustom);
+        Assert.Contains("6", vm.EngineSummaryText);
+        Assert.Contains("512 MB", vm.EngineSummaryText);
+        Assert.Contains("d16", vm.EngineSummaryText);
+
+        await Task.Delay(150);
+        Assert.True(Volatile.Read(ref putCount) >= putsBefore + 1);
+        Assert.Equal("custom", serverSettings.EnginePreset);
+        Assert.Equal(16, serverSettings.EngineDepth);
+        Assert.Equal(6, serverSettings.EngineThreads);
+        Assert.Equal(512, serverSettings.EngineHashMb);
+
+        // Reset restores balanced defaults.
+        vm.ResetEngineSettingsCommand.Execute(null);
+        await vm.PersistSettingsAsync();
+        Assert.True(vm.IsPresetBalanced);
+        Assert.Equal(12, vm.EngineDepth);
+        Assert.Equal(600, vm.EngineMoveTimeMs);
+        Assert.Equal(256, vm.EngineHashMb);
+        Assert.Equal("balanced", serverSettings.EnginePreset);
+    }
+
+    [Fact]
+    public async Task PollOnceAsync_RefreshesExternalSettingsEvenWhenLatestReturns204()
+    {
+        // Regression test for QA Bug #3: external /api/settings edits must sync even while /api/analyze/latest returns 204.
+        var serverSettings = new KazakSettings { Language = "vi", Theme = "dark", BrilliantMode = false, EnginePreset = "balanced" };
+        var handler = CreateMockBackendHandler(
+            () => true,
+            () => serverSettings,
+            updated => serverSettings = updated.Clone(),
+            () => null);
+
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm);
+
+        // First poll loads initial remote settings (latest = 204).
+        await vm.PollOnceAsync();
+        Assert.Equal("vi", vm.Language);
+        Assert.False(vm.BrilliantMode);
+
+        // External client modifies /api/settings while latest still returns 204.
+        serverSettings = new KazakSettings
+        {
+            Language = "en",
+            Theme = "light",
+            BrilliantMode = true,
+            EnginePreset = "fast",
+            EngineDepth = 10,
+            EngineMoveTimeMs = 300,
+            EngineThreads = 2,
+            EngineHashMb = 128
+        };
+
+        await vm.PollOnceAsync();
+        Assert.Equal("en", vm.Language);
+        Assert.Equal("light", vm.Theme);
+        Assert.True(vm.BrilliantMode);
+        Assert.True(vm.IsPresetFast);
+        Assert.Equal(10, vm.EngineDepth);
+        Assert.Equal(2, vm.EngineThreads);
+        Assert.Equal(128, vm.EngineHashMb);
+    }
+
+    [Fact]
+    public void ApplyAnalysis_UpdatesOpeningAndClearsWhenNull()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm);
+
+        vm.ApplyAnalysis(new AnalysisResult
+        {
+            Fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b - - 0 1",
+            Evaluation = 25,
+            Classification = "Best",
+            BestMoves = [new MoveInfo { Move = "g8f6", San = "Nf6", Score = -25, Depth = 14 }],
+            Opening = new OpeningInfo { Eco = "c50", Name = "Italian Game", IsBookPosition = true, MatchedPly = 5 }
+        });
+
+        Assert.True(vm.HasOpening);
+        Assert.True(vm.HasOpeningEco);
+        Assert.Equal("C50", vm.OpeningEcoCode);
+        Assert.Equal("Italian Game", vm.OpeningName);
+        Assert.Equal("C50 · Italian Game", vm.OpeningDisplayText);
+        Assert.True(vm.IsInOpeningBook);
+
+        // Out-of-book sticky opening
+        vm.ApplyAnalysis(new AnalysisResult
+        {
+            Fen = "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w - - 0 1",
+            Evaluation = 15,
+            Classification = "Good",
+            BestMoves = [new MoveInfo { Move = "e1g1", San = "O-O", Score = 15, Depth = 14 }],
+            Opening = new OpeningInfo { Eco = "C50", Name = "Italian Game", IsBookPosition = false, MatchedPly = 5 }
+        });
+
+        Assert.True(vm.HasOpening);
+        Assert.False(vm.IsInOpeningBook);
+
+        // Cleared when Opening is null
+        vm.ApplyAnalysis(new AnalysisResult
+        {
+            Fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+            Evaluation = 0,
+            Classification = "Unknown",
+            BestMoves = [],
+            Opening = null
+        });
+
+        Assert.False(vm.HasOpening);
+        Assert.False(vm.HasOpeningEco);
+        Assert.Equal(string.Empty, vm.OpeningDisplayText);
+    }
+
+    [Fact]
+    public async Task GameReviewPanel_ToggleScopeSwitchAndResetWorkCleanly()
+    {
+        var currentReview = new GameReviewSummary
+        {
+            GameId = "game-current",
+            UserMovesCount = 10,
+            UserAccuracyPercent = 88.5,
+            AverageCentipawnLoss = 24.2,
+            Opening = new OpeningInfo { Eco = "B20", Name = "Sicilian Defense", IsBookPosition = false, MatchedPly = 2 },
+            Counts = new MoveClassificationCounts { Brilliant = 1, Best = 5, Good = 2, Inaccuracy = 1, Mistake = 1, Blunder = 0 },
+            KeyMoments =
+            [
+                new ReviewKeyMoment
+                {
+                    MoveIndex = 7,
+                    Fen = "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+                    EvalAfterCp = -180,
+                    DeltaCp = -175,
+                    Classification = "Mistake",
+                    SuggestedMove = "g1f3",
+                    SuggestedSan = "Nf3"
+                }
+            ]
+        };
+        var lastReview = new GameReviewSummary
+        {
+            GameId = "game-last",
+            IsCompleted = true,
+            UserMovesCount = 18,
+            UserAccuracyPercent = 91.2,
+            AverageCentipawnLoss = 16.0,
+            Counts = new MoveClassificationCounts { Best = 12, Good = 4, Inaccuracy = 2 }
+        };
+
+        var handler = CreateMockBackendHandler(
+            () => true,
+            () => new KazakSettings(),
+            _ => { },
+            () => null,
+            getCurrentReview: () => currentReview,
+            getLastReview: () => lastReview,
+            onResetReview: () =>
+            {
+                currentReview = new GameReviewSummary { GameId = "game-fresh", UserMovesCount = 0 };
+                return currentReview;
+            });
+
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm);
+
+        Assert.False(vm.IsReviewPanelOpen);
+        vm.ToggleReviewPanelCommand.Execute(null);
+        Assert.True(vm.IsReviewPanelOpen);
+
+        await vm.PollOnceAsync();
+        Assert.True(vm.HasActiveReviewMoves);
+        Assert.True(vm.IsReviewCurrentScope);
+        Assert.True(vm.HasLastReview);
+        Assert.Equal("88.5%", vm.ActiveReviewAccuracyText);
+        Assert.Equal("24.2", vm.ActiveReviewAcplText);
+        Assert.Equal("10", vm.ActiveReviewMovesCountText);
+        Assert.Equal("B20", vm.ActiveReviewOpeningEco);
+        Assert.Equal("Sicilian Defense", vm.ActiveReviewOpeningName);
+        Assert.Single(vm.ActiveReviewKeyMoments);
+
+        // Switch to Last Game tab
+        vm.SelectReviewScopeCommand.Execute("last");
+        Assert.True(vm.IsReviewLastScope);
+        Assert.Equal("91.2%", vm.ActiveReviewAccuracyText);
+        Assert.Equal("18", vm.ActiveReviewMovesCountText);
+
+        // Copy FEN command
+        vm.CopyFenCommand.Execute(currentReview.KeyMoments[0].Fen);
+        Assert.Equal(currentReview.KeyMoments[0].Fen, vm.LastCopiedFen);
+
+        // Reset review clears current game and switches back to current tab
+        await vm.ResetReviewCommand.ExecuteAsync(null);
+        Assert.True(vm.IsReviewCurrentScope);
+        Assert.False(vm.HasActiveReviewMoves);
+        Assert.Empty(vm.ActiveReviewKeyMoments);
+    }
+
     private static FakeHttpMessageHandler CreateMockBackendHandler(
         Func<bool> isOnline,
         Func<KazakSettings> getSettings,
         Action<KazakSettings> setSettings,
-        Func<AnalysisResult?> getLatest)
+        Func<AnalysisResult?> getLatest,
+        Func<GameReviewSummary?>? getCurrentReview = null,
+        Func<GameReviewSummary?>? getLastReview = null,
+        Func<GameReviewSummary>? onResetReview = null)
     {
         return new FakeHttpMessageHandler(async (req, ct) =>
         {
@@ -239,6 +493,27 @@ public sealed class MainWindowViewModelTests
                     return new HttpResponseMessage(HttpStatusCode.NoContent);
 
                 return JsonResponse(latest);
+            }
+
+            if (req.RequestUri.AbsolutePath == "/api/review/current")
+            {
+                var rev = getCurrentReview?.Invoke() ?? new GameReviewSummary();
+                return JsonResponse(rev);
+            }
+
+            if (req.RequestUri.AbsolutePath == "/api/review/last")
+            {
+                var last = getLastReview?.Invoke();
+                if (last == null)
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+
+                return JsonResponse(last);
+            }
+
+            if (req.RequestUri.AbsolutePath == "/api/review/reset" && req.Method == HttpMethod.Post)
+            {
+                var fresh = onResetReview?.Invoke() ?? new GameReviewSummary();
+                return JsonResponse(fresh);
             }
 
             return new HttpResponseMessage(HttpStatusCode.NotFound);

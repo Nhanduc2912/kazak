@@ -1,11 +1,17 @@
-# ♟️ kazak
+<p align="center">
+  <img src="assets/logo/kazak-logo.svg" alt="kazak logo" width="120" height="120" />
+</p>
 
-[![CI](https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml/badge.svg)](https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![.NET 9](https://img.shields.io/badge/.NET-9.0-purple.svg)](https://dotnet.microsoft.com/download/dotnet/9.0)
-[![Stockfish 17](https://img.shields.io/badge/Stockfish-17-orange.svg)](https://stockfishchess.org/)
-[![Avalonia UI](https://img.shields.io/badge/Avalonia-Desktop%20App-0d6efd.svg)](https://avaloniaui.net/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg)](#zero-prerequisite-quickstart)
+<h1 align="center">kazak</h1>
+
+<p align="center">
+  <a href="https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml"><img src="https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
+  <a href="https://dotnet.microsoft.com/download/dotnet/9.0"><img src="https://img.shields.io/badge/.NET-9.0-purple.svg" alt=".NET 9" /></a>
+  <a href="https://stockfishchess.org/"><img src="https://img.shields.io/badge/Stockfish-17-orange.svg" alt="Stockfish 17" /></a>
+  <a href="https://avaloniaui.net/"><img src="https://img.shields.io/badge/Avalonia-Desktop%20App-0d6efd.svg" alt="Avalonia UI" /></a>
+  <a href="#zero-prerequisite-quickstart"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform" /></a>
+</p>
 
 A lean, local-first real-time chess assistant built on **.NET 9**, **Stockfish 17**, an **Avalonia Windows Desktop App**, and a **Manifest V3 Chrome Extension**. All engine evaluation runs 100% locally on your machine with zero external APIs or telemetry.
 
@@ -178,6 +184,8 @@ Stop all running components safely with `STOP_HERE.bat` / `STOP_HERE.sh`.
 
 ```text
 kazak/
+├── assets/
+│   └── logo/                   # Brand emblem SVG, multi-size PNGs & Windows ICO
 ├── brain-backend/              # .NET 9 ASP.NET Core API & SignalR hub
 ├── desktop-app/
 │   └── Kazak.Desktop/          # Avalonia (.NET 9) Windows desktop companion app

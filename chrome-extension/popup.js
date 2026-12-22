@@ -32,11 +32,13 @@ let lastAnalysisSig = '';
 // ─────────────────────────────────────────────────────────────
 // DOM elements
 // ─────────────────────────────────────────────────────────────
-const engineDot    = document.getElementById('engineDot');
-const engineStatus = document.getElementById('engineStatus');
-const boardStatus  = document.getElementById('boardStatus');
-const modesGrid    = document.getElementById('modesGrid');
-const mainContent  = document.getElementById('mainContent');
+const engineDot          = document.getElementById('engineDot');
+const engineStatus       = document.getElementById('engineStatus');
+const boardStatus        = document.getElementById('boardStatus');
+const modesGrid          = document.getElementById('modesGrid');
+const engineSummary      = document.getElementById('engineSummary');
+const engineSummaryValue = document.getElementById('engineSummaryValue');
+const mainContent        = document.getElementById('mainContent');
 const toggleSwitch = document.getElementById('toggleSwitch');
 const toggleLabel  = document.getElementById('toggleLabel');
 const waitingMsg   = document.getElementById('waitingMsg');
@@ -82,6 +84,16 @@ function renderModes(settings, available) {
         <span class="mode-state">${stateText}</span>
       </div>`;
   }).join('');
+
+  if (engineSummary && engineSummaryValue) {
+    if (available && settings) {
+      engineSummary.hidden = false;
+      engineSummaryValue.textContent = SettingsHelper.formatEngineSummary(settings);
+    } else {
+      engineSummary.hidden = true;
+      engineSummaryValue.textContent = '—';
+    }
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -144,6 +156,20 @@ function renderAnalysis(analysis) {
       </div>`;
   }).join('');
 
+  const openingText = SettingsHelper.formatOpening(analysis.opening);
+  let openingHtml = '';
+  if (openingText) {
+    const eco = typeof analysis.opening?.eco === 'string' ? analysis.opening.eco.trim().toUpperCase() : '';
+    const name = typeof analysis.opening?.name === 'string' ? analysis.opening.name.trim() : '';
+    const outClass = analysis.opening?.isBookPosition === false ? ' out-of-book' : '';
+    const ecoBadge = eco ? `<span class="opening-eco">${escapeHtml(eco)}</span>` : '';
+    const nameSpan = name ? `<span class="opening-name">${escapeHtml(name)}</span>` : '';
+    openingHtml = `
+      <div class="opening-chip${outClass}" title="${escapeHtml(openingText)}">
+        ${ecoBadge}${nameSpan}
+      </div>`;
+  }
+
   mainContent.innerHTML = `
     <div class="content">
       <div class="eval-section">
@@ -156,6 +182,8 @@ function renderAnalysis(analysis) {
           </span>` : ''}
         </div>
       </div>
+
+      ${openingHtml}
 
       <div class="moves-section">
         <div class="section-label">Top Moves</div>

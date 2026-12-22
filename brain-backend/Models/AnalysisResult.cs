@@ -47,6 +47,9 @@ public class AnalysisResult
     /// <summary>True if this result was computed with brilliant search mode enabled.</summary>
     public bool BrilliantMode { get; set; }
 
+    /// <summary>Matched ECO opening information (current book position or sticky out-of-book), or null.</summary>
+    public OpeningInfo? Opening { get; set; }
+
     /// <summary>Current persisted settings echoed so clients can stay in sync without extra requests.</summary>
     public KazakSettings Settings { get; set; } = new();
 
@@ -61,6 +64,7 @@ public class AnalysisResult
         Fen = Fen,
         BrilliantMove = BrilliantMove?.Clone(),
         BrilliantMode = BrilliantMode,
+        Opening = Opening?.Clone(),
         Settings = (Settings ?? new KazakSettings()).Clone()
     };
 
@@ -75,6 +79,7 @@ public class AnalysisResult
         Fen = Fen,
         BrilliantMove = BrilliantMove?.Clone(),
         BrilliantMode = BrilliantMode,
+        Opening = Opening?.Clone(),
         Settings = (Settings ?? new KazakSettings()).Clone()
     };
 }

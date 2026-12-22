@@ -134,10 +134,12 @@ public class SettingsTests
             DebugLog = true,
             Language = "FR",
             Theme = "solarized",
+            EnginePreset = "INVALID_PRESET",
             EngineDepth = 999,
             EngineMoveTimeMs = 10,
             EngineMultiPv = 0,
-            EngineThreads = 500
+            EngineThreads = 500,
+            EngineHashMb = 99999
         });
 
         Assert.False(normalized.ShowArrows);
@@ -147,18 +149,24 @@ public class SettingsTests
         Assert.True(normalized.DebugLog);
         Assert.Equal("vi", normalized.Language);
         Assert.Equal("dark", normalized.Theme);
+        Assert.Equal("balanced", normalized.EnginePreset);
         Assert.Equal(30, normalized.EngineDepth);
         Assert.Equal(50, normalized.EngineMoveTimeMs);
         Assert.Equal(1, normalized.EngineMultiPv);
         Assert.Equal(64, normalized.EngineThreads);
+        Assert.Equal(2048, normalized.EngineHashMb);
 
-        var uppercaseValid = KazakSettings.Normalize(new KazakSettings
+        var lowHashAndValidPreset = KazakSettings.Normalize(new KazakSettings
         {
             Language = " EN ",
-            Theme = " LIGHT "
+            Theme = " LIGHT ",
+            EnginePreset = " FAST ",
+            EngineHashMb = 4
         });
-        Assert.Equal("en", uppercaseValid.Language);
-        Assert.Equal("light", uppercaseValid.Theme);
+        Assert.Equal("en", lowHashAndValidPreset.Language);
+        Assert.Equal("light", lowHashAndValidPreset.Theme);
+        Assert.Equal("fast", lowHashAndValidPreset.EnginePreset);
+        Assert.Equal(16, lowHashAndValidPreset.EngineHashMb);
     }
 
     [Fact]

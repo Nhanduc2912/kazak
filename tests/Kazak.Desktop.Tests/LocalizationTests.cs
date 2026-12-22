@@ -68,4 +68,26 @@ public sealed class LocalizationTests
         var loc = new LocalizationService { Language = lang };
         Assert.Equal(expected, loc.FormatClassification(classification));
     }
+
+    [Fact]
+    public void V120EngineOpeningAndReviewKeys_ExistInBothVietnameseAndEnglish()
+    {
+        string[] requiredKeys =
+        [
+            "SectionEngineSettings", "EnginePresetLabel", "EnginePresetFast", "EnginePresetBalanced",
+            "EnginePresetDeep", "EnginePresetCustom", "EngineThreadsLabel", "EngineThreadsUnit",
+            "EngineThreadsRecommendedPrefix", "EngineHashLabel", "EngineHashHint",
+            "EngineDepthLabel", "EngineMoveTimeLabel", "EngineApplyNote", "BtnResetEngineDefaults",
+            "OpeningLabel", "OpeningInBook", "OpeningOutOfBook",
+            "BtnReview", "ReviewTooltip", "SectionGameReview", "ReviewTabCurrent", "ReviewTabLast",
+            "BtnResetReview", "ReviewEmpty", "ReviewAccuracyLabel", "ReviewAcplLabel",
+            "ReviewMovesLabel", "ReviewKeyMomentsLabel"
+        ];
+
+        foreach (var key in requiredKeys)
+        {
+            Assert.True(LocalizationService.Vietnamese.ContainsKey(key), $"Missing VI key: {key}");
+            Assert.True(LocalizationService.English.ContainsKey(key), $"Missing EN key: {key}");
+        }
+    }
 }

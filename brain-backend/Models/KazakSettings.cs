@@ -15,7 +15,10 @@ public class KazakSettings
     public string Language { get; set; } = DefaultLanguage;
     public string Theme { get; set; } = DefaultTheme;
 
-    // Optional engine tuning fields carried in the DTO for forward compatibility.
+    // Optional engine tuning fields carried in the DTO.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EnginePreset { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? EngineDepth { get; set; }
 
@@ -28,6 +31,9 @@ public class KazakSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? EngineThreads { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? EngineHashMb { get; set; }
+
     public KazakSettings Clone() => new()
     {
         ShowArrows = ShowArrows,
@@ -37,10 +43,12 @@ public class KazakSettings
         DebugLog = DebugLog,
         Language = Language,
         Theme = Theme,
+        EnginePreset = EnginePreset,
         EngineDepth = EngineDepth,
         EngineMoveTimeMs = EngineMoveTimeMs,
         EngineMultiPv = EngineMultiPv,
-        EngineThreads = EngineThreads
+        EngineThreads = EngineThreads,
+        EngineHashMb = EngineHashMb
     };
 
     public static KazakSettings Normalize(KazakSettings? input)
@@ -53,17 +61,27 @@ public class KazakSettings
         var theme = s.Theme?.Trim().ToLowerInvariant();
         s.Theme = theme is "dark" or "light" ? theme : DefaultTheme;
 
+        if (s.EnginePreset != null)
+        {
+            s.EnginePreset = string.IsNullOrWhiteSpace(s.EnginePreset)
+                ? null
+                : EngineOptions.NormalizePreset(s.EnginePreset);
+        }
+
         if (s.EngineDepth.HasValue)
-            s.EngineDepth = Math.Clamp(s.EngineDepth.Value, 1, 30);
+            s.EngineDepth = Math.Clamp(s.EngineDepth.Value, EngineOptions.MinDepth, EngineOptions.MaxDepth);
 
         if (s.EngineMoveTimeMs.HasValue)
-            s.EngineMoveTimeMs = Math.Clamp(s.EngineMoveTimeMs.Value, 50, 15000);
+            s.EngineMoveTimeMs = Math.Clamp(s.EngineMoveTimeMs.Value, EngineOptions.MinMoveTimeMs, EngineOptions.MaxMoveTimeMs);
 
         if (s.EngineMultiPv.HasValue)
-            s.EngineMultiPv = Math.Clamp(s.EngineMultiPv.Value, 1, 10);
+            s.EngineMultiPv = Math.Clamp(s.EngineMultiPv.Value, EngineOptions.MinMultiPv, EngineOptions.MaxMultiPv);
 
         if (s.EngineThreads.HasValue)
-            s.EngineThreads = Math.Clamp(s.EngineThreads.Value, 1, 64);
+            s.EngineThreads = Math.Clamp(s.EngineThreads.Value, EngineOptions.MinThreads, EngineOptions.MaxThreads);
+
+        if (s.EngineHashMb.HasValue)
+            s.EngineHashMb = Math.Clamp(s.EngineHashMb.Value, EngineOptions.MinHashMb, EngineOptions.MaxHashMb);
 
         return s;
     }

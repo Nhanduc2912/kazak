@@ -8,9 +8,15 @@
     <RootNamespace>Kazak.Desktop</RootNamespace>
     <AssemblyName>Kazak.Desktop</AssemblyName>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
-    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationManifest Condition="$([MSBuild]::IsOSPlatform('Windows'))">app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="$([MSBuild]::IsOSPlatform('Windows'))">../../assets/logo/kazak-logo.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="../../assets/logo/kazak-logo.ico" Link="Assets/kazak-logo.ico" />
+    <AvaloniaResource Include="../../assets/logo/kazak-logo-128.png" Link="Assets/kazak-logo-128.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Kazak.Desktop.Tests" />

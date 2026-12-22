@@ -3,7 +3,11 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v1.1.0` (`main`)
+- **Current Release**: `v1.3.0` (`main`)
+- **Planning & QA Docs**:
+  - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
+  - Full-stack 5-layer test plan: [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md)
+  - QA execution report: [`docs/TEST_REPORT_v1.1.1.md`](docs/TEST_REPORT_v1.1.1.md)
 
 ---
 
@@ -27,25 +31,43 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 - Removed legacy Electron `overlay-ui/` while keeping `vision-module/` optional.
 - Test suite expanded to **205 tests** (`BrainBackend.Tests`: 156, `Kazak.Desktop.Tests`: 49).
 
+### v1.1.1 — Brand Identity Polish & Full-Stack QA
+- Designed and integrated bespoke red geometric brand mark (`assets/logo/`, zero chess pieces, zero letters) across `Kazak.Desktop`, `chrome-extension`, and `README.md`.
+- Executed 51/51 full-stack 5-layer QA checks ([`docs/TEST_PLAN.md`](docs/TEST_PLAN.md) / [`docs/TEST_REPORT_v1.1.1.md`](docs/TEST_REPORT_v1.1.1.md)) and fixed all 4 discovered polish defects (Desktop/Backend `KazakSettings` DTO alignment, legacy `♟` extension badge cleanup, settings polling refresh during `204`, and nullable `_lastScore` baseline in `AnalysisStateService`).
+
+### v1.2.0 — Engine Control, Opening Intelligence & Post-Game Review
+- [x] **Stockfish Engine Settings UI**: Dynamic Threads, Hash MB, Depth, MoveTime, and Presets (`fast`/`balanced`/`deep`/`custom`) in `EngineSettingsCard`, persisted via `GET/PUT /api/settings`, broadcast via SignalR `ReceiveSettings`, applied live via UCI `setoption` in `StockfishService` (with safe hardware bounds & cache-key isolation), and surfaced read-only in Chrome Extension popup.
+- [x] **Opening Book / ECO Name Display**: Embedded `eco-openings.tsv` (**1,101 verified ECO A00–E99 positions**) matched via 2-field position-only FEN key with sticky out-of-book tracking, displayed in Desktop App header, `MiniHintWindow` ECO pill/tooltip, Chrome Extension `#kazak-hint-box`, and popup.
+- [x] **Post-Game Review Summary**: Passive in-session game tracker (`GameReviewService`) computing Win%/Accuracy%, ACPL, 6 classification counts, and top-5 `KeyMoments` via `/api/review/{current,last,reset}` + SignalR `ReceiveReviewSummary`, with toggleable `GameReviewPanel` drawer in Desktop App.
+
+### v1.3.0 — Distribution & Cross-Platform Packaging
+- [x] **GitHub Releases Packaging**: Automated `.github/workflows/release.yml` + `scripts/package_windows_release.ps1` + `scripts/package_extension.sh` producing Windows (`win-x64`), Chrome Extension, and Unix (`linux-x64`, `osx-arm64`) archives with `SHA256SUMS.txt` and `THIRD_PARTY_LICENSES.md`.
+- [x] **Packaged-Binary Runtime Support**: `RepoLocator`, `BackendProcessManager`, `StockfishService`, and `START_HERE.{bat,sh}` seamlessly launch packaged binaries without requiring `.NET SDK`.
+- [x] **Cross-Platform Desktop Packaging**: Optional Avalonia desktop launcher support (`--app`, `--fallback-lite`, TTY+GUI menu) in Bash 3.2+ `START_HERE.sh` (keeping Lite terminal mode as default), optional desktop build in `setup_linux.sh`, cross-platform icons/fonts in `Kazak.Desktop`, and 3-OS CI matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`).
+- Test suite expanded to **310 tests** (`BrainBackend.Tests`: 248, `Kazak.Desktop.Tests`: 62).
+
 ---
 
 ## Immediate Next Actions
 
 - [x] Remove leftover `overlay-ui` mentions in `.github/ISSUE_TEMPLATE/bug_report.md` and `.github/pull_request_template.md`.
-- [ ] Create empty GitHub repository `Nhanduc2912/kazak` and push `main` + tags (`v1.0.0`, `v1.1.0`):
+- [ ] When ready to publish to GitHub, push `main` and release tags (`v1.0.0`, `v1.1.0`, `v1.1.1`, `v1.2.0`, `v1.3.0`) explicitly:
   ```powershell
   git push -u origin main --tags
   ```
 
 ---
 
-## Planned / Backlog (`v1.2.0`+)
+## Strategic Backlog (`v1.4.0+`)
 
-- [ ] **Opening Book / ECO Name Display**: Show opening name and ECO code in the desktop app & extension header.
-- [ ] **Post-Game Review Summary**: Lightweight accuracy / mistake / blunder / brilliant recap per game.
-- [ ] **GitHub Releases Packaging**: Automated release workflow publishing ready-to-run Windows zip artifacts.
-- [ ] **Cross-Platform Desktop Packaging**: Optional Avalonia desktop launcher support for Linux and macOS (while keeping Lite terminal mode as default).
-- [ ] **Stockfish Engine Settings UI**: Threads, Hash MB, and depth/movetime presets configurable directly from the desktop app.
+See [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md) (Section 4) for full design details:
+
+- [ ] **Threat Arrow Toggle**: Optional opponent threat arrow visualization via passive side-to-move null-move analysis.
+- [ ] **PGN Export of Analyzed Game**: Export reviewed session games with `[ECO]`, `[Opening]`, `[%eval]`, and move annotations (`GET /api/review/{scope}/pgn`).
+- [ ] **Arrow Style & Opacity Presets**: Colorblind-safe palettes and stroke/opacity presets synced from Desktop App to Chrome Extension.
+- [ ] **Bilingual Opening Names (VI/EN)**: Vietnamese localization map for top ~150 common openings alongside international names.
+- [ ] **SignalR Push Client in Desktop App**: Real-time `ReceiveAnalysis` / `ReceiveSettings` / `ReceiveReviewSummary` WebSocket updates with REST polling fallback.
+- [ ] **Configurable Backend Port in Chrome Extension**: User-configurable local port via `chrome.storage.local` (e.g. avoiding macOS AirPlay port `5000` conflicts).
 
 ---
 

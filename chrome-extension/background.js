@@ -19,9 +19,17 @@ function backendFetch(url, options = {}) {
   return fetch(url, Object.assign({}, options, { headers }));
 }
 
+function clearBadge() {
+  chrome.action.setBadgeText({ text: '' });
+  chrome.action.setBadgeBackgroundColor({ color: '#e11d48' });
+}
+
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.action.setBadgeText({ text: '♟' });
-  chrome.action.setBadgeBackgroundColor({ color: '#1e3a5f' });
+  clearBadge();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  clearBadge();
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -29,10 +37,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return false;
   }
 
+  if (msg.type === 'CLEAR_BADGE') {
+    clearBadge();
+    return false;
+  }
+
   if (msg.type === 'UPDATE_BADGE') {
-    const text = msg.text || '';
-    chrome.action.setBadgeText({ text: text.length > 5 ? text.slice(0, 5) : text });
-    chrome.action.setBadgeBackgroundColor({ color: msg.color || '#22c55e' });
+    const raw = typeof msg.text === 'string' ? msg.text.trim() : '';
+    if (!raw) {
+      clearBadge();
+    } else {
+      chrome.action.setBadgeText({ text: raw.length > 5 ? raw.slice(0, 5) : raw });
+      chrome.action.setBadgeBackgroundColor({ color: msg.color || '#22c55e' });
+    }
 
     // Forward to popup if it's open
     chrome.runtime.sendMessage({ type: 'ANALYSIS_RESULT', analysis: msg.analysis }).catch(() => {});

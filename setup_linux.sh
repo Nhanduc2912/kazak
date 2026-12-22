@@ -9,13 +9,52 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 NON_INTERACTIVE=0
+WITH_DESKTOP=0
+NO_DESKTOP=0
+
 if [ "${CI:-}" = "true" ]; then
     NON_INTERACTIVE=1
 fi
+
+print_help() {
+    cat <<'EOF'
+Usage: ./setup_linux.sh [OPTIONS]
+
+Zero-prerequisite setup for kazak on Linux and macOS:
+  - Bootstraps .NET 9 SDK locally into .dotnet/ if missing
+  - Downloads and verifies Stockfish 17 (with non-AVX2 fallback)
+  - Builds brain-backend (Release)
+  - Optionally pre-builds Kazak.Desktop (Avalonia GUI)
+
+Options:
+  --with-desktop      Explicitly restore & build Kazak.Desktop (Release)
+  --no-desktop        Skip optional Kazak.Desktop pre-build even if GUI is detected
+  --non-interactive   Run without interactive prompts (-y / --yes)
+  -h, --help          Show this help message and exit
+EOF
+}
+
 for arg in "$@"; do
     case "$arg" in
         --non-interactive|-y|--yes)
             NON_INTERACTIVE=1
+            ;;
+        --with-desktop)
+            WITH_DESKTOP=1
+            NO_DESKTOP=0
+            ;;
+        --no-desktop)
+            NO_DESKTOP=1
+            WITH_DESKTOP=0
+            ;;
+        -h|--help)
+            print_help
+            exit 0
+            ;;
+        *)
+            printf '[ERR] Unknown option: %s\n' "$arg" >&2
+            printf 'Run ./setup_linux.sh --help for usage.\n' >&2
+            exit 2
             ;;
     esac
 done
@@ -59,6 +98,19 @@ case "$OS_NAME" in
         exit 1
         ;;
 esac
+
+has_gui_env() {
+    if [ "$OS_NAME" = "Darwin" ]; then
+        if [ -n "${SSH_CONNECTION:-}" ] && [ -z "${DISPLAY:-}" ]; then
+            return 1
+        fi
+        return 0
+    fi
+    if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+        return 0
+    fi
+    return 1
+}
 
 # -----------------------------------------------------------------------------
 # Step 1: Minimal Tool Check (curl/wget, tar)
@@ -325,13 +377,35 @@ if [ -z "$RESOLVED_SF" ]; then
 fi
 
 # -----------------------------------------------------------------------------
-# Step 4: Restore & Build brain-backend (Release)
+# Step 4: Restore & Build brain-backend (and optional Kazak.Desktop)
 # -----------------------------------------------------------------------------
 log_step "4/5 - Restore & Build brain-backend (Release)"
 
 "$DOTNET_BIN" restore "$SCRIPT_DIR/brain-backend/brain-backend.csproj"
 "$DOTNET_BIN" build "$SCRIPT_DIR/brain-backend/brain-backend.csproj" -c Release --no-restore
 log_ok "brain-backend Release build succeeded."
+
+DESKTOP_CSPROJ="$SCRIPT_DIR/desktop-app/Kazak.Desktop/Kazak.Desktop.csproj"
+DESKTOP_BUILT=0
+if [ -f "$DESKTOP_CSPROJ" ]; then
+    if [ "$WITH_DESKTOP" -eq 1 ]; then
+        log_info "Building Kazak.Desktop (Release) as requested via --with-desktop..."
+        "$DOTNET_BIN" restore "$DESKTOP_CSPROJ"
+        "$DOTNET_BIN" build "$DESKTOP_CSPROJ" -c Release --no-restore
+        DESKTOP_BUILT=1
+        log_ok "Kazak.Desktop Release build succeeded."
+    elif [ "$NO_DESKTOP" -eq 0 ] && [ "${CI:-}" != "true" ] && has_gui_env; then
+        log_info "GUI environment detected; pre-building optional Kazak.Desktop (Release)..."
+        if "$DOTNET_BIN" restore "$DESKTOP_CSPROJ" && "$DOTNET_BIN" build "$DESKTOP_CSPROJ" -c Release --no-restore; then
+            DESKTOP_BUILT=1
+            log_ok "Kazak.Desktop Release build succeeded."
+        else
+            log_warn "Optional Kazak.Desktop pre-build failed; Lite mode (./START_HERE.sh --lite) is still ready."
+        fi
+    else
+        log_info "Skipping optional Kazak.Desktop pre-build (headless/Lite mode). Pass --with-desktop to build it."
+    fi
+fi
 
 # -----------------------------------------------------------------------------
 # Step 5: Generate .env if absent
@@ -381,7 +455,8 @@ else
     log_ok "Generated .env at: $SCRIPT_DIR/.env"
 fi
 
-printf '\nSetup complete! (non-interactive=%s)\n' "$NON_INTERACTIVE"
-printf '  1. Start Core backend:   ./START_HERE.sh\n'
-printf '  2. Stop Core backend:    ./STOP_HERE.sh\n'
-printf '  3. Chrome Extension:     chrome://extensions/ -> Load unpacked -> chrome-extension/\n\n'
+printf '\nSetup complete! (non-interactive=%s, desktop-built=%s)\n' "$NON_INTERACTIVE" "$DESKTOP_BUILT"
+printf '  1. Start Lite backend:   ./START_HERE.sh\n'
+printf '  2. Start Desktop App:    ./START_HERE.sh --app\n'
+printf '  3. Stop all services:    ./STOP_HERE.sh\n'
+printf '  4. Chrome Extension:     chrome://extensions/ -> Load unpacked -> chrome-extension/\n\n'
