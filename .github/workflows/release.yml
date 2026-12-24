@@ -270,15 +270,11 @@ jobs:
   package-unix:
     name: Package Unix Release (${{ matrix.rid }})
     needs: verify-gates
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            rid: linux-x64
-          - os: macos-latest
-            rid: osx-arm64
+        rid: [linux-x64, osx-arm64]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
