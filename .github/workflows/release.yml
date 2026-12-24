@@ -157,7 +157,8 @@ jobs:
       - name: Build Windows Installer & Portable Zip
         shell: pwsh
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows_release.ps1 `
+          $ErrorActionPreference = 'Stop'
+          & ./scripts/package_windows_release.ps1 `
             -Version "${{ needs.verify-gates.outputs.tag_version }}" `
             -OutputDir artifacts `
             -Runtime win-x64 `
