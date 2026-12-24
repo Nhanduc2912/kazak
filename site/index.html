@@ -1,0 +1,1198 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>kazak — Trợ lý phân tích cờ vua Stockfish 17 cục bộ</title>
+  <meta name="description" content="Tải kazak — Trợ lý phân tích cờ vua thời gian thực chạy 100% cục bộ bằng Stockfish 17, ứng dụng Desktop Avalonia (.NET 9) và Chrome Extension cho Chess.com & Lichess." />
+  <meta name="theme-color" content="#0f141b" />
+  <link rel="icon" type="image/svg+xml" href="./logo.svg" />
+  <style>
+    :root {
+      --bg: #0f141b;
+      --bg-elevated: #151c26;
+      --bg-card: #18202c;
+      --bg-card-hover: #1d2736;
+      --border: #253142;
+      --border-strong: #33445c;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-subtle: #64748b;
+      --crimson: #e11d48;
+      --crimson-bright: #f43f5e;
+      --crimson-deep: #be123c;
+      --crimson-glow: rgba(225, 29, 72, 0.24);
+      --brilliant: #a855f7;
+      --brilliant-soft: rgba(168, 85, 247, 0.16);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.34);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(225, 29, 72, 0.18), transparent 65%),
+        radial-gradient(ellipse 50% 35% at 88% 18%, rgba(168, 85, 247, 0.08), transparent 60%);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 0.12em 0.42em;
+      border-radius: 6px;
+      color: #fecdd3;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background: rgba(15, 20, 27, 0.82);
+      border-bottom: 1px solid rgba(37, 49, 66, 0.7);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 68px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand img {
+      width: 34px;
+      height: 34px;
+      display: block;
+      filter: drop-shadow(0 0 10px rgba(225, 29, 72, 0.35));
+    }
+
+    .nav-group {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      font-size: 0.94rem;
+      color: var(--text-muted);
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .lang-toggle {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .lang-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .lang-btn.active {
+      background: var(--crimson);
+      color: #fff;
+    }
+
+    .lang-btn:focus-visible,
+    .btn:focus-visible,
+    .dl-btn:focus-visible {
+      outline: 2px solid var(--crimson-bright);
+      outline-offset: 2px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 56px;
+      text-align: center;
+    }
+
+    .hero-logo {
+      width: 92px;
+      height: 92px;
+      margin: 0 auto 20px;
+      display: block;
+      filter: drop-shadow(0 10px 28px rgba(225, 29, 72, 0.38));
+    }
+
+    .badges {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: rgba(24, 32, 44, 0.85);
+      color: var(--text-muted);
+    }
+
+    .pill-version {
+      border-color: rgba(225, 29, 72, 0.45);
+      background: rgba(225, 29, 72, 0.12);
+      color: #fda4af;
+    }
+
+    .pill-local {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: var(--emerald-soft);
+      color: #6ee7b7;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--crimson-bright);
+      box-shadow: 0 0 8px var(--crimson-bright);
+    }
+
+    .dot-green {
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }
+
+    h1 {
+      margin: 0 auto 16px;
+      max-width: 780px;
+      font-size: clamp(2.1rem, 4.6vw, 3.35rem);
+      line-height: 1.14;
+      letter-spacing: -0.03em;
+      font-weight: 850;
+    }
+
+    .accent-text {
+      background: linear-gradient(135deg, #ff525e 0%, #e11d48 60%, #fb7185 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-sub {
+      margin: 0 auto 32px;
+      max-width: 680px;
+      font-size: 1.08rem;
+      color: var(--text-muted);
+    }
+
+    .hero-cta-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 15px 26px;
+      border-radius: var(--radius-md);
+      font-weight: 700;
+      font-size: 1rem;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.18s ease, border-color 0.18s ease;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      transform: translateY(-1px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #f43f5e 0%, #e11d48 55%, #be123c 100%);
+      color: #fff;
+      box-shadow: 0 10px 28px var(--crimson-glow);
+      border: 1px solid rgba(255, 160, 168, 0.25);
+    }
+
+    .btn-primary:hover {
+      box-shadow: 0 14px 36px rgba(225, 29, 72, 0.42);
+    }
+
+    .btn-secondary {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-card-hover);
+      border-color: #475d7c;
+    }
+
+    .cta-meta {
+      font-size: 0.86rem;
+      color: var(--text-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 16px;
+    }
+
+    .cta-meta a {
+      color: #fda4af;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* Sections */
+    section {
+      padding: 44px 0;
+    }
+
+    .section-head {
+      text-align: center;
+      margin-bottom: 30px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 8px;
+      font-size: clamp(1.5rem, 2.8vw, 2rem);
+      letter-spacing: -0.02em;
+    }
+
+    .section-head p {
+      margin: 0 auto;
+      max-width: 640px;
+      color: var(--text-muted);
+      font-size: 0.98rem;
+    }
+
+    /* Downloads Grid */
+    .downloads-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .dl-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: var(--shadow-card);
+      transition: border-color 0.18s ease, transform 0.15s ease;
+    }
+
+    .dl-card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+
+    .dl-card.recommended {
+      border-color: rgba(225, 29, 72, 0.55);
+      background: linear-gradient(180deg, rgba(225, 29, 72, 0.08) 0%, var(--bg-card) 48%);
+    }
+
+    .dl-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .dl-title {
+      margin: 0 0 4px;
+      font-size: 1.12rem;
+      font-weight: 750;
+    }
+
+    .dl-tag {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 4px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .dl-tag.hot {
+      background: rgba(225, 29, 72, 0.18);
+      border-color: rgba(225, 29, 72, 0.5);
+      color: #fda4af;
+    }
+
+    .dl-desc {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--text-muted);
+    }
+
+    .dl-file {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text-subtle);
+      word-break: break-all;
+    }
+
+    .dl-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .dl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      font-weight: 700;
+      font-size: 0.9rem;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .dl-btn:hover {
+      background: #233043;
+      border-color: #546d91;
+    }
+
+    .dl-btn.primary {
+      background: var(--crimson);
+      border-color: rgba(255, 160, 168, 0.3);
+      color: #fff;
+    }
+
+    .dl-btn.primary:hover {
+      background: var(--crimson-bright);
+    }
+
+    /* 3-Step Guide */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .step-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px 22px;
+      position: relative;
+    }
+
+    .step-num {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 1rem;
+      background: rgba(225, 29, 72, 0.16);
+      border: 1px solid rgba(225, 29, 72, 0.45);
+      color: #fda4af;
+      margin-bottom: 14px;
+    }
+
+    .step-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.06rem;
+    }
+
+    .step-card p {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--text-muted);
+    }
+
+    /* Features Grid */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .feat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 20px;
+    }
+
+    .feat-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+      background: rgba(225, 29, 72, 0.14);
+      color: #fda4af;
+      border: 1px solid rgba(225, 29, 72, 0.32);
+    }
+
+    .feat-badge.brilliant {
+      background: var(--brilliant-soft);
+      color: #d8b4fe;
+      border-color: rgba(168, 85, 247, 0.45);
+    }
+
+    .feat-badge.safe {
+      background: var(--emerald-soft);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    .feat-card h3 {
+      margin: 0 0 8px;
+      font-size: 1.02rem;
+    }
+
+    .feat-card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    /* Safety Notice */
+    .notice-box {
+      margin-top: 22px;
+      background: rgba(16, 185, 129, 0.07);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      font-size: 0.92rem;
+      color: #cbd5e1;
+    }
+
+    .notice-box strong {
+      color: #6ee7b7;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 40px;
+      border-top: 1px solid var(--border);
+      padding: 28px 0 40px;
+      color: var(--text-subtle);
+      font-size: 0.88rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .footer-links a:hover {
+      color: var(--text);
+    }
+
+    @media (max-width: 860px) {
+      .downloads-grid,
+      .steps-grid,
+      .features-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .nav-links {
+        display: none;
+      }
+
+      .hero {
+        padding: 48px 0 36px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="kazak home">
+        <img src="./logo.svg" alt="kazak logo" width="34" height="34" />
+        <span>kazak</span>
+      </a>
+      <div class="nav-group">
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#downloads" data-i18n="navDownloads">Tải xuống</a>
+          <a href="#install" data-i18n="navInstall">Cài đặt 3 bước</a>
+          <a href="#features" data-i18n="navFeatures">Tính năng</a>
+          <a href="https://github.com/Nhanduc2912/kazak" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <div class="lang-toggle" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn active" id="btn-vi" data-lang="vi">VI</button>
+          <button type="button" class="lang-btn" id="btn-en" data-lang="en">EN</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <img class="hero-logo" src="./logo.svg" alt="kazak geometric emblem" width="92" height="92" />
+
+        <div class="badges">
+          <span class="pill pill-version">
+            <span class="dot" aria-hidden="true"></span>
+            <span id="version-badge">v1.3.0</span>
+          </span>
+          <span class="pill pill-local">
+            <span class="dot dot-green" aria-hidden="true"></span>
+            <span data-i18n="badgeLocal">100% Cục bộ · Chỉ phân tích</span>
+          </span>
+          <span class="pill">Stockfish 17 · .NET 9 · MIT</span>
+        </div>
+
+        <h1 data-i18n-html="heroTitle">Trợ lý phân tích cờ vua <span class="accent-text">Stockfish 17</span> siêu gọn nhẹ</h1>
+        <p class="hero-sub" data-i18n="heroSub">
+          Ứng dụng Desktop (.NET 9 Avalonia) kết hợp Chrome Extension cho Chess.com &amp; Lichess. Cài đặt 1 chạm trên Windows — không cần .NET SDK, không cần chạy script, hoàn toàn ngoại tuyến &amp; mã nguồn mở.
+        </p>
+
+        <div class="hero-cta-wrap">
+          <div class="cta-row">
+            <a id="cta-primary" class="btn btn-primary" href="https://github.com/Nhanduc2912/kazak/releases/latest">
+              <span aria-hidden="true">&#11015;</span>
+              <span data-i18n="ctaPrimary">Tải bộ cài Windows (.exe) — Không cần cài .NET hay chạy script</span>
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/Nhanduc2912/kazak/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="ctaAllReleases">
+              Tất cả bản phát hành
+            </a>
+          </div>
+          <div class="cta-meta">
+            <span id="release-status" data-i18n="releaseLoading">Đang tải thông tin bản phát hành mới nhất từ GitHub…</span>
+            <a id="checksums-link" href="https://github.com/Nhanduc2912/kazak/releases/latest" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="dlHeading">Chọn gói tải phù hợp</h2>
+          <p data-i18n="dlSub">Tự động liên kết tới bản phát hành mới nhất trên GitHub Releases. Mọi gói đều tự chứa (self-contained), không yêu cầu cài đặt sẵn .NET Runtime.</p>
+        </div>
+
+        <div class="downloads-grid">
+          <article class="dl-card recommended">
+            <div>
+              <div class="dl-top">
+                <h3 class="dl-title" data-i18n="cardWinExeTitle">Windows Installer (.exe)</h3>
+                <span class="dl-tag hot" data-i18n="tagRecommended">Khuyên dùng</span>
+              </div>
+              <p class="dl-desc" data-i18n="cardWinExeDesc">Bộ cài đặt chuẩn Windows (x64, không cần quyền Admin). Tự tạo lối tắt Desktop &amp; Start Menu, mở app lên là tự tải Stockfish 17.</p>
+            </div>
+            <div>
+              <div class="dl-file" id="file-win-exe">kazak-Setup-v*-win-x64.exe</div>
+            </div>
+            <div class="dl-actions">
+              <a id="dl-win-exe" class="dl-btn primary" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="btnDownloadExe">Tải bộ cài .exe</a>
+            </div>
+          </article>
+
+          <article class="dl-card">
+            <div>
+              <div class="dl-top">
+                <h3 class="dl-title" data-i18n="cardWinZipTitle">Windows Portable (.zip)</h3>
+                <span class="dl-tag">Win x64</span>
+              </div>
+              <p class="dl-desc" data-i18n="cardWinZipDesc">Bản giải nén chạy ngay không cần cài đặt (bao gồm Kazak.Desktop, BrainBackend và thư mục Chrome Extension).</p>
+            </div>
+            <div>
+              <div class="dl-file" id="file-win-zip">kazak-v*-win-x64.zip</div>
+            </div>
+            <div class="dl-actions">
+              <a id="dl-win-zip" class="dl-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="btnDownloadZip">Tải bản Portable .zip</a>
+            </div>
+          </article>
+
+          <article class="dl-card">
+            <div>
+              <div class="dl-top">
+                <h3 class="dl-title" data-i18n="cardExtTitle">Chrome Extension (.zip)</h3>
+                <span class="dl-tag">Manifest V3</span>
+              </div>
+              <p class="dl-desc" data-i18n="cardExtDesc">Tiện ích mở rộng riêng cho Chrome / Edge / Brave hỗ trợ Chess.com &amp; Lichess (đã đi kèm sẵn trong gói Windows).</p>
+            </div>
+            <div>
+              <div class="dl-file" id="file-ext-zip">kazak-v*-chrome-extension.zip</div>
+            </div>
+            <div class="dl-actions">
+              <a id="dl-ext-zip" class="dl-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="btnDownloadExt">Tải Extension .zip</a>
+            </div>
+          </article>
+
+          <article class="dl-card">
+            <div>
+              <div class="dl-top">
+                <h3 class="dl-title" data-i18n="cardUnixTitle">Linux &amp; macOS (.tar.gz)</h3>
+                <span class="dl-tag">x64 / ARM64</span>
+              </div>
+              <p class="dl-desc" data-i18n="cardUnixDesc">Gói tự chứa cho Linux (x64) và macOS Apple Silicon (ARM64) kèm Desktop App, Backend và script khởi chạy gọn nhẹ.</p>
+            </div>
+            <div>
+              <div class="dl-file" id="file-unix">kazak-v*-linux-x64.tar.gz · kazak-v*-osx-arm64.tar.gz</div>
+            </div>
+            <div class="dl-actions">
+              <a id="dl-linux" class="dl-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest">Linux x64 (.tar.gz)</a>
+              <a id="dl-macos" class="dl-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest">macOS ARM64 (.tar.gz)</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="installHeading">Cài đặt &amp; sử dụng trong 3 bước</h2>
+          <p data-i18n="installSub">Không còn phải mở PowerShell hay tự cài .NET SDK. Chỉ cần chạy bộ cài và mở ứng dụng.</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <div class="step-num">1</div>
+            <h3 data-i18n="step1Title">Chạy kazak-Setup.exe</h3>
+            <p data-i18n-html="step1Desc">Tải và chạy <code>kazak-Setup.exe</code>, bấm Next để cài đặt vào thư mục người dùng (không cần quyền Administrator).</p>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">2</div>
+            <h3 data-i18n="step2Title">Mở app kazak tự tải Stockfish 17</h3>
+            <p data-i18n="step2Desc">Ở lần chạy đầu tiên, kazak tự nhận diện CPU (AVX2 / non-AVX2) và tự động tải đúng bản Stockfish 17 chính thức ngay trong giao diện ứng dụng.</p>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">3</div>
+            <h3 data-i18n="step3Title">Nạp Chrome Extension 1-click</h3>
+            <p data-i18n-html="step3Desc">Bấm nút mở thư mục Extension trong app, vào <code>chrome://extensions</code>, bật Developer mode rồi kéo thả hoặc Load unpacked để kết nối Chess.com / Lichess.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-i18n="featHeading">Tính năng nổi bật</h2>
+          <p data-i18n="featSub">Thiết kế cho tốc độ, độ chính xác và sự minh bạch tuyệt đối.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feat-card">
+            <span class="feat-badge" data-i18n="feat1Tag">Engine Settings</span>
+            <h3 data-i18n="feat1Title">Tinh chỉnh Stockfish trực tiếp</h3>
+            <p data-i18n="feat1Desc">Tùy chỉnh Preset (Fast / Balanced / Deep), số luồng CPU (Threads), Hash MB, Depth, MoveTime và MultiPV ngay trong app với đồng bộ UCI tức thì.</p>
+          </article>
+
+          <article class="feat-card">
+            <span class="feat-badge" data-i18n="feat2Tag">ECO Book</span>
+            <h3 data-i18n="feat2Title">1.101 khai cuộc ECO (A00–E99)</h3>
+            <p data-i18n="feat2Desc">Nhận diện khai cuộc chuẩn ECO nhúng sẵn (&lt;15ms), hiển thị đồng bộ trên Desktop App, cửa sổ Mini Hint luôn nổi và hộp gợi ý Chrome Extension.</p>
+          </article>
+
+          <article class="feat-card">
+            <span class="feat-badge" data-i18n="feat3Tag">Post-Game Review</span>
+            <h3 data-i18n="feat3Title">Tổng kết sau ván đấu</h3>
+            <p data-i18n="feat3Desc">Thống kê Độ chính xác (Accuracy%), ACPL, Win%, phân loại 6 cấp độ nước đi và liệt kê Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.</p>
+          </article>
+
+          <article class="feat-card">
+            <span class="feat-badge brilliant">Brilliant #a855f7</span>
+            <h3 data-i18n="feat4Title">Chế độ tìm nước thiên tài</h3>
+            <p data-i18n="feat4Desc">Phân tích sâu MultiPV 5 để phát hiện nước hy sinh quân vẫn giữ ưu thế sát nhánh tối ưu, nổi bật bằng màu tím #a855f7 trên cả app và bàn cờ.</p>
+          </article>
+
+          <article class="feat-card">
+            <span class="feat-badge" data-i18n="feat5Tag">Desktop &amp; Mini Hint</span>
+            <h3 data-i18n="feat5Title">Thanh Eval, Top-3 PV &amp; Mini Hint</h3>
+            <p data-i18n="feat5Desc">Tùy chọn vẽ mũi tên, chỉ hiện nước tốt nhất hoặc chế độ gợi ý gọn ngoài bàn cờ + cửa sổ Mini luôn nổi. Hỗ trợ Light/Dark và song ngữ VI/EN.</p>
+          </article>
+
+          <article class="feat-card">
+            <span class="feat-badge safe" data-i18n="feat6Tag">100% Cục bộ</span>
+            <h3 data-i18n="feat6Title">Ngoại tuyến &amp; chỉ phân tích thụ động</h3>
+            <p data-i18n="feat6Desc">Toàn bộ tính toán chạy trên máy bạn (localhost:5000), không telemetry, không API ngoài, và tuyệt đối không có tính năng tự đánh (auto-play).</p>
+          </article>
+        </div>
+
+        <div class="notice-box" role="note">
+          <span aria-hidden="true">&#128737;</span>
+          <div data-i18n-html="safetyNote">
+            <strong>Cam kết minh bạch:</strong> kazak là công cụ hỗ trợ học tập và phân tích cờ vua thụ động mã nguồn mở theo giấy phép MIT. Phần mềm không bao giờ giả lập thao tác chuột/bàn phím hay tự động đi quân.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>kazak</strong> · <span data-i18n="footerCopy">Mã nguồn mở MIT · Stockfish 17 được tải riêng theo giấy phép GPL-3.0.</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Nhanduc2912/kazak" target="_blank" rel="noopener noreferrer" data-i18n="linkSource">Mã nguồn GitHub</a>
+        <a href="https://github.com/Nhanduc2912/kazak/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="linkReleases">Releases</a>
+        <a href="https://github.com/Nhanduc2912/kazak/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="linkLicense">Giấy phép MIT</a>
+        <a href="https://github.com/Nhanduc2912/kazak/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener noreferrer">Third-Party Licenses</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var REPO = 'Nhanduc2912/kazak';
+      var API_URL = 'https://api.github.com/repos/' + REPO + '/releases/latest';
+      var FALLBACK_URL = 'https://github.com/' + REPO + '/releases/latest';
+      var STORAGE_KEY = 'kazak-site-lang';
+
+      var TRANSLATIONS = {
+        vi: {
+          pageTitle: 'kazak — Trợ lý phân tích cờ vua Stockfish 17 cục bộ',
+          navDownloads: 'Tải xuống',
+          navInstall: 'Cài đặt 3 bước',
+          navFeatures: 'Tính năng',
+          badgeLocal: '100% Cục bộ · Chỉ phân tích',
+          heroTitle: 'Trợ lý phân tích cờ vua <span class="accent-text">Stockfish 17</span> siêu gọn nhẹ',
+          heroSub: 'Ứng dụng Desktop (.NET 9 Avalonia) kết hợp Chrome Extension cho Chess.com & Lichess. Cài đặt 1 chạm trên Windows — không cần .NET SDK, không cần chạy script, hoàn toàn ngoại tuyến & mã nguồn mở.',
+          ctaPrimary: 'Tải bộ cài Windows (.exe) — Không cần cài .NET hay chạy script',
+          ctaAllReleases: 'Tất cả bản phát hành',
+          releaseLoading: 'Đang tải thông tin bản phát hành mới nhất từ GitHub…',
+          releaseLoaded: 'Bản mới nhất {tag} · Phát hành {date}',
+          releaseFallback: 'Đang dùng liên kết dự phòng tới GitHub Releases mới nhất.',
+          dlHeading: 'Chọn gói tải phù hợp',
+          dlSub: 'Tự động liên kết tới bản phát hành mới nhất trên GitHub Releases. Mọi gói đều tự chứa (self-contained), không yêu cầu cài đặt sẵn .NET Runtime.',
+          cardWinExeTitle: 'Windows Installer (.exe)',
+          tagRecommended: 'Khuyên dùng',
+          cardWinExeDesc: 'Bộ cài đặt chuẩn Windows (x64, không cần quyền Admin). Tự tạo lối tắt Desktop & Start Menu, mở app lên là tự tải Stockfish 17.',
+          btnDownloadExe: 'Tải bộ cài .exe',
+          cardWinZipTitle: 'Windows Portable (.zip)',
+          cardWinZipDesc: 'Bản giải nén chạy ngay không cần cài đặt (bao gồm Kazak.Desktop, BrainBackend và thư mục Chrome Extension).',
+          btnDownloadZip: 'Tải bản Portable .zip',
+          cardExtTitle: 'Chrome Extension (.zip)',
+          cardExtDesc: 'Tiện ích mở rộng riêng cho Chrome / Edge / Brave hỗ trợ Chess.com & Lichess (đã đi kèm sẵn trong gói Windows).',
+          btnDownloadExt: 'Tải Extension .zip',
+          cardUnixTitle: 'Linux & macOS (.tar.gz)',
+          cardUnixDesc: 'Gói tự chứa cho Linux (x64) và macOS Apple Silicon (ARM64) kèm Desktop App, Backend và script khởi chạy gọn nhẹ.',
+          installHeading: 'Cài đặt & sử dụng trong 3 bước',
+          installSub: 'Không còn phải mở PowerShell hay tự cài .NET SDK. Chỉ cần chạy bộ cài và mở ứng dụng.',
+          step1Title: 'Chạy kazak-Setup.exe',
+          step1Desc: 'Tải và chạy <code>kazak-Setup.exe</code>, bấm Next để cài đặt vào thư mục người dùng (không cần quyền Administrator).',
+          step2Title: 'Mở app kazak tự tải Stockfish 17',
+          step2Desc: 'Ở lần chạy đầu tiên, kazak tự nhận diện CPU (AVX2 / non-AVX2) và tự động tải đúng bản Stockfish 17 chính thức ngay trong giao diện ứng dụng.',
+          step3Title: 'Nạp Chrome Extension 1-click',
+          step3Desc: 'Bấm nút mở thư mục Extension trong app, vào <code>chrome://extensions</code>, bật Developer mode rồi kéo thả hoặc Load unpacked để kết nối Chess.com / Lichess.',
+          featHeading: 'Tính năng nổi bật',
+          featSub: 'Thiết kế cho tốc độ, độ chính xác và sự minh bạch tuyệt đối.',
+          feat1Tag: 'Engine Settings',
+          feat1Title: 'Tinh chỉnh Stockfish trực tiếp',
+          feat1Desc: 'Tùy chỉnh Preset (Fast / Balanced / Deep), số luồng CPU (Threads), Hash MB, Depth, MoveTime và MultiPV ngay trong app với đồng bộ UCI tức thì.',
+          feat2Tag: 'ECO Book',
+          feat2Title: '1.101 khai cuộc ECO (A00–E99)',
+          feat2Desc: 'Nhận diện khai cuộc chuẩn ECO nhúng sẵn (<15ms), hiển thị đồng bộ trên Desktop App, cửa sổ Mini Hint luôn nổi và hộp gợi ý Chrome Extension.',
+          feat3Tag: 'Post-Game Review',
+          feat3Title: 'Tổng kết sau ván đấu',
+          feat3Desc: 'Thống kê Độ chính xác (Accuracy%), ACPL, Win%, phân loại 6 cấp độ nước đi và liệt kê Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.',
+          feat4Title: 'Chế độ tìm nước thiên tài',
+          feat4Desc: 'Phân tích sâu MultiPV 5 để phát hiện nước hy sinh quân vẫn giữ ưu thế sát nhánh tối ưu, nổi bật bằng màu tím #a855f7 trên cả app và bàn cờ.',
+          feat5Tag: 'Desktop & Mini Hint',
+          feat5Title: 'Thanh Eval, Top-3 PV & Mini Hint',
+          feat5Desc: 'Tùy chọn vẽ mũi tên, chỉ hiện nước tốt nhất hoặc chế độ gợi ý gọn ngoài bàn cờ + cửa sổ Mini luôn nổi. Hỗ trợ Light/Dark và song ngữ VI/EN.',
+          feat6Tag: '100% Cục bộ',
+          feat6Title: 'Ngoại tuyến & chỉ phân tích thụ động',
+          feat6Desc: 'Toàn bộ tính toán chạy trên máy bạn (localhost:5000), không telemetry, không API ngoài, và tuyệt đối không có tính năng tự đánh (auto-play).',
+          safetyNote: '<strong>Cam kết minh bạch:</strong> kazak là công cụ hỗ trợ học tập và phân tích cờ vua thụ động mã nguồn mở theo giấy phép MIT. Phần mềm không bao giờ giả lập thao tác chuột/bàn phím hay tự động đi quân.',
+          footerCopy: 'Mã nguồn mở MIT · Stockfish 17 được tải riêng theo giấy phép GPL-3.0.',
+          linkSource: 'Mã nguồn GitHub',
+          linkReleases: 'Releases',
+          linkLicense: 'Giấy phép MIT'
+        },
+        en: {
+          pageTitle: 'kazak — Local Stockfish 17 Chess Analysis Assistant',
+          navDownloads: 'Downloads',
+          navInstall: '3-Step Setup',
+          navFeatures: 'Features',
+          badgeLocal: '100% Local · Analysis Only',
+          heroTitle: 'Lean, local-first <span class="accent-text">Stockfish 17</span> chess assistant',
+          heroSub: 'Avalonia (.NET 9) Desktop App paired with a Manifest V3 Chrome Extension for Chess.com & Lichess. One-click Windows installer — no .NET SDK, no scripts, 100% offline & open-source.',
+          ctaPrimary: 'Download Windows Installer (.exe) — No .NET or scripts needed',
+          ctaAllReleases: 'All GitHub Releases',
+          releaseLoading: 'Fetching latest release metadata from GitHub…',
+          releaseLoaded: 'Latest {tag} · Published {date}',
+          releaseFallback: 'Using direct fallback links to the latest GitHub Release.',
+          dlHeading: 'Choose your download',
+          dlSub: 'Automatically linked to the latest GitHub Release. Every package is self-contained with zero preinstalled .NET Runtime required.',
+          cardWinExeTitle: 'Windows Installer (.exe)',
+          tagRecommended: 'Recommended',
+          cardWinExeDesc: 'Native Windows x64 installer (no Admin rights required). Creates Desktop & Start Menu shortcuts and provisions Stockfish 17 on first launch.',
+          btnDownloadExe: 'Download .exe Installer',
+          cardWinZipTitle: 'Windows Portable (.zip)',
+          cardWinZipDesc: 'Extract-and-run portable bundle containing Kazak.Desktop, BrainBackend, and the Chrome Extension folder.',
+          btnDownloadZip: 'Download Portable .zip',
+          cardExtTitle: 'Chrome Extension (.zip)',
+          cardExtDesc: 'Standalone Manifest V3 extension for Chrome / Edge / Brave on Chess.com & Lichess (already bundled inside Windows downloads).',
+          btnDownloadExt: 'Download Extension .zip',
+          cardUnixTitle: 'Linux & macOS (.tar.gz)',
+          cardUnixDesc: 'Self-contained archives for Linux (x64) and macOS Apple Silicon (ARM64) with Desktop App, Backend, and lean shell launchers.',
+          installHeading: 'Up and running in 3 steps',
+          installSub: 'No PowerShell commands or manual .NET SDK installation. Just run the installer and launch kazak.',
+          step1Title: 'Run kazak-Setup.exe',
+          step1Desc: 'Download and run <code>kazak-Setup.exe</code>, then click Next to install cleanly into your user folder (no Administrator prompt needed).',
+          step2Title: 'Launch kazak to auto-download Stockfish 17',
+          step2Desc: 'On first launch, kazak detects your CPU (AVX2 / non-AVX2) and downloads the official Stockfish 17 binary right inside the app.',
+          step3Title: 'Load the Chrome Extension in 1 click',
+          step3Desc: 'Click Open Extension Folder in the app, open <code>chrome://extensions</code>, enable Developer mode, and Load unpacked for Chess.com & Lichess.',
+          featHeading: 'Key Highlights',
+          featSub: 'Engineered for speed, accuracy, and complete local privacy.',
+          feat1Tag: 'Engine Settings',
+          feat1Title: 'Live Stockfish Tuning',
+          feat1Desc: 'Switch Presets (Fast / Balanced / Deep) or tune Threads, Hash MB, Depth, MoveTime, and MultiPV live with instant UCI synchronization.',
+          feat2Tag: 'ECO Book',
+          feat2Title: '1,101 ECO Openings (A00–E99)',
+          feat2Desc: 'Embedded opening recognition (<15ms) synced across the Desktop App header, always-on-top Mini Hint pill, and Chrome Extension box.',
+          feat3Tag: 'Post-Game Review',
+          feat3Title: 'Passive Post-Game Summary',
+          feat3Desc: 'Track Accuracy%, ACPL, Win%, 6 move classifications, and Top-5 Key Moments with one-click FEN copy.',
+          feat4Title: 'Brilliant Move Search',
+          feat4Desc: 'Deep MultiPV 5 analysis flags tactical material sacrifices holding near-optimal evaluation in signature purple (#a855f7) across app & board.',
+          feat5Tag: 'Desktop & Mini Hint',
+          feat5Title: 'Eval Bar, Top-3 PV & Mini Hint',
+          feat5Desc: 'Toggle board arrows, best-move-only mode, or off-board compact hints with an always-on-top Mini window. Light/Dark themes & VI/EN UI.',
+          feat6Tag: '100% Local',
+          feat6Title: 'Offline & Passive Analysis Only',
+          feat6Desc: 'All evaluation runs locally on localhost:5000 with zero telemetry, zero external APIs, and strictly no auto-play or simulated inputs.',
+          safetyNote: '<strong>Transparency Guarantee:</strong> kazak is an open-source (MIT) passive chess study & analysis assistant. It never simulates mouse clicks/keystrokes or plays moves automatically.',
+          footerCopy: 'MIT Open Source · Stockfish 17 is downloaded separately under GPL-3.0.',
+          linkSource: 'GitHub Source',
+          linkReleases: 'Releases',
+          linkLicense: 'MIT License'
+        }
+      };
+
+      var currentLang = 'vi';
+      var releaseState = { status: 'loading', tag: '', date: '' };
+
+      function formatSize(bytes) {
+        if (!bytes || typeof bytes !== 'number' || bytes <= 0) {
+          return '';
+        }
+        var mb = bytes / (1024 * 1024);
+        if (mb >= 1) {
+          return mb.toFixed(1) + ' MB';
+        }
+        return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+      }
+
+      function formatDate(iso, lang) {
+        if (!iso) {
+          return '';
+        }
+        try {
+          var d = new Date(iso);
+          return d.toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric'
+          });
+        } catch (e) {
+          return iso.slice(0, 10);
+        }
+      }
+
+      function updateReleaseStatusText() {
+        var el = document.getElementById('release-status');
+        if (!el) {
+          return;
+        }
+        var dict = TRANSLATIONS[currentLang] || TRANSLATIONS.vi;
+        if (releaseState.status === 'loaded') {
+          var dateStr = formatDate(releaseState.date, currentLang);
+          el.textContent = dict.releaseLoaded
+            .replace('{tag}', releaseState.tag)
+            .replace('{date}', dateStr);
+        } else if (releaseState.status === 'fallback') {
+          el.textContent = dict.releaseFallback;
+        } else {
+          el.textContent = dict.releaseLoading;
+        }
+      }
+
+      function applyLanguage(lang) {
+        currentLang = lang === 'en' ? 'en' : 'vi';
+        var dict = TRANSLATIONS[currentLang];
+        document.documentElement.lang = currentLang;
+        document.title = dict.pageTitle;
+
+        var textNodes = document.querySelectorAll('[data-i18n]');
+        for (var i = 0; i < textNodes.length; i++) {
+          var key = textNodes[i].getAttribute('data-i18n');
+          if (Object.prototype.hasOwnProperty.call(dict, key)) {
+            textNodes[i].textContent = dict[key];
+          }
+        }
+
+        var htmlNodes = document.querySelectorAll('[data-i18n-html]');
+        for (var j = 0; j < htmlNodes.length; j++) {
+          var htmlKey = htmlNodes[j].getAttribute('data-i18n-html');
+          if (Object.prototype.hasOwnProperty.call(dict, htmlKey)) {
+            htmlNodes[j].innerHTML = dict[htmlKey];
+          }
+        }
+
+        var btnVi = document.getElementById('btn-vi');
+        var btnEn = document.getElementById('btn-en');
+        if (btnVi && btnEn) {
+          btnVi.classList.toggle('active', currentLang === 'vi');
+          btnEn.classList.toggle('active', currentLang === 'en');
+        }
+
+        updateReleaseStatusText();
+
+        try {
+          window.localStorage.setItem(STORAGE_KEY, currentLang);
+        } catch (e) {
+          // Ignore storage errors in private browsing modes.
+        }
+      }
+
+      function findAsset(assets, primaryRegex, fallbackRegex) {
+        if (!Array.isArray(assets)) {
+          return null;
+        }
+        for (var i = 0; i < assets.length; i++) {
+          if (assets[i] && typeof assets[i].name === 'string' && primaryRegex.test(assets[i].name)) {
+            return assets[i];
+          }
+        }
+        if (fallbackRegex) {
+          for (var j = 0; j < assets.length; j++) {
+            if (assets[j] && typeof assets[j].name === 'string' && fallbackRegex.test(assets[j].name)) {
+              return assets[j];
+            }
+          }
+        }
+        return null;
+      }
+
+      function bindAsset(linkId, labelId, asset, fallbackUrl) {
+        var link = document.getElementById(linkId);
+        var label = labelId ? document.getElementById(labelId) : null;
+        if (asset && asset.browser_download_url) {
+          if (link) {
+            link.href = asset.browser_download_url;
+          }
+          if (label) {
+            var sz = formatSize(asset.size);
+            label.textContent = sz ? asset.name + ' (' + sz + ')' : asset.name;
+          }
+        } else if (link) {
+          link.href = fallbackUrl;
+        }
+      }
+
+      function loadLatestRelease() {
+        if (typeof window.fetch !== 'function') {
+          releaseState.status = 'fallback';
+          updateReleaseStatusText();
+          return;
+        }
+
+        window.fetch(API_URL, { headers: { Accept: 'application/vnd.github+json' } })
+          .then(function (resp) {
+            if (!resp.ok) {
+              throw new Error('HTTP ' + resp.status);
+            }
+            return resp.json();
+          })
+          .then(function (data) {
+            var releasePageUrl = (data && data.html_url) ? data.html_url : FALLBACK_URL;
+            var tag = (data && data.tag_name) ? data.tag_name : 'v1.3.0';
+            var assets = (data && Array.isArray(data.assets)) ? data.assets : [];
+
+            var badge = document.getElementById('version-badge');
+            if (badge) {
+              badge.textContent = tag;
+            }
+
+            var winExe = findAsset(assets, /^kazak-Setup-.*\.exe$/i, /\.exe$/i);
+            var winZip = findAsset(assets, /^kazak-.*-win-x64\.zip$/i, /win.*\.zip$/i);
+            var extZip = findAsset(assets, /^kazak-.*-chrome-extension\.zip$/i, /extension.*\.zip$/i);
+            var linuxTar = findAsset(assets, /^kazak-.*-linux-x64\.tar\.gz$/i, /linux.*\.tar\.gz$/i);
+            var macosTar = findAsset(assets, /^kazak-.*-osx-arm64\.tar\.gz$/i, /(osx|macos).*\.tar\.gz$/i);
+            var checksums = findAsset(assets, /^SHA256SUMS\.txt$/i, null);
+
+            var primaryCta = document.getElementById('cta-primary');
+            if (primaryCta) {
+              primaryCta.href = (winExe && winExe.browser_download_url)
+                ? winExe.browser_download_url
+                : ((winZip && winZip.browser_download_url) ? winZip.browser_download_url : releasePageUrl);
+            }
+
+            bindAsset('dl-win-exe', 'file-win-exe', winExe, releasePageUrl);
+            bindAsset('dl-win-zip', 'file-win-zip', winZip, releasePageUrl);
+            bindAsset('dl-ext-zip', 'file-ext-zip', extZip, releasePageUrl);
+            bindAsset('dl-linux', null, linuxTar, releasePageUrl);
+            bindAsset('dl-macos', null, macosTar, releasePageUrl);
+
+            var unixFileEl = document.getElementById('file-unix');
+            if (unixFileEl && (linuxTar || macosTar)) {
+              var parts = [];
+              if (linuxTar) {
+                var lsz = formatSize(linuxTar.size);
+                parts.push(lsz ? linuxTar.name + ' (' + lsz + ')' : linuxTar.name);
+              }
+              if (macosTar) {
+                var msz = formatSize(macosTar.size);
+                parts.push(msz ? macosTar.name + ' (' + msz + ')' : macosTar.name);
+              }
+              unixFileEl.textContent = parts.join(' · ');
+            }
+
+            var checksumsEl = document.getElementById('checksums-link');
+            if (checksumsEl) {
+              checksumsEl.href = (checksums && checksums.browser_download_url)
+                ? checksums.browser_download_url
+                : releasePageUrl;
+            }
+
+            releaseState = {
+              status: 'loaded',
+              tag: tag,
+              date: data.published_at || ''
+            };
+            updateReleaseStatusText();
+          })
+          .catch(function () {
+            releaseState.status = 'fallback';
+            updateReleaseStatusText();
+          });
+      }
+
+      var btnVi = document.getElementById('btn-vi');
+      var btnEn = document.getElementById('btn-en');
+      if (btnVi) {
+        btnVi.addEventListener('click', function () { applyLanguage('vi'); });
+      }
+      if (btnEn) {
+        btnEn.addEventListener('click', function () { applyLanguage('en'); });
+      }
+
+      var initialLang = 'vi';
+      try {
+        var saved = window.localStorage.getItem(STORAGE_KEY);
+        if (saved === 'en' || saved === 'vi') {
+          initialLang = saved;
+        }
+      } catch (e) {
+        // Default to Vietnamese.
+      }
+
+      applyLanguage(initialLang);
+      loadLatestRelease();
+    })();
+  </script>
+</body>
+</html>

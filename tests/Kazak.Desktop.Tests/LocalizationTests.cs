@@ -81,7 +81,11 @@ public sealed class LocalizationTests
             "OpeningLabel", "OpeningInBook", "OpeningOutOfBook",
             "BtnReview", "ReviewTooltip", "SectionGameReview", "ReviewTabCurrent", "ReviewTabLast",
             "BtnResetReview", "ReviewEmpty", "ReviewAccuracyLabel", "ReviewAcplLabel",
-            "ReviewMovesLabel", "ReviewKeyMomentsLabel"
+            "ReviewMovesLabel", "ReviewKeyMomentsLabel",
+            "ProvisionChecking", "ProvisionDownloading", "ProvisionExtracting",
+            "ProvisionVerifying", "ProvisionFallback", "ProvisionFailed", "BtnRetryProvision",
+            "ExtensionOnboardingHint", "BtnOpenExtensionFolder", "BtnCopyExtensionsUrl",
+            "ExtensionUrlCopiedNotice", "ExtensionFolderMissingNotice"
         ];
 
         foreach (var key in requiredKeys)

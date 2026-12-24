@@ -103,7 +103,21 @@ public sealed class LocalizationService : ObservableObject
             ["ReviewAccuracyLabel"] = "Độ chính xác",
             ["ReviewAcplLabel"] = "ACPL",
             ["ReviewMovesLabel"] = "Số nước",
-            ["ReviewKeyMomentsLabel"] = "Khoảnh khắc đáng chú ý"
+            ["ReviewKeyMomentsLabel"] = "Khoảnh khắc đáng chú ý",
+
+            ["ProvisionChecking"] = "Đang kiểm tra Stockfish 17...",
+            ["ProvisionDownloading"] = "Đang tải Stockfish 17...",
+            ["ProvisionExtracting"] = "Đang giải nén Stockfish 17...",
+            ["ProvisionVerifying"] = "Đang kiểm tra UCI (uciok)...",
+            ["ProvisionFallback"] = "Đang thử bản tương thích (non-AVX2)...",
+            ["ProvisionFailed"] = "Không thể tự động tải Stockfish 17.",
+            ["BtnRetryProvision"] = "Thử lại",
+
+            ["ExtensionOnboardingHint"] = "Chưa kết nối Extension? Mở thư mục rồi nạp tại chrome://extensions/ (Developer mode → Load unpacked).",
+            ["BtnOpenExtensionFolder"] = "Mở thư mục Extension",
+            ["BtnCopyExtensionsUrl"] = "Copy chrome://extensions/",
+            ["ExtensionUrlCopiedNotice"] = "Đã sao chép chrome://extensions/ — dán vào thanh địa chỉ Chrome.",
+            ["ExtensionFolderMissingNotice"] = "Không tìm thấy thư mục chrome-extension."
         });
 
     private static readonly IReadOnlyDictionary<string, string> EnStrings = new ReadOnlyDictionary<string, string>(
@@ -200,7 +214,21 @@ public sealed class LocalizationService : ObservableObject
             ["ReviewAccuracyLabel"] = "Accuracy",
             ["ReviewAcplLabel"] = "ACPL",
             ["ReviewMovesLabel"] = "Moves",
-            ["ReviewKeyMomentsLabel"] = "Key Moments"
+            ["ReviewKeyMomentsLabel"] = "Key Moments",
+
+            ["ProvisionChecking"] = "Checking Stockfish 17...",
+            ["ProvisionDownloading"] = "Downloading Stockfish 17...",
+            ["ProvisionExtracting"] = "Extracting Stockfish 17...",
+            ["ProvisionVerifying"] = "Verifying UCI engine (uciok)...",
+            ["ProvisionFallback"] = "Trying compatible build (non-AVX2)...",
+            ["ProvisionFailed"] = "Could not download Stockfish 17 automatically.",
+            ["BtnRetryProvision"] = "Retry",
+
+            ["ExtensionOnboardingHint"] = "Extension not connected? Open the folder and load it at chrome://extensions/ (Developer mode → Load unpacked).",
+            ["BtnOpenExtensionFolder"] = "Open Extension Folder",
+            ["BtnCopyExtensionsUrl"] = "Copy chrome://extensions/",
+            ["ExtensionUrlCopiedNotice"] = "Copied chrome://extensions/ — paste it into Chrome's address bar.",
+            ["ExtensionFolderMissingNotice"] = "Could not find the chrome-extension folder."
         });
 
     private string _language = "vi";

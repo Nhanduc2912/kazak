@@ -6,7 +6,9 @@
     Publishes brain-backend (backend\) and Kazak.Desktop (root) in Release configuration,
     stages launcher scripts, license notices, and clean chrome-extension files,
     excludes Stockfish binaries from the MIT archive (provisioned by setup_windows.ps1),
-    produces zip archives, and writes SHA256SUMS.txt.
+    Produces the Windows portable zip archive, compiles the native Windows installer
+    (kazak-Setup-<tag>-win-x64.exe) when Inno Setup 6 (ISCC.exe) is available,
+    packages the Chrome extension zip, and writes SHA256SUMS.txt.
 #>
 [CmdletBinding()]
 param(
@@ -14,6 +16,7 @@ param(
     [string]$OutputDir = "artifacts",
     [string]$Runtime = "win-x64",
     [bool]$SelfContained = $true,
+    [Nullable[bool]]$BuildInstaller = $null,
     [switch]$SkipExtensionZip
 )
 
@@ -25,6 +28,27 @@ Set-Location $RepoRoot
 
 function Write-Info([string]$Msg) { Write-Host "[INFO] $Msg" -ForegroundColor Cyan }
 function Write-Ok([string]$Msg)   { Write-Host "[OK]   $Msg" -ForegroundColor Green }
+function Write-Warn([string]$Msg) { Write-Host "[WARN] $Msg" -ForegroundColor Yellow }
+
+function Find-InnoSetupCompiler {
+    $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source) {
+        return $cmd.Source
+    }
+    $cmdAlt = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($cmdAlt -and $cmdAlt.Source) {
+        return $cmdAlt.Source
+    }
+    foreach ($candidate in @(
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "C:\Program Files\Inno Setup 6\ISCC.exe"
+    )) {
+        if (Test-Path $candidate) {
+            return $candidate
+        }
+    }
+    return $null
+}
 
 $backendProj = Join-Path $RepoRoot "brain-backend\brain-backend.csproj"
 $desktopProj = Join-Path $RepoRoot "desktop-app\Kazak.Desktop\Kazak.Desktop.csproj"
@@ -74,7 +98,7 @@ try {
     # Keep MIT release archive clean: never bundle locally downloaded Stockfish GPLv3 binaries.
     Get-ChildItem -Path $stageEngine -Filter "stockfish*" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     $engineNote = @(
-        "Stockfish 17 is provisioned separately on first setup by setup_windows.ps1."
+        "Stockfish 17 is provisioned automatically on first run by Kazak.Desktop.exe (or via setup_windows.ps1)."
         "See THIRD_PARTY_LICENSES.md for Stockfish GPL-3.0 details and official source links."
     ) -join "`r`n"
     [System.IO.File]::WriteAllText((Join-Path $stageEngine "README.txt"), $engineNote, (New-Object System.Text.UTF8Encoding($false)))
@@ -87,6 +111,7 @@ try {
 
     Write-Info "Copying launchers, docs, and license notices..."
     foreach ($rootFile in @(
+        "SETUP_WINDOWS.bat",
         "START_HERE.bat",
         "STOP_HERE.bat",
         "setup_windows.ps1",
@@ -118,7 +143,7 @@ try {
         Copy-Item -Path $_.FullName -Destination $stageExtIcons -Force
     }
 
-    $winZipName = "$packageName.zip"
+    $winZipName = "$packageName-portable.zip"
     $winZipPath = Join-Path $resolvedOut $winZipName
     if (Test-Path $winZipPath) { Remove-Item -Path $winZipPath -Force }
 
@@ -128,6 +153,48 @@ try {
 
     $archives = New-Object System.Collections.Generic.List[string]
     $archives.Add($winZipPath)
+
+    $isccPath = Find-InnoSetupCompiler
+    $shouldBuildInstaller = if ($null -eq $BuildInstaller) {
+        ($null -ne $isccPath)
+    } else {
+        [bool]$BuildInstaller
+    }
+
+    if ($shouldBuildInstaller) {
+        if (-not $isccPath) {
+            throw "Inno Setup 6 compiler (ISCC.exe) was not found in PATH or standard installation paths. Install Inno Setup 6 or pass -BuildInstaller:`$false."
+        }
+
+        $issPath = Join-Path $RepoRoot "installer\windows\kazak.iss"
+        if (-not (Test-Path $issPath)) {
+            throw "Inno Setup script not found: $issPath"
+        }
+
+        $semVersion = $TagVersion.TrimStart("v", "V")
+        $installerBaseName = "kazak-Setup-$TagVersion-$Runtime"
+        $installerPath = Join-Path $resolvedOut "$installerBaseName.exe"
+        if (Test-Path $installerPath) { Remove-Item -Path $installerPath -Force }
+
+        Write-Info "Compiling Windows Installer ($installerBaseName.exe) using $isccPath..."
+        & $isccPath `
+            "/DAppVersion=$semVersion" `
+            "/DSourceDir=$stageRoot" `
+            "/DOutputDir=$resolvedOut" `
+            "/DOutputBaseFilename=$installerBaseName" `
+            $issPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed with exit code $LASTEXITCODE."
+        }
+        if (-not (Test-Path $installerPath)) {
+            throw "Expected Windows Installer was not produced: $installerPath"
+        }
+
+        Write-Ok "Created $installerPath"
+        $archives.Add($installerPath)
+    } elseif ($null -eq $BuildInstaller) {
+        Write-Warn "Inno Setup 6 (ISCC.exe) not found; skipping native Windows installer build."
+    }
 
     if (-not $SkipExtensionZip.IsPresent) {
         $extZipName = "kazak-$TagVersion-chrome-extension.zip"

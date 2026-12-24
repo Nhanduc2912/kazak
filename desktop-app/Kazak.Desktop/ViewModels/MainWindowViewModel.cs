@@ -1,5 +1,9 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kazak.Desktop.Models;
@@ -15,13 +19,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public const int DefaultDepth = 12;
     public const int DefaultMoveTimeMs = 600;
     public const int DefaultMultiPv = 3;
+    public const string ChromeExtensionsUrl = "chrome://extensions/";
 
     private readonly IKazakApiClient _apiClient;
     private readonly IBackendProcessManager _processManager;
+    private readonly IStockfishProvisioner _stockfishProvisioner;
+    private readonly bool _ownsProvisioner;
     private readonly AppStartupOptions _options;
     private readonly Action<Action> _marshalToUi;
     private readonly Action<string>? _onThemeChanged;
+    private readonly Action<string> _openFolder;
+    private readonly Func<string, Task> _copyToClipboard;
     private readonly SemaphoreSlim _settingsSaveLock = new(1, 1);
+    private readonly SemaphoreSlim _provisionLock = new(1, 1);
     private readonly TimeSpan _pollInterval;
     private readonly TimeSpan _engineDebounceDelay;
     private readonly object _debounceGate = new();
@@ -46,14 +56,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Action<Action>? marshalToUi = null,
         Action<string>? onThemeChanged = null,
         TimeSpan? pollInterval = null,
-        TimeSpan? engineDebounceDelay = null)
+        TimeSpan? engineDebounceDelay = null,
+        IStockfishProvisioner? stockfishProvisioner = null,
+        Action<string>? openFolder = null,
+        Func<string, Task>? copyToClipboard = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         _processManager = processManager ?? throw new ArgumentNullException(nameof(processManager));
+        if (stockfishProvisioner != null)
+        {
+            _stockfishProvisioner = stockfishProvisioner;
+            _ownsProvisioner = false;
+        }
+        else
+        {
+            _stockfishProvisioner = new StockfishProvisionerService();
+            _ownsProvisioner = true;
+        }
         L = localization ?? new LocalizationService();
         _marshalToUi = marshalToUi ?? (action => action());
         _onThemeChanged = onThemeChanged;
+        _openFolder = openFolder ?? OpenFolderInOsFileManager;
+        _copyToClipboard = copyToClipboard ?? CopyTextToAvaloniaClipboardAsync;
         _pollInterval = pollInterval ?? TimeSpan.FromMilliseconds(750);
         _engineDebounceDelay = engineDebounceDelay ?? TimeSpan.FromMilliseconds(300);
 
@@ -107,6 +132,38 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _canStopBackend;
+
+    // --- First-run Stockfish provisioning & Extension onboarding ---
+
+    [ObservableProperty]
+    private bool _isProvisioningStockfish;
+
+    [ObservableProperty]
+    private string _provisioningStatusText = string.Empty;
+
+    [ObservableProperty]
+    private double _provisioningProgress;
+
+    [ObservableProperty]
+    private bool _isProvisioningIndeterminate = true;
+
+    [ObservableProperty]
+    private bool _hasProvisioningError;
+
+    [ObservableProperty]
+    private string _provisioningErrorText = string.Empty;
+
+    [ObservableProperty]
+    private bool _extensionUrlCopied;
+
+    [ObservableProperty]
+    private string? _extensionActionNotice;
+
+    [ObservableProperty]
+    private bool _hasExtensionActionNotice;
+
+    public bool ShowProvisioningBanner => IsProvisioningStockfish || HasProvisioningError;
+    public bool ShowExtensionOnboarding => !IsExtensionConnected;
 
     // --- Settings (synced with PUT /api/settings) ---
 
@@ -304,11 +361,139 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (_options.AutoStartBackend)
         {
-            await _processManager.StartOrAttachAsync(cancellationToken).ConfigureAwait(false);
+            var alreadyReachable = await _apiClient.IsReachableAsync(cancellationToken).ConfigureAwait(false);
+            if (alreadyReachable)
+            {
+                await _processManager.StartOrAttachAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var ready = await EnsureStockfishReadyForStartAsync(cancellationToken).ConfigureAwait(false);
+                if (ready)
+                {
+                    await _processManager.StartOrAttachAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
         }
 
         await PollOnceAsync(cancellationToken).ConfigureAwait(false);
         StartPolling();
+    }
+
+    public async Task<bool> EnsureStockfishReadyForStartAsync(CancellationToken cancellationToken = default)
+    {
+        if (_stockfishProvisioner.FindExistingBinary(_options.RepoRoot) != null)
+        {
+            return true;
+        }
+
+        return await RunStockfishProvisioningAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> RunStockfishProvisioningAsync(CancellationToken cancellationToken = default)
+    {
+        await _provisionLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _marshalToUi(() =>
+            {
+                IsProvisioningStockfish = true;
+                HasProvisioningError = false;
+                ProvisioningErrorText = string.Empty;
+                ProvisioningProgress = 0;
+                IsProvisioningIndeterminate = true;
+                ProvisioningStatusText = L["ProvisionChecking"];
+            });
+
+            var progress = new Progress<StockfishProvisionProgress>(p =>
+            {
+                _marshalToUi(() =>
+                {
+                    ProvisioningStatusText = FormatProvisioningStage(p);
+                    if (p.Percentage.HasValue)
+                    {
+                        IsProvisioningIndeterminate = false;
+                        ProvisioningProgress = Math.Clamp(p.Percentage.Value, 0, 100);
+                    }
+                    else
+                    {
+                        IsProvisioningIndeterminate = true;
+                    }
+                });
+            });
+
+            var result = await _stockfishProvisioner
+                .EnsureProvisionedAsync(_options.RepoRoot, progress, cancellationToken)
+                .ConfigureAwait(false);
+
+            _marshalToUi(() =>
+            {
+                IsProvisioningStockfish = false;
+                if (result.Success)
+                {
+                    HasProvisioningError = false;
+                    ProvisioningErrorText = string.Empty;
+                    ProvisioningProgress = 100;
+                    IsProvisioningIndeterminate = false;
+                    if (result.WasDownloaded && !string.IsNullOrWhiteSpace(result.EnginePath))
+                    {
+                        AppendLogLine($"[Desktop] Stockfish 17 provisioned at: {result.EnginePath}");
+                    }
+                }
+                else
+                {
+                    HasProvisioningError = true;
+                    ProvisioningStatusText = L["ProvisionFailed"];
+                    ProvisioningErrorText = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                        ? L["ProvisionFailed"]
+                        : result.ErrorMessage;
+                    AppendLogLine($"[Desktop] Stockfish provisioning failed: {ProvisioningErrorText}");
+                }
+            });
+
+            return result.Success;
+        }
+        catch (OperationCanceledException)
+        {
+            _marshalToUi(() => IsProvisioningStockfish = false);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _marshalToUi(() =>
+            {
+                IsProvisioningStockfish = false;
+                HasProvisioningError = true;
+                ProvisioningStatusText = L["ProvisionFailed"];
+                ProvisioningErrorText = ex.Message;
+            });
+            return false;
+        }
+        finally
+        {
+            _provisionLock.Release();
+        }
+    }
+
+    private string FormatProvisioningStage(StockfishProvisionProgress progress)
+    {
+        var baseText = progress.Stage switch
+        {
+            "checking" => L["ProvisionChecking"],
+            "downloading" => L["ProvisionDownloading"],
+            "extracting" => L["ProvisionExtracting"],
+            "verifying" => L["ProvisionVerifying"],
+            "fallback" => L["ProvisionFallback"],
+            "failed" => L["ProvisionFailed"],
+            _ => L["ProvisionDownloading"]
+        };
+
+        if (progress.Stage == "downloading" && progress.Percentage is > 0)
+        {
+            return $"{baseText} ({Math.Round(progress.Percentage.Value):0}%)";
+        }
+
+        return baseText;
     }
 
     public void StartPolling()
@@ -646,8 +831,123 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!CanStartBackend)
             return;
 
+        var ready = await EnsureStockfishReadyForStartAsync().ConfigureAwait(false);
+        if (!ready)
+            return;
+
         await _processManager.StartOrAttachAsync().ConfigureAwait(false);
         await PollOnceAsync().ConfigureAwait(false);
+    }
+
+    [RelayCommand]
+    private async Task RetryProvisionStockfishAsync()
+    {
+        if (IsProvisioningStockfish)
+            return;
+
+        var ok = await RunStockfishProvisioningAsync().ConfigureAwait(false);
+        if (ok && CanStartBackend)
+        {
+            await _processManager.StartOrAttachAsync().ConfigureAwait(false);
+            await PollOnceAsync().ConfigureAwait(false);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenExtensionFolder()
+    {
+        var extDir = ResolveExtensionFolderPath(_options.RepoRoot);
+        if (string.IsNullOrWhiteSpace(extDir))
+        {
+            SetExtensionActionNotice(L["ExtensionFolderMissingNotice"]);
+            return;
+        }
+
+        try
+        {
+            _openFolder(extDir);
+            ClearExtensionActionNotice();
+        }
+        catch (Exception ex)
+        {
+            SetExtensionActionNotice(ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task CopyExtensionsUrlAsync()
+    {
+        try
+        {
+            await _copyToClipboard(ChromeExtensionsUrl).ConfigureAwait(false);
+            _marshalToUi(() =>
+            {
+                ExtensionUrlCopied = true;
+                SetExtensionActionNotice(L["ExtensionUrlCopiedNotice"]);
+            });
+        }
+        catch (Exception ex)
+        {
+            _marshalToUi(() => SetExtensionActionNotice(ex.Message));
+        }
+    }
+
+    internal static string? ResolveExtensionFolderPath(string appRoot)
+    {
+        if (string.IsNullOrWhiteSpace(appRoot))
+            return null;
+
+        var extDir = Path.Combine(appRoot, "chrome-extension");
+        if (Directory.Exists(extDir))
+            return extDir;
+
+        return Directory.Exists(appRoot) ? appRoot : null;
+    }
+
+    private static void OpenFolderInOsFileManager(string folderPath)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folderPath}\"")
+            {
+                UseShellExecute = true
+            });
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+        {
+            Process.Start(new ProcessStartInfo("open", folderPath)
+            {
+                UseShellExecute = false
+            });
+        }
+        else
+        {
+            Process.Start(new ProcessStartInfo("xdg-open", folderPath)
+            {
+                UseShellExecute = false
+            });
+        }
+    }
+
+    private static async Task CopyTextToAvaloniaClipboardAsync(string text)
+    {
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop &&
+            desktop.MainWindow?.Clipboard is { } clipboard)
+        {
+            await clipboard.SetTextAsync(text).ConfigureAwait(false);
+        }
+    }
+
+    private void SetExtensionActionNotice(string message)
+    {
+        ExtensionActionNotice = message;
+        HasExtensionActionNotice = !string.IsNullOrWhiteSpace(message);
+    }
+
+    private void ClearExtensionActionNotice()
+    {
+        ExtensionActionNotice = null;
+        HasExtensionActionNotice = false;
     }
 
     [RelayCommand]
@@ -803,6 +1103,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     // --- Settings change hooks ---
+
+    partial void OnIsProvisioningStockfishChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowProvisioningBanner));
+
+    partial void OnHasProvisioningErrorChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowProvisioningBanner));
+
+    partial void OnIsExtensionConnectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowExtensionOnboarding));
+        if (value)
+        {
+            ClearExtensionActionNotice();
+        }
+    }
 
     partial void OnShowArrowsChanged(bool value) => OnLocalSettingChanged();
     partial void OnBestMoveOnlyChanged(bool value) => OnLocalSettingChanged();
@@ -1197,5 +1512,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         _settingsSaveLock.Dispose();
+        _provisionLock.Dispose();
+        if (_ownsProvisioner && _stockfishProvisioner is IDisposable disposableProvisioner)
+        {
+            disposableProvisioner.Dispose();
+        }
     }
 }

@@ -5,6 +5,25 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-24
+
+### Added
+- **Zero-Script Native Windows Installer (`installer/windows/kazak.iss`)**:
+  - Inno Setup 6 per-user installer (`PrivilegesRequired=lowest` → `{localappdata}\Programs\kazak`, zero UAC Admin prompts) producing `kazak-Setup-<tag>-win-x64.exe` with Start Menu / Desktop shortcuts, red geometric `kazak-logo.ico`, safe scoped app-close on upgrade/uninstall, and zero `.bat`/`.ps1` requirements for end users.
+  - Updated `scripts/package_windows_release.ps1` and `.github/workflows/release.yml` to build and publish `kazak-Setup-<tag>-win-x64.exe`, `kazak-<tag>-win-x64-portable.zip`, `kazak-<tag>-chrome-extension.zip`, Unix tarballs, and `SHA256SUMS.txt`.
+- **Pure C# First-Run Stockfish Provisioner & In-App Extension Onboarding (`Kazak.Desktop`)**:
+  - `StockfishProvisionerService` automatically downloads Stockfish 17 via .NET `HttpClient` (3x retry + progress bar), detects `Avx2.IsSupported` with automatic non-AVX2 fallback, extracts `.zip`/`.tar`, and runs deadlock-free async UCI `uciok` verification into writable `%LOCALAPPDATA%\kazak\Engine\`.
+  - Writable user data directory (`%LOCALAPPDATA%\kazak` / `~/.local/share/kazak`, overridable via `KAZAK_DATA_DIR`) across `SettingsService`, `StockfishService`, and `BackendProcessManager` so installed apps stay read-only without Admin rights.
+  - 1-click **Open Extension Folder** and **Copy `chrome://extensions/`** buttons in the Desktop Connection card (VI/EN localized).
+- **Official GitHub Pages Download Website (`site/index.html`, `.github/workflows/pages.yml`) & README Download Section**:
+  - Responsive bilingual (VI/EN) download page dynamically resolving the latest GitHub Release artifacts, plus a prominent top-of-README Download table separating end-user installation from developer build-from-source scripts.
+- **Hardened Developer Windows Setup (`SETUP_WINDOWS.bat` + `setup_windows.ps1`)**:
+  - Added `SETUP_WINDOWS.bat` ExecutionPolicy bypass wrapper, `Invoke-DownloadWithRetry`, `$ProgressPreference = "SilentlyContinue"`, `Unblock-File`, packaged-release detection, and async UCI stderr diagnostics.
+
+### Fixed
+- **Cross-Platform Linux/macOS CI Reliability**:
+  - Fixed `StockfishService.ResolveEnginePath` Windows-rooted path check on POSIX (`IsPathRootedForOs`), normalized `BackendProcessManagerTests` Windows path assertions on Linux/macOS, relaxed CI-sensitive timing assertions in `OpeningBookTests` / `MainWindowViewModelTests`, normalized POSIX `/` paths in `.csproj` files, and added `timeout-minutes` / `--blame-hang-timeout 60s` in `.github/workflows/ci.yml`.
+
 ## [1.3.0] - 2026-12-22
 
 ### Added

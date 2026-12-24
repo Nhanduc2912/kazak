@@ -78,7 +78,7 @@ jobs:
         run: |
           dotnet restore kazak.sln
           dotnet build kazak.sln --no-restore -c Release
-          dotnet test kazak.sln --no-build -c Release --verbosity normal
+          dotnet test kazak.sln --no-build -c Release --verbosity normal --blame-hang-timeout 60s
 
       - name: Verify Chrome Extension JS & Script Invariants
         run: |
@@ -99,10 +99,11 @@ jobs:
               exit 1
             fi
           done
-          if grep -RniE 'taskkill[[:space:]]+(/F[[:space:]]+)?/IM[[:space:]]+(dotnet|node|python)\.exe|pkill[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?(dotnet|node|python)\b' *.bat *.sh scripts/; then
+          if grep -RniE 'taskkill[[:space:]]+(/F[[:space:]]+)?/IM[[:space:]]+(dotnet|node|python)\.exe|pkill[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?(dotnet|node|python)\b' *.bat *.sh scripts/ installer/; then
             echo "ERROR: Forbidden blanket process-kill command detected." >&2
             exit 1
           fi
+          test -f installer/windows/kazak.iss
 
       - name: Verify PowerShell scripts (UTF-8 BOM, CRLF, AST)
         shell: pwsh
@@ -138,20 +139,42 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      - name: Build Windows Release Zip
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc -and -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") -and -not (Test-Path "C:\Program Files\Inno Setup 6\ISCC.exe")) {
+            Write-Host "Inno Setup 6 not found; installing via Chocolatey..."
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to install Inno Setup 6 via Chocolatey."
+            }
+          } else {
+            Write-Host "Inno Setup 6 compiler is available."
+          }
+
+      - name: Build Windows Installer & Portable Zip
         shell: pwsh
         run: |
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/package_windows_release.ps1 `
             -Version "${{ needs.verify-gates.outputs.tag_version }}" `
             -OutputDir artifacts `
-            -Runtime win-x64
+            -Runtime win-x64 `
+            -BuildInstaller $true
 
       - name: Smoke-test unpacked Windows Release backend (isolated port 5120)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = "${{ needs.verify-gates.outputs.tag_version }}"
-          $zip = Join-Path "artifacts" "kazak-$tag-win-x64.zip"
+          $installer = Join-Path "artifacts" "kazak-Setup-$tag-win-x64.exe"
+          if (-not (Test-Path $installer) -or (Get-Item $installer).Length -le 0) {
+            throw "Expected Windows installer missing or empty: $installer"
+          }
+          Write-Host "Verified Windows installer: $installer ($((Get-Item $installer).Length) bytes)"
+
+          $zip = Join-Path "artifacts" "kazak-$tag-win-x64-portable.zip"
           $smokeDir = Join-Path $env:RUNNER_TEMP "kazak-smoke-$tag"
           if (Test-Path $smokeDir) { Remove-Item -Path $smokeDir -Recurse -Force }
           Expand-Archive -Path $zip -DestinationPath $smokeDir -Force
@@ -208,11 +231,13 @@ jobs:
             Remove-Item -Path $smokeDir -Recurse -Force -ErrorAction SilentlyContinue
           }
 
-      - name: Upload Windows Release Artifact
+      - name: Upload Windows Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-win-x64
-          path: artifacts/kazak-*-win-x64.zip
+          path: |
+            artifacts/kazak-Setup-*-win-x64.exe
+            artifacts/kazak-*-win-x64-portable.zip
           if-no-files-found: error
 
   package-extension:
@@ -333,9 +358,15 @@ jobs:
               body = f"Release {tag_ver} — see CHANGELOG.md for full details."
           notes = (
               f"{body}\n\n"
+              "### Downloads\n"
+              f"- **Windows Installer (Recommended, no UAC / no .NET SDK required):** `kazak-Setup-{tag_ver}-win-x64.exe`\n"
+              f"- **Windows Portable:** `kazak-{tag_ver}-win-x64-portable.zip`\n"
+              f"- **Chrome Extension (Chess.com & Lichess):** `kazak-{tag_ver}-chrome-extension.zip`\n"
+              f"- **Linux (x64) / macOS (arm64):** `kazak-{tag_ver}-linux-x64.tar.gz`, `kazak-{tag_ver}-osx-arm64.tar.gz`\n"
+              "- Official Download Page: https://nhanduc2912.github.io/kazak/\n\n"
               "### Verification\n"
               "- Verify archive integrity with `sha256sum -c SHA256SUMS.txt`.\n"
-              "- Stockfish 17 is provisioned separately on first setup via `setup_windows.ps1` / `setup_linux.sh` (see `THIRD_PARTY_LICENSES.md`).\n"
+              "- Stockfish 17 is provisioned automatically on first launch by `Kazak.Desktop.exe` (or via `setup_windows.ps1` / `setup_linux.sh`; see `THIRD_PARTY_LICENSES.md`).\n"
           )
           open("RELEASE_NOTES.md", "w", encoding="utf-8").write(notes)
           PY

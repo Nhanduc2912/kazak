@@ -3,7 +3,8 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v1.3.0` (`main`)
+- **Current Release**: `v1.4.0` (`main`)
+- **Download Page**: `https://nhanduc2912.github.io/kazak/`
 - **Planning & QA Docs**:
   - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
   - Full-stack 5-layer test plan: [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md)

@@ -14,6 +14,7 @@ public sealed class BackendProcessManager : IBackendProcessManager
 
     private Process? _ownedProcess;
     private int? _ownedPid;
+    private string? _pidDirectory;
     private BackendProcessState _state = BackendProcessState.Stopped;
     private bool _disposed;
 
@@ -131,15 +132,17 @@ public sealed class BackendProcessManager : IBackendProcessManager
             }
 
             var pid = process.Id;
+            var pidDir = ResolvePidDirectory(_options.RepoRoot, !string.IsNullOrEmpty(packagedBinary));
             lock (_sync)
             {
                 _ownedProcess = process;
                 _ownedPid = pid;
+                _pidDirectory = pidDir;
                 SetStateLocked(BackendProcessState.RunningOwned);
             }
 
-            WritePidFile(_options.RepoRoot, pid);
-            EmitOutput($"[Desktop] Backend started (PID={pid}), tracked in .backend.pid.");
+            WritePidFile(pidDir, pid);
+            EmitOutput($"[Desktop] Backend started (PID={pid}), tracked in {Path.Combine(pidDir, ".backend.pid")}.");
 
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
@@ -161,6 +164,7 @@ public sealed class BackendProcessManager : IBackendProcessManager
     {
         Process? procToStop;
         int? pidToStop;
+        string pidDirToClean;
 
         lock (_sync)
         {
@@ -178,8 +182,10 @@ public sealed class BackendProcessManager : IBackendProcessManager
 
             procToStop = _ownedProcess;
             pidToStop = _ownedPid;
+            pidDirToClean = _pidDirectory ?? _options.RepoRoot;
             _ownedProcess = null;
             _ownedPid = null;
+            _pidDirectory = null;
             SetStateLocked(BackendProcessState.Stopping);
         }
 
@@ -203,7 +209,7 @@ public sealed class BackendProcessManager : IBackendProcessManager
                 procToStop.Dispose();
                 if (pidToStop.HasValue)
                 {
-                    CleanupPidFileIfOwned(_options.RepoRoot, pidToStop.Value);
+                    CleanupPidFileIfOwned(pidDirToClean, pidToStop.Value);
                 }
             }
         }, cancellationToken).ConfigureAwait(false);
@@ -257,18 +263,35 @@ public sealed class BackendProcessManager : IBackendProcessManager
         return null;
     }
 
+    internal static string ResolvePidDirectory(
+        string repoRoot,
+        bool isPackaged,
+        string? userDataDirOverride = null)
+    {
+        if (isPackaged)
+        {
+            return !string.IsNullOrWhiteSpace(userDataDirOverride)
+                ? userDataDirOverride
+                : StockfishProvisionerService.ResolveUserDataDirectory();
+        }
+
+        return repoRoot;
+    }
+
     internal static ProcessStartInfo BuildStartInfo(AppStartupOptions options) =>
-        BuildStartInfo(options, isWindowsOverride: null, fileExists: null);
+        BuildStartInfo(options, isWindowsOverride: null, fileExists: null, userDataDirOverride: null);
 
     internal static ProcessStartInfo BuildStartInfo(
         AppStartupOptions options,
         bool? isWindowsOverride,
-        Func<string, bool>? fileExists)
+        Func<string, bool>? fileExists,
+        string? userDataDirOverride = null)
     {
         var isWindows = isWindowsOverride ?? RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
         var exists = fileExists ?? File.Exists;
         var repoRoot = options.RepoRoot;
         var packagedBinary = ResolvePackagedBackendBinary(repoRoot, isWindows, exists);
+        var isPackaged = !string.IsNullOrEmpty(packagedBinary);
 
         ProcessStartInfo startInfo;
         string? localDotnetDir = null;
@@ -335,6 +358,39 @@ public sealed class BackendProcessManager : IBackendProcessManager
             if (!string.IsNullOrWhiteSpace(kvp.Key))
             {
                 startInfo.Environment[kvp.Key] = kvp.Value;
+            }
+        }
+
+        // In packaged/installed mode (or when explicit user data dir is supplied), pass writable
+        // user data paths so the install directory can remain read-only with zero admin prompts.
+        var resolvedUserDataDir = !string.IsNullOrWhiteSpace(userDataDirOverride)
+            ? userDataDirOverride
+            : (fileExists == null ? StockfishProvisionerService.ResolveUserDataDirectory() : null);
+
+        if (isPackaged && !string.IsNullOrWhiteSpace(resolvedUserDataDir))
+        {
+            var normalizedDataDir = CombineOsPath(resolvedUserDataDir, string.Empty, isWindows);
+            if (!dotEnv.ContainsKey("KAZAK_DATA_DIR"))
+            {
+                startInfo.Environment["KAZAK_DATA_DIR"] = normalizedDataDir;
+            }
+
+            if (!dotEnv.ContainsKey("KAZAK_SETTINGS_PATH"))
+            {
+                startInfo.Environment["KAZAK_SETTINGS_PATH"] = CombineOsPath(normalizedDataDir, "settings.json", isWindows);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(resolvedUserDataDir) && !dotEnv.ContainsKey("Stockfish__EnginePath"))
+        {
+            var sfExeName = isWindows ? "stockfish.exe" : "stockfish";
+            var provisionedEnginePath = CombineOsPath(
+                CombineOsPath(resolvedUserDataDir, "Engine", isWindows),
+                sfExeName,
+                isWindows);
+            if (exists(provisionedEnginePath))
+            {
+                startInfo.Environment["Stockfish__EnginePath"] = provisionedEnginePath;
             }
         }
 
@@ -427,24 +483,25 @@ public sealed class BackendProcessManager : IBackendProcessManager
         return false;
     }
 
-    internal static void WritePidFile(string repoRoot, int pid)
+    internal static void WritePidFile(string directory, int pid)
     {
         try
         {
-            var pidPath = Path.Combine(repoRoot, ".backend.pid");
+            Directory.CreateDirectory(directory);
+            var pidPath = Path.Combine(directory, ".backend.pid");
             File.WriteAllText(pidPath, pid.ToString(CultureInfo.InvariantCulture), Encoding.ASCII);
         }
         catch
         {
-            // Non-fatal if repo directory is read-only.
+            // Non-fatal if target directory is read-only.
         }
     }
 
-    internal static void CleanupPidFileIfOwned(string repoRoot, int ownedPid)
+    internal static void CleanupPidFileIfOwned(string directory, int ownedPid)
     {
         try
         {
-            var pidPath = Path.Combine(repoRoot, ".backend.pid");
+            var pidPath = Path.Combine(directory, ".backend.pid");
             if (!File.Exists(pidPath))
                 return;
 
@@ -474,6 +531,7 @@ public sealed class BackendProcessManager : IBackendProcessManager
         }
 
         int? pidToClean = null;
+        string? pidDirToClean = null;
         var shouldTransition = false;
 
         lock (_sync)
@@ -481,8 +539,10 @@ public sealed class BackendProcessManager : IBackendProcessManager
             if (ReferenceEquals(_ownedProcess, exitedProcess))
             {
                 pidToClean = _ownedPid;
+                pidDirToClean = _pidDirectory ?? _options.RepoRoot;
                 _ownedProcess = null;
                 _ownedPid = null;
+                _pidDirectory = null;
                 if (_state != BackendProcessState.Stopping)
                 {
                     SetStateLocked(BackendProcessState.Stopped);
@@ -491,9 +551,9 @@ public sealed class BackendProcessManager : IBackendProcessManager
             }
         }
 
-        if (pidToClean.HasValue)
+        if (pidToClean.HasValue && !string.IsNullOrEmpty(pidDirToClean))
         {
-            CleanupPidFileIfOwned(_options.RepoRoot, pidToClean.Value);
+            CleanupPidFileIfOwned(pidDirToClean, pidToClean.Value);
         }
 
         if (shouldTransition)
@@ -524,13 +584,16 @@ public sealed class BackendProcessManager : IBackendProcessManager
         _disposed = true;
         Process? procToStop;
         int? pidToStop;
+        string pidDirToClean;
 
         lock (_sync)
         {
             procToStop = _ownedProcess;
             pidToStop = _ownedPid;
+            pidDirToClean = _pidDirectory ?? _options.RepoRoot;
             _ownedProcess = null;
             _ownedPid = null;
+            _pidDirectory = null;
             _state = BackendProcessState.Stopped;
         }
 
@@ -553,7 +616,7 @@ public sealed class BackendProcessManager : IBackendProcessManager
                 procToStop.Dispose();
                 if (pidToStop.HasValue)
                 {
-                    CleanupPidFileIfOwned(_options.RepoRoot, pidToStop.Value);
+                    CleanupPidFileIfOwned(pidDirToClean, pidToStop.Value);
                 }
             }
         }

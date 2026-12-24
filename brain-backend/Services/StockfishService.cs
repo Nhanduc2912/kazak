@@ -181,7 +181,8 @@ public class StockfishService : IStockfishService, IDisposable
         string currentDirectory,
         bool isWindows,
         Func<string, bool> fileExists,
-        string? pathEnv)
+        string? pathEnv,
+        string? userDataDir = null)
     {
         var candidates = new List<string>();
         var brainBackendDir = CombinePath(currentDirectory, "brain-backend", isWindows);
@@ -196,7 +197,7 @@ public class StockfishService : IStockfishService, IDisposable
             if (string.IsNullOrWhiteSpace(relPath))
                 return;
 
-            if (Path.IsPathRooted(relPath))
+            if (IsPathRootedForOs(relPath, isWindows))
             {
                 candidates.Add(relPath);
                 return;
@@ -219,6 +220,13 @@ public class StockfishService : IStockfishService, IDisposable
             {
                 candidates.Add(CombinePath(baseParentDir, relPath, isWindows));
                 candidates.Add(CombinePath(baseSiblingBrainBackendDir, relPath, isWindows));
+            }
+
+            // Per-user writable data directory (e.g. %LOCALAPPDATA%\kazak\Engine\stockfish.exe
+            // or ~/.local/share/kazak/Engine/stockfish) populated by the first-run provisioner.
+            if (!string.IsNullOrWhiteSpace(userDataDir))
+            {
+                candidates.Add(CombinePath(userDataDir, relPath, isWindows));
             }
         }
 
@@ -277,6 +285,21 @@ public class StockfishService : IStockfishService, IDisposable
         return null;
     }
 
+    private static bool IsPathRootedForOs(string path, bool isWindows)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        if (isWindows)
+        {
+            return (path.Length >= 2 && char.IsLetter(path[0]) && path[1] == ':')
+                || path[0] == '\\'
+                || path[0] == '/';
+        }
+
+        return path[0] == '/';
+    }
+
     private static string CombinePath(string root, string relative, bool isWindows)
     {
         var sep = isWindows ? '\\' : '/';
@@ -310,8 +333,9 @@ public class StockfishService : IStockfishService, IDisposable
             var baseDir = AppContext.BaseDirectory;
             var currentDir = Directory.GetCurrentDirectory();
             var pathEnv = Environment.GetEnvironmentVariable("PATH");
+            var userDataDir = SettingsService.ResolveUserDataDir();
 
-            var exePath = ResolveEnginePath(_enginePath, baseDir, currentDir, isWindows, File.Exists, pathEnv);
+            var exePath = ResolveEnginePath(_enginePath, baseDir, currentDir, isWindows, File.Exists, pathEnv, userDataDir);
             if (exePath == null)
             {
                 _logger.LogCritical(
@@ -319,8 +343,9 @@ public class StockfishService : IStockfishService, IDisposable
                     "\n  -> ConfiguredPath: '{Configured}'" +
                     "\n  -> BaseDir: {Base}" +
                     "\n  -> CurrentDir: {Current}" +
-                    "\n  -> Checked Engine/{Bin}, system paths, and PATH.",
-                    _enginePath, baseDir, currentDir, isWindows ? "stockfish.exe" : "stockfish");
+                    "\n  -> UserDataDir: {UserData}" +
+                    "\n  -> Checked Engine/{Bin}, UserDataDir, system paths, and PATH.",
+                    _enginePath, baseDir, currentDir, userDataDir, isWindows ? "stockfish.exe" : "stockfish");
                 return;
             }
 

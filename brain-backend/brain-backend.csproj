@@ -17,12 +17,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Data\eco-openings.tsv" />
+    <EmbeddedResource Include="Data/eco-openings.tsv" />
   </ItemGroup>
 
   <!-- Copy Engine folder (stockfish binary, including extensionless Linux/macOS binaries) to output -->
   <ItemGroup>
-    <None Update="Engine\**\*">
+    <None Update="Engine/**/*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

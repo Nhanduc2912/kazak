@@ -10,10 +10,27 @@
   <a href="https://dotnet.microsoft.com/download/dotnet/9.0"><img src="https://img.shields.io/badge/.NET-9.0-purple.svg" alt=".NET 9" /></a>
   <a href="https://stockfishchess.org/"><img src="https://img.shields.io/badge/Stockfish-17-orange.svg" alt="Stockfish 17" /></a>
   <a href="https://avaloniaui.net/"><img src="https://img.shields.io/badge/Avalonia-Desktop%20App-0d6efd.svg" alt="Avalonia UI" /></a>
-  <a href="#zero-prerequisite-quickstart"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform" /></a>
+  <a href="#download--tải-xuống"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform" /></a>
 </p>
 
-A lean, local-first real-time chess assistant built on **.NET 9**, **Stockfish 17**, an **Avalonia Windows Desktop App**, and a **Manifest V3 Chrome Extension**. All engine evaluation runs 100% locally on your machine with zero external APIs or telemetry.
+A lean, local-first real-time chess assistant built on **.NET 9**, **Stockfish 17**, an **Avalonia Desktop App**, and a **Manifest V3 Chrome Extension**. All engine evaluation runs 100% locally on your machine with zero external APIs, zero telemetry, and strictly passive analysis only (no auto-play).
+
+## Download / Tải xuống
+
+> **Official Download Page / Trang tải chính thức:** **[https://nhanduc2912.github.io/kazak/](https://nhanduc2912.github.io/kazak/)**
+> **All GitHub Releases & Checksums (`SHA256SUMS.txt`):** **[GitHub Releases (Latest)](https://github.com/Nhanduc2912/kazak/releases/latest)**
+
+| Gói tải / Package | Tệp phát hành / Artifact | Ghi chú / Notes |
+|---|---|---|
+| **Windows Installer (`.exe`)** *(Khuyên dùng / Recommended)* | `kazak-Setup-v*-win-x64.exe` | **Không cần `.bat`/`.ps1` hay `.NET SDK`**, không cần quyền Admin. Cài đặt 1 chạm, mở app lần đầu sẽ tự tải Stockfish 17 (có AVX2/non-AVX2 fallback) và hỗ trợ nạp Chrome Extension ngay trong app. |
+| **Windows Portable (`.zip`)** | `kazak-v*-win-x64.zip` | Bản giải nén chạy ngay (self-contained) gồm `Kazak.Desktop.exe`, `backend\BrainBackend.exe`, và `chrome-extension\`. |
+| **Chrome Extension (`.zip`)** | `kazak-v*-chrome-extension.zip` | Tiện ích Manifest V3 cho Chess.com & Lichess (đã đi kèm sẵn trong gói Windows). |
+| **Linux / macOS (`.tar.gz`)** | `kazak-v*-linux-x64.tar.gz` / `kazak-v*-osx-arm64.tar.gz` | Gói tự chứa cho Linux x64 và macOS Apple Silicon (ARM64) gồm Desktop App, Backend và launcher gọn nhẹ. |
+
+**3 bước bắt đầu trên Windows / 3-Step Windows Quickstart:**
+1. Tải & chạy **`kazak-Setup-v*-win-x64.exe`** từ [trang tải chính thức](https://nhanduc2912.github.io/kazak/).
+2. Mở **kazak** từ Desktop / Start Menu — ứng dụng tự tải **Stockfish 17** đúng kiến trúc CPU ở lần chạy đầu tiên (không cần mở PowerShell).
+3. Bấm mở thư mục Chrome Extension ngay trong app và nạp vào `chrome://extensions` (Developer mode → Load unpacked).
 
 ## Architecture Overview
 
@@ -36,15 +53,15 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 - Chạy không tương tác / CI: `START_HERE.bat --non-interactive` (hoặc `CI=true`) mặc định vào **Lite** trừ khi truyền thêm `--app`.
 - Linux & macOS (`START_HERE.sh`) giữ luồng terminal-only gọn nhẹ.
 
-### Tính năng nổi bật của ứng dụng Desktop (v1.1.0)
+### Tính năng nổi bật của ứng dụng Desktop (v1.3.0+)
 
-- **Bật/Tắt Debug Log**: Ẩn/hiện bảng log trực tiếp (stdout/stderr của `brain-backend`) ngay trong giao diện app.
-- **Bật/Tắt mũi tên nước đi (Move Arrows)**: Điều khiển tức thì việc vẽ mũi tên trên Chrome Extension.
-- **Chế độ gợi ý gọn (Compact Hint)**: Tắt mũi tên trên bàn cờ, thay bằng văn bản nước đi tốt nhất (ví dụ `e2 → e4`, kèm ký hiệu SAN nếu có) — hiển thị đồng thời trong app (hỗ trợ **cửa sổ mini luôn nổi / always-on-top**) và trong một khung chữ nhỏ gọn đặt ở góc trang cờ (nằm ngoài bàn cờ).
-- **Chỉ hiện nước tốt nhất (Best-move-only)**: Chỉ vẽ mũi tên cho nhánh PV #1 thay vì toàn bộ MultiPV.
-- **Chế độ tìm nước thiên tài (Brilliant Search)**: Khi bật, Stockfish phân tích sâu hơn (MultiPV 5) và đánh dấu nước đi hy sinh quân (bỏ quân/trao đổi bất lợi tĩnh) nhưng vẫn giữ đánh giá sát tuyến tối ưu bằng màu **tím (`#a855f7`)** trên cả ứng dụng lẫn Chrome Extension.
-- **Thanh đánh giá (Eval bar) + Điểm số + Top-3 PV**: Quan sát ưu thế và 3 nhánh biến tốt nhất theo thời gian thực.
-- **Trạng thái kết nối & Quản lý Backend**: Theo dõi trực tiếp trạng thái **Backend / Stockfish / Chrome Extension** cùng nút **Start / Stop backend**.
+- **Cài đặt Stockfish 17 tự động ngay lần đầu (C# First-Run Setup)**: Khi mở ứng dụng lần đầu, `Kazak.Desktop` tự phát hiện CPU (AVX2 / non-AVX2) và tải Stockfish 17 chính thức về `%LOCALAPPDATA%\kazak\Engine` mà không cần chạy script `.ps1`/`.bat`, đồng thời tích hợp hướng dẫn nạp Chrome Extension 1-click.
+- **Tinh chỉnh Engine trực tiếp (Engine Settings)**: Chuyển đổi nhanh các preset (`Fast` / `Balanced` / `Deep` / `Custom`) hoặc tùy chỉnh `Threads`, `Hash MB`, `Depth`, `MoveTime ms`, `MultiPV` ngay trong app và đồng bộ trực tiếp tới Stockfish qua UCI `setoption`.
+- **Sách khai cuộc ECO nhúng sẵn (1.101 khai cuộc A00–E99)**: Nhận diện khai cuộc theo thời gian thực (`<15ms`), hiển thị đồng bộ trên tiêu đề Desktop App, cửa sổ Mini Hint luôn nổi và hộp gợi ý ngoài bàn cờ của Chrome Extension.
+- **Tổng kết sau ván đấu thụ động (Post-Game Review)**: Theo dõi **Accuracy%**, **ACPL**, **Win%**, phân loại 6 cấp độ nước đi (`Brilliant`, `Best`, `Good`, `Inaccuracy`, `Mistake`, `Blunder`) và liệt kê Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.
+- **Chế độ tìm nước thiên tài (Brilliant Search)**: Khi bật, Stockfish phân tích sâu hơn (MultiPV 5) và đánh dấu nước đi hy sinh quân nhưng vẫn giữ đánh giá sát tuyến tối ưu bằng màu **tím (`#a855f7`)** trên cả ứng dụng lẫn Chrome Extension.
+- **Chế độ gợi ý gọn (Compact Hint) & Cửa sổ Mini luôn nổi**: Tắt mũi tên trên bàn cờ, thay bằng văn bản nước đi tốt nhất (`e2 → e4`, kèm ký hiệu SAN) hiển thị trong **MiniHintWindow** và hộp chữ nhỏ ngoài bàn cờ (`#kazak-hint-box`).
+- **Thanh đánh giá (Eval bar), Top-3 PV, Debug Log & Điều khiển mũi tên**: Bật/tắt mũi tên nước đi, chế độ chỉ hiện nước tốt nhất (`Best-move-only`), bảng Debug Log trực tiếp, và trạng thái kết nối **Backend / Stockfish / Chrome Extension**.
 - **Giao diện Sáng / Tối & Song ngữ Việt / Anh**: Chuyển đổi tức thì giữa Light/Dark theme và Tiếng Việt / English, tự động lưu thiết lập cục bộ.
 
 ### Ảnh chụp màn hình / Screenshots
@@ -55,19 +72,23 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 |---|---|---|
 | `![kazak Desktop Dark](docs/screenshots/desktop-dark.png)` *(coming soon)* | `![kazak Desktop Light](docs/screenshots/desktop-light.png)` *(coming soon)* | `![kazak Mini Hint](docs/screenshots/mini-hint.png)` *(coming soon)* |
 
-## Zero-Prerequisite Quickstart
+## Build from Source (For Developers / Dành cho lập trình viên)
 
-The setup scripts automatically bootstrap **.NET 9** (into `.dotnet/` without admin rights if missing) and download the OS/CPU-appropriate **Stockfish 17** binary (with automatic non-AVX2 fallback on older x64 CPUs) into `brain-backend/Engine/`.
+> **Người dùng cuối (End Users):** Bạn không cần làm các bước bên dưới — hãy tải trực tiếp bộ cài đặt tại **[https://nhanduc2912.github.io/kazak/](https://nhanduc2912.github.io/kazak/)** hoặc mục [Download / Tải xuống](#download--tải-xuống).
 
-### Windows (PowerShell 5.1+ / Windows 10+)
+The developer setup scripts automatically bootstrap **.NET 9** (into `.dotnet/` without admin rights if missing) and download the OS/CPU-appropriate **Stockfish 17** binary (with automatic non-AVX2 fallback on older x64 CPUs) into `brain-backend/Engine/`.
+
+### Windows (Windows 10 / 11 — PowerShell 5.1+)
 
 ```powershell
-# 1. Clone repository
+# 1. Clone repository (or extract downloaded ZIP)
 git clone https://github.com/Nhanduc2912/kazak.git
 cd kazak
 
-# 2. One-time setup (installs .NET 9 locally if missing, downloads Stockfish 17, builds brain-backend & Kazak.Desktop)
-.\setup_windows.ps1
+# 2. One-time setup (recommended: works even when Windows blocks unsigned .ps1 scripts; you can also double-click SETUP_WINDOWS.bat)
+.\SETUP_WINDOWS.bat
+# Or invoke PowerShell directly with Bypass:
+# powershell -NoProfile -ExecutionPolicy Bypass -File .\setup_windows.ps1
 
 # 3. Start kazak (interactive menu: 1=Lite, 2=App; or skip menu with --lite / --app)
 .\START_HERE.bat
@@ -115,9 +136,12 @@ Default base URL: `http://localhost:5000`
 | `/api/analyze/diagnostics` | `GET` | Engine diagnostics, resolved Stockfish path, and uptime |
 | `/api/analyze/latest` | `GET` | Most recent analysis result (includes echoed `settings`) |
 | `/api/analyze/reset` | `POST` | Cancel active search, reset evaluation baseline, and clear FEN cache |
-| `/api/settings` | `GET` | Fetch current persisted `KazakSettings` |
-| `/api/settings` | `PUT` | Validate, persist, and broadcast updated `KazakSettings` via SignalR `ReceiveSettings` |
-| `/chessHub` | `WS` | SignalR hub broadcasting live analysis (`ReceiveAnalysis`) and setting updates (`ReceiveSettings`) |
+| `/api/settings` | `GET` | Fetch current persisted `KazakSettings` (including live engine options) |
+| `/api/settings` | `PUT` | Validate, persist, apply UCI options, and broadcast updated `KazakSettings` via SignalR `ReceiveSettings` |
+| `/api/review/current` | `GET` | Current game passive review summary (Accuracy%, ACPL, Win%, move counts, Top-5 Key Moments) |
+| `/api/review/last` | `GET` | Most recently archived game review summary |
+| `/api/review/reset` | `POST` | Reset the active game review tracker |
+| `/chessHub` | `WS` | SignalR hub broadcasting live analysis (`ReceiveAnalysis`), settings (`ReceiveSettings`), and post-game review (`ReceiveReviewSummary`) |
 
 CORS is restricted to `chrome-extension://` origins, `http(s)://localhost`, `http(s)://127.0.0.1`, and explicitly configured `Cors:AllowedOrigins`.
 
@@ -193,6 +217,7 @@ kazak/
 │   ├── BrainBackend.Tests/     # xUnit backend unit & integration tests
 │   └── Kazak.Desktop.Tests/    # xUnit desktop view-model, i18n & helper tests
 ├── chrome-extension/           # Manifest V3 Chrome extension
+├── site/                       # Official GitHub Pages download website (index.html, logo.svg)
 ├── vision-module/              # Optional Python OpenCV/ONNX detector
 ├── scripts/                    # Optional vision/mock stack launchers
 ├── setup_windows.ps1           # Zero-prereq Windows setup (backend + desktop app)

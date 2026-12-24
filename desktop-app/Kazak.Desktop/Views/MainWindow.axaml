@@ -35,7 +35,7 @@
                     CornerRadius="6"
                     Padding="6,2"
                     VerticalAlignment="Center">
-              <TextBlock Text="v1.3.0"
+              <TextBlock Text="v1.4.0"
                          FontSize="11"
                          FontWeight="SemiBold"
                          Foreground="{DynamicResource AccentBrush}" />
@@ -72,6 +72,43 @@
     <!-- Scrollable Main Dashboard -->
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="12" Margin="0,0,10,4">
+
+        <!-- 0. First-Run Stockfish Provisioning Banner -->
+        <Border Classes="card"
+                IsVisible="{Binding ShowProvisioningBanner}"
+                BorderBrush="{DynamicResource AccentBrush}">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding ProvisioningStatusText}"
+                         FontSize="13"
+                         FontWeight="SemiBold"
+                         TextWrapping="Wrap"
+                         VerticalAlignment="Center" />
+              <Button Grid.Column="1"
+                      Classes="pill"
+                      IsVisible="{Binding HasProvisioningError}"
+                      Command="{Binding RetryProvisionStockfishCommand}"
+                      Content="{Binding L[BtnRetryProvision]}" />
+            </Grid>
+
+            <ProgressBar IsVisible="{Binding IsProvisioningStockfish}"
+                         Minimum="0"
+                         Maximum="100"
+                         Height="8"
+                         CornerRadius="4"
+                         IsIndeterminate="{Binding IsProvisioningIndeterminate}"
+                         Value="{Binding ProvisioningProgress}"
+                         Foreground="{DynamicResource AccentBrush}"
+                         Background="{DynamicResource SubtleSurfaceBrush}" />
+
+            <TextBlock IsVisible="{Binding HasProvisioningError}"
+                       Text="{Binding ProvisioningErrorText}"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource DangerTextBrush}" />
+          </StackPanel>
+        </Border>
 
         <!-- 1. Connection Status & Backend Controls (vii-b) -->
         <Border Classes="card">
@@ -170,6 +207,40 @@
                        FontSize="11"
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource MutedTextBrush}" />
+
+            <!-- 1-Click Chrome Extension Onboarding (shown when Extension is disconnected) -->
+            <Border IsVisible="{Binding ShowExtensionOnboarding}"
+                    Background="{DynamicResource SubtleSurfaceBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="10,8">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding L[ExtensionOnboardingHint]}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <Button Grid.Column="0"
+                          Classes="pill"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center"
+                          Command="{Binding OpenExtensionFolderCommand}"
+                          Content="{Binding L[BtnOpenExtensionFolder]}" />
+                  <Button Grid.Column="1"
+                          Classes="pill"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center"
+                          Command="{Binding CopyExtensionsUrlCommand}"
+                          Content="{Binding L[BtnCopyExtensionsUrl]}" />
+                </Grid>
+                <TextBlock IsVisible="{Binding HasExtensionActionNotice}"
+                           Text="{Binding ExtensionActionNotice}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource AccentBrush}" />
+              </StackPanel>
+            </Border>
           </StackPanel>
         </Border>
 

@@ -136,6 +136,11 @@ public sealed class BackendProcessManagerTests : IDisposable
         File.WriteAllText(packagedExe, "stub");
         File.WriteAllText(Path.Combine(_tempRoot, ".env"), "Stockfish__Depth=16\n");
 
+        // On Linux/macOS, _tempRoot uses '/', while BuildStartInfo(..., isWindowsOverride: true)
+        // normalizes Windows paths to '\'. Normalize expected paths so this test passes on all OSes.
+        var expectedExe = packagedExe.Replace('/', '\\');
+        var expectedDir = backendDir.Replace('/', '\\');
+
         var options = new AppStartupOptions
         {
             RepoRoot = _tempRoot,
@@ -145,10 +150,10 @@ public sealed class BackendProcessManagerTests : IDisposable
         var psi = BackendProcessManager.BuildStartInfo(
             options,
             isWindowsOverride: true,
-            fileExists: path => string.Equals(path, packagedExe, StringComparison.OrdinalIgnoreCase));
+            fileExists: path => string.Equals(path, expectedExe, StringComparison.OrdinalIgnoreCase));
 
-        Assert.Equal(packagedExe, psi.FileName);
-        Assert.Equal(backendDir, psi.WorkingDirectory);
+        Assert.Equal(expectedExe, psi.FileName);
+        Assert.Equal(expectedDir, psi.WorkingDirectory);
         Assert.Equal(["--urls", "http://127.0.0.1:5121"], psi.ArgumentList);
         Assert.Equal("16", psi.Environment["Stockfish__Depth"]);
         Assert.Equal("http://127.0.0.1:5121", psi.Environment["ASPNETCORE_URLS"]);
@@ -204,5 +209,37 @@ public sealed class BackendProcessManagerTests : IDisposable
         Assert.Contains("brain-backend/brain-backend.csproj", psi.ArgumentList);
         Assert.Equal("/home/dev/kazak/.dotnet", psi.Environment["DOTNET_ROOT"]);
         Assert.StartsWith("/home/dev/kazak/.dotnet:", psi.Environment["PATH"]);
+    }
+
+    [Fact]
+    public void BuildStartInfo_PackagedModeSetsWritableUserDataDirAndProvisionedStockfishPath()
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"C:\Users\Alice\AppData\Local\Programs\kazak\backend\BrainBackend.exe",
+            @"C:\Users\Alice\AppData\Local\kazak\Engine\stockfish.exe"
+        };
+
+        var psi = BackendProcessManager.BuildStartInfo(
+            new AppStartupOptions
+            {
+                RepoRoot = @"C:\Users\Alice\AppData\Local\Programs\kazak",
+                BackendUrl = "http://127.0.0.1:5125"
+            },
+            isWindowsOverride: true,
+            fileExists: existing.Contains,
+            userDataDirOverride: @"C:\Users\Alice\AppData\Local\kazak");
+
+        Assert.Equal(@"C:\Users\Alice\AppData\Local\kazak", psi.Environment["KAZAK_DATA_DIR"]);
+        Assert.Equal(@"C:\Users\Alice\AppData\Local\kazak\settings.json", psi.Environment["KAZAK_SETTINGS_PATH"]);
+        Assert.Equal(@"C:\Users\Alice\AppData\Local\kazak\Engine\stockfish.exe", psi.Environment["Stockfish__EnginePath"]);
+    }
+
+    [Fact]
+    public void ResolvePidDirectory_UsesUserDataDirWhenPackagedAndRepoRootInDevMode()
+    {
+        var userData = Path.Combine(_tempRoot, "user-data");
+        Assert.Equal(userData, BackendProcessManager.ResolvePidDirectory(_tempRoot, isPackaged: true, userDataDirOverride: userData));
+        Assert.Equal(_tempRoot, BackendProcessManager.ResolvePidDirectory(_tempRoot, isPackaged: false, userDataDirOverride: userData));
     }
 }

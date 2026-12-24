@@ -178,4 +178,70 @@ public class StockfishPathResolutionTests
 
         Assert.Null(resolved);
     }
+
+    [Fact]
+    public void ResolveEnginePath_UserDataDir_FindsProvisionedBinaryOnWindowsAndUnix()
+    {
+        var winProvisioned = @"C:\Users\Player\AppData\Local\kazak\Engine\stockfish.exe";
+        var winExisting = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { winProvisioned };
+
+        // Installed read-only app under %LOCALAPPDATA%\Programs\kazak\backend with default appsettings Engine/stockfish.exe
+        var winResolvedConfigured = StockfishService.ResolveEnginePath(
+            configuredPath: "Engine/stockfish.exe",
+            baseDirectory: @"C:\Users\Player\AppData\Local\Programs\kazak\backend",
+            currentDirectory: @"C:\Users\Player\AppData\Local\Programs\kazak",
+            isWindows: true,
+            fileExists: winExisting.Contains,
+            pathEnv: null,
+            userDataDir: @"C:\Users\Player\AppData\Local\kazak");
+
+        Assert.Equal(winProvisioned, winResolvedConfigured);
+
+        // Also resolves when configuredPath is empty
+        var winResolvedDefault = StockfishService.ResolveEnginePath(
+            configuredPath: "",
+            baseDirectory: @"C:\Users\Player\AppData\Local\Programs\kazak\backend",
+            currentDirectory: @"C:\Users\Player\AppData\Local\Programs\kazak",
+            isWindows: true,
+            fileExists: winExisting.Contains,
+            pathEnv: null,
+            userDataDir: @"C:\Users\Player\AppData\Local\kazak");
+
+        Assert.Equal(winProvisioned, winResolvedDefault);
+
+        // Linux/macOS provisioned binary under ~/.local/share/kazak/Engine/stockfish
+        var unixProvisioned = "/home/player/.local/share/kazak/Engine/stockfish";
+        var unixExisting = new HashSet<string>(StringComparer.Ordinal) { unixProvisioned };
+
+        var unixResolved = StockfishService.ResolveEnginePath(
+            configuredPath: "Engine/stockfish.exe",
+            baseDirectory: "/opt/kazak/backend",
+            currentDirectory: "/opt/kazak",
+            isWindows: false,
+            fileExists: unixExisting.Contains,
+            pathEnv: null,
+            userDataDir: "/home/player/.local/share/kazak");
+
+        Assert.Equal(unixProvisioned, unixResolved);
+    }
+
+    [Fact]
+    public void ResolveEnginePath_UnixRootedConfigOverride_ReturnsConfiguredPath()
+    {
+        var existing = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "/opt/engines/custom-sf",
+            "/app/Engine/stockfish"
+        };
+
+        var resolved = StockfishService.ResolveEnginePath(
+            configuredPath: "/opt/engines/custom-sf",
+            baseDirectory: "/app",
+            currentDirectory: "/repo",
+            isWindows: false,
+            fileExists: existing.Contains,
+            pathEnv: null);
+
+        Assert.Equal("/opt/engines/custom-sf", resolved);
+    }
 }

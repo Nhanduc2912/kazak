@@ -120,6 +120,80 @@ public class SettingsTests
             xdgConfigHomeOverride: "",
             userHomeOverride: "/home/u");
         Assert.Equal(Path.Combine("/home/u", ".config", "kazak", "settings.json"), linuxFallback);
+
+        var dataDirSettingsPath = SettingsService.ResolveDefaultSettingsPath(
+            envOverride: "",
+            isWindowsOverride: true,
+            dataDirEnvOverride: "/custom/kazak-data");
+        Assert.Equal(Path.Combine("/custom/kazak-data", "settings.json"), dataDirSettingsPath);
+    }
+
+    [Fact]
+    public void ResolveUserDataDir_HonorsDataDirEnvAndOsDefaults()
+    {
+        var envOverride = SettingsService.ResolveUserDataDir(
+            dataDirEnvOverride: " /custom/data/kazak ",
+            isWindowsOverride: true,
+            localAppDataOverride: @"C:\Users\Test\AppData\Local");
+        Assert.Equal("/custom/data/kazak", envOverride);
+
+        var winDefault = SettingsService.ResolveUserDataDir(
+            dataDirEnvOverride: "",
+            isWindowsOverride: true,
+            localAppDataOverride: @"C:\Users\Test\AppData\Local");
+        Assert.Equal(Path.Combine(@"C:\Users\Test\AppData\Local", "kazak"), winDefault);
+
+        var xdgData = SettingsService.ResolveUserDataDir(
+            dataDirEnvOverride: "",
+            isWindowsOverride: false,
+            xdgDataHomeOverride: "/home/u/.xdg-data",
+            userHomeOverride: "/home/u");
+        Assert.Equal(Path.Combine("/home/u/.xdg-data", "kazak"), xdgData);
+
+        var posixHomeFallback = SettingsService.ResolveUserDataDir(
+            dataDirEnvOverride: "",
+            isWindowsOverride: false,
+            xdgDataHomeOverride: "",
+            userHomeOverride: "/home/u");
+        Assert.Equal(Path.Combine("/home/u", ".local", "share", "kazak"), posixHomeFallback);
+    }
+
+    [Fact]
+    public void SettingsService_ReadOnlyPrimaryDirectory_FallsBackToWritableUserDataDirWithoutThrowing()
+    {
+        var fallbackDir = Path.Combine(Path.GetTempPath(), $"kazak-fallback-data-{Guid.NewGuid():N}");
+        var readOnlyPath = Path.Combine(Path.GetTempPath(), $"kazak-ro-app-{Guid.NewGuid():N}", "settings.json");
+        var readOnlyDir = Path.GetDirectoryName(readOnlyPath)!;
+
+        try
+        {
+            var svc = new SettingsService(
+                NullLogger<SettingsService>.Instance,
+                explicitPath: readOnlyPath,
+                fallbackUserDataDir: fallbackDir,
+                canWriteDirectoryOverride: dir => !string.Equals(dir, readOnlyDir, StringComparison.OrdinalIgnoreCase));
+
+            var updated = svc.Update(new KazakSettings
+            {
+                ShowArrows = false,
+                Language = "en",
+                Theme = "light"
+            });
+
+            Assert.False(updated.ShowArrows);
+            Assert.Equal("en", updated.Language);
+            Assert.Equal(Path.Combine(fallbackDir, "settings.json"), svc.SettingsPath);
+            Assert.True(File.Exists(svc.SettingsPath));
+
+            var reloaded = new SettingsService(NullLogger<SettingsService>.Instance, svc.SettingsPath);
+            Assert.False(reloaded.Get().ShowArrows);
+            Assert.Equal("en", reloaded.Get().Language);
+        }
+        finally
+        {
+            try { if (Directory.Exists(fallbackDir)) Directory.Delete(fallbackDir, recursive: true); } catch { }
+            try { if (Directory.Exists(readOnlyDir)) Directory.Delete(readOnlyDir, recursive: true); } catch { }
+        }
     }
 
     [Fact]

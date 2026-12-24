@@ -11,6 +11,7 @@ jobs:
   dotnet-build-test:
     name: Build & Test (.NET 9 / ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -31,7 +32,7 @@ jobs:
         run: dotnet build kazak.sln --no-restore -c Release
 
       - name: Run unit tests
-        run: dotnet test kazak.sln --no-build -c Release --verbosity normal
+        run: dotnet test kazak.sln --no-build -c Release --verbosity normal --blame-hang-timeout 60s
 
   scripts-and-extension:
     name: Extension, Scripts & Vision Lint
@@ -88,10 +89,31 @@ jobs:
             fi
           done
 
-          if grep -RniE 'taskkill[[:space:]]+(/F[[:space:]]+)?/IM[[:space:]]+(dotnet|node|python)\.exe|pkill[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?(dotnet|node|python)\b' *.bat *.sh scripts/; then
+          if grep -RniE 'taskkill[[:space:]]+(/F[[:space:]]+)?/IM[[:space:]]+(dotnet|node|python)\.exe|pkill[[:space:]]+(-[a-zA-Z]+[[:space:]]+)?(dotnet|node|python)\b' *.bat *.sh scripts/ installer/; then
             echo "ERROR: Forbidden blanket process-kill command detected."
             exit 1
           fi
+
+      - name: Verify Windows Installer script (Inno Setup 6)
+        run: |
+          set -euo pipefail
+          ISS="installer/windows/kazak.iss"
+          test -f "$ISS"
+          for token in "[Setup]" "[Languages]" "[Tasks]" "[Files]" "[Icons]" "[Run]" \
+            "PrivilegesRequired=lowest" \
+            "CloseApplications=yes" \
+            "CloseApplicationsFilter=Kazak.Desktop.exe,BrainBackend.exe" \
+            'SetupIconFile=..\..\assets\logo\kazak-logo.ico' \
+            'UninstallDisplayIcon={app}\Kazak.Desktop.exe' \
+            "AppVersion" "SourceDir" "OutputDir" "OutputBaseFilename"; do
+            if ! grep -Fq "$token" "$ISS"; then
+              echo "ERROR: Missing expected Inno Setup directive/section '$token' in $ISS" >&2
+              exit 1
+            fi
+          done
+          test -f "assets/logo/kazak-logo.ico"
+          test -f "LICENSE"
+          echo "Verified $ISS structure and referenced assets."
 
       - name: Verify PowerShell scripts (UTF-8 BOM, CRLF, and AST syntax)
         shell: pwsh

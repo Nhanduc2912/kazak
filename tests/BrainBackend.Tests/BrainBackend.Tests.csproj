@@ -23,7 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\brain-backend\brain-backend.csproj" />
+    <ProjectReference Include="../../brain-backend/brain-backend.csproj" />
   </ItemGroup>
 
 </Project>

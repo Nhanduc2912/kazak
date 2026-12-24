@@ -13,14 +13,62 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Disable PowerShell 5.1 progress bar (speeds up Invoke-WebRequest 5-10x and avoids timeouts)
+$ProgressPreference = "SilentlyContinue"
 
-# Ensure TLS 1.2 is enabled for Invoke-WebRequest on Windows 10 PowerShell 5.1
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.ServicePointManager]::SecurityProtocol
+# Ensure TLS 1.2+ is enabled for Invoke-WebRequest on Windows 10 PowerShell 5.1
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+} catch { }
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $ScriptDir
 
+# Remove Mark-of-the-Web (Zone.Identifier) when extracted from a downloaded ZIP
+try {
+    Get-ChildItem -Path $ScriptDir -File -ErrorAction SilentlyContinue | Where-Object {
+        $_.Extension -in @(".ps1", ".bat", ".exe", ".dll")
+    } | Unblock-File -ErrorAction SilentlyContinue
+} catch { }
+
 $IsCiOrNonInteractive = $NonInteractive.IsPresent -or (-not [Environment]::UserInteractive) -or ($env:CI -eq "true")
+
+function Invoke-DownloadWithRetry {
+    param(
+        [Parameter(Mandatory = $true)][string]$Uri,
+        [Parameter(Mandatory = $true)][string]$OutFile,
+        [int]$TimeoutSec = 120,
+        [int]$MaxAttempts = 3
+    )
+    $headers = @{ "User-Agent" = "kazak-windows-setup/1.3" }
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        try {
+            if (Test-Path $OutFile) {
+                Remove-Item -Path $OutFile -Force -ErrorAction SilentlyContinue
+            }
+            Invoke-WebRequest -Uri $Uri -OutFile $OutFile -Headers $headers -UseBasicParsing -TimeoutSec $TimeoutSec
+            if ((Test-Path $OutFile) -and ((Get-Item $OutFile).Length -gt 0)) {
+                return
+            }
+            throw "Downloaded file is missing or empty."
+        } catch {
+            if (Test-Path $OutFile) {
+                Remove-Item -Path $OutFile -Force -ErrorAction SilentlyContinue
+            }
+            if ($attempt -ge $MaxAttempts) {
+                throw
+            }
+            $delaySec = $attempt * 2
+            Write-WARN "Download attempt $attempt/$MaxAttempts failed ($($_.Exception.Message)). Retrying in ${delaySec}s..."
+            Start-Sleep -Seconds $delaySec
+        }
+    }
+}
+
+$backendCsprojPath = Join-Path $ScriptDir "brain-backend\brain-backend.csproj"
+$packagedBackendSub = Join-Path $ScriptDir "backend\BrainBackend.exe"
+$packagedBackendRoot = Join-Path $ScriptDir "BrainBackend.exe"
+$IsPackagedRelease = (-not (Test-Path $backendCsprojPath)) -and ((Test-Path $packagedBackendSub) -or (Test-Path $packagedBackendRoot))
 
 function Invoke-PauseIfInteractive {
     if (-not $script:IsCiOrNonInteractive) {
@@ -102,71 +150,85 @@ function Find-Dotnet9Exe {
     return $null
 }
 
-$dotnetExe = Find-Dotnet9Exe
+$dotnetExe = $null
 $usedLocalDotnet = $false
 
-if ($dotnetExe) {
-    Write-OK "Found .NET 9 SDK via: $dotnetExe"
+if ($IsPackagedRelease) {
+    Write-OK "Packaged release detected (BrainBackend.exe present); skipping .NET 9 SDK bootstrap."
 } else {
-    Write-INFO ".NET 9 SDK not found. Bootstrapping automatically..."
-    $localDotnetDir = Join-Path $ScriptDir ".dotnet"
-    $installScriptPath = Join-Path $env:TEMP ("dotnet-install-" + [Guid]::NewGuid().ToString("N") + ".ps1")
-    $bootstrapSucceeded = $false
-
-    try {
-        Write-INFO "Downloading official dotnet-install.ps1..."
-        Invoke-WebRequest -Uri "https://dot.net/v1/dotnet-install.ps1" -OutFile $installScriptPath -UseBasicParsing -TimeoutSec 60
-        Write-INFO "Installing .NET 9.0 SDK into $localDotnetDir ..."
-        & $installScriptPath -Channel 9.0 -InstallDir $localDotnetDir -NoPath
-        if (Test-Path (Join-Path $localDotnetDir "dotnet.exe")) {
-            $bootstrapSucceeded = $true
-        }
-    } catch {
-        Write-WARN "dotnet-install.ps1 bootstrap failed: $_"
-    } finally {
-        Remove-Item -Path $installScriptPath -ErrorAction SilentlyContinue
-    }
-
-    if (-not $bootstrapSucceeded) {
-        $wingetCmd = Get-Command winget -ErrorAction SilentlyContinue
-        if ($wingetCmd) {
-            Write-INFO "Falling back to winget install Microsoft.DotNet.SDK.9..."
-            & winget install Microsoft.DotNet.SDK.9 --silent --accept-package-agreements --accept-source-agreements
-            $machinePath = [Environment]::GetEnvironmentVariable("PATH", "Machine")
-            $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-            $env:PATH = (@($machinePath, $userPath) | Where-Object { $_ }) -join ";"
-        }
-    }
-
-    if (Test-Path (Join-Path $localDotnetDir "dotnet.exe")) {
-        $env:PATH = "$localDotnetDir;$env:PATH"
-        $env:DOTNET_ROOT = $localDotnetDir
-        $usedLocalDotnet = $true
-    } elseif ($env:ProgramFiles -and (Test-Path (Join-Path $env:ProgramFiles "dotnet\dotnet.exe"))) {
-        $pfDir = Join-Path $env:ProgramFiles "dotnet"
-        if ($env:PATH -notlike "*$pfDir*") {
-            $env:PATH = "$pfDir;$env:PATH"
-        }
-    }
-
     $dotnetExe = Find-Dotnet9Exe
-    if (-not $dotnetExe) {
-        Write-ERR "Failed to install or locate .NET 9 SDK."
-        Write-ERR "Install manually from https://dotnet.microsoft.com/download/dotnet/9.0 and re-run setup_windows.ps1."
-        Invoke-PauseIfInteractive
-        exit 1
+
+    if ($dotnetExe) {
+        Write-OK "Found .NET 9 SDK via: $dotnetExe"
+    } else {
+        Write-INFO ".NET 9 SDK not found. Bootstrapping automatically..."
+        $localDotnetDir = Join-Path $ScriptDir ".dotnet"
+        $installScriptPath = Join-Path $env:TEMP ("dotnet-install-" + [Guid]::NewGuid().ToString("N") + ".ps1")
+        $bootstrapSucceeded = $false
+
+        try {
+            Write-INFO "Downloading official dotnet-install.ps1..."
+            Invoke-DownloadWithRetry -Uri "https://dot.net/v1/dotnet-install.ps1" -OutFile $installScriptPath -TimeoutSec 60 -MaxAttempts 3
+            Unblock-File -Path $installScriptPath -ErrorAction SilentlyContinue
+            Write-INFO "Installing .NET 9.0 SDK into $localDotnetDir ..."
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installScriptPath -Channel 9.0 -InstallDir $localDotnetDir -NoPath
+            if (($LASTEXITCODE -eq 0) -and (Test-Path (Join-Path $localDotnetDir "dotnet.exe"))) {
+                $bootstrapSucceeded = $true
+            }
+        } catch {
+            Write-WARN "dotnet-install.ps1 bootstrap failed: $_"
+        } finally {
+            Remove-Item -Path $installScriptPath -ErrorAction SilentlyContinue
+        }
+
+        if (-not $bootstrapSucceeded) {
+            $wingetCmd = Get-Command winget -ErrorAction SilentlyContinue
+            if ($wingetCmd) {
+                Write-INFO "Falling back to winget install Microsoft.DotNet.SDK.9..."
+                & winget install Microsoft.DotNet.SDK.9 --silent --accept-package-agreements --accept-source-agreements
+                $machinePath = [Environment]::GetEnvironmentVariable("PATH", "Machine")
+                $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
+                $env:PATH = (@($machinePath, $userPath) | Where-Object { $_ }) -join ";"
+            }
+        }
+
+        if (Test-Path (Join-Path $localDotnetDir "dotnet.exe")) {
+            $env:PATH = "$localDotnetDir;$env:PATH"
+            $env:DOTNET_ROOT = $localDotnetDir
+            $env:DOTNET_MULTILEVEL_LOOKUP = "0"
+            $usedLocalDotnet = $true
+        } elseif ($env:ProgramFiles -and (Test-Path (Join-Path $env:ProgramFiles "dotnet\dotnet.exe"))) {
+            $pfDir = Join-Path $env:ProgramFiles "dotnet"
+            if ($env:PATH -notlike "*$pfDir*") {
+                $env:PATH = "$pfDir;$env:PATH"
+            }
+        }
+
+        $dotnetExe = Find-Dotnet9Exe
+        if (-not $dotnetExe) {
+            Write-ERR "Failed to install or locate .NET 9 SDK."
+            Write-ERR "Install manually from https://dotnet.microsoft.com/download/dotnet/9.0 and re-run SETUP_WINDOWS.bat."
+            Invoke-PauseIfInteractive
+            exit 1
+        }
+
+        if ($dotnetExe -eq (Join-Path $localDotnetDir "dotnet.exe")) {
+            $usedLocalDotnet = $true
+            $env:DOTNET_ROOT = $localDotnetDir
+            $env:DOTNET_MULTILEVEL_LOOKUP = "0"
+        }
+        Write-OK ".NET 9 SDK ready: $dotnetExe"
     }
 
-    if ($dotnetExe -eq (Join-Path $localDotnetDir "dotnet.exe")) {
+    $dotnetDir = Split-Path -Parent $dotnetExe
+    if ($env:PATH -notlike "*$dotnetDir*") {
+        $env:PATH = "$dotnetDir;$env:PATH"
+    }
+    if ($dotnetExe -eq (Join-Path $ScriptDir ".dotnet\dotnet.exe")) {
         $usedLocalDotnet = $true
-        $env:DOTNET_ROOT = $localDotnetDir
+        $env:DOTNET_ROOT = $dotnetDir
+        $env:DOTNET_MULTILEVEL_LOOKUP = "0"
     }
-    Write-OK ".NET 9 SDK ready: $dotnetExe"
-}
-
-$dotnetDir = Split-Path -Parent $dotnetExe
-if ($env:PATH -notlike "*$dotnetDir*") {
-    $env:PATH = "$dotnetDir;$env:PATH"
 }
 
 # -----------------------------------------------------------------------------
@@ -189,17 +251,27 @@ function Test-StockfishUci([string]$ExePath) {
         $psi.CreateNoWindow = $true
 
         $proc = [System.Diagnostics.Process]::Start($psi)
+        $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
         $proc.StandardInput.WriteLine("uci")
         $proc.StandardInput.WriteLine("quit")
         $proc.StandardInput.Close()
 
-        $stdout = $proc.StandardOutput.ReadToEnd()
         if (-not $proc.WaitForExit(5000)) {
             try { $proc.Kill() } catch { }
+            Write-WARN "Stockfish UCI smoke test timed out after 5s."
             return $false
         }
-        return ($proc.ExitCode -eq 0) -and ($stdout -match "uciok")
+        $stdout = $stdoutTask.GetAwaiter().GetResult()
+        $stderr = $stderrTask.GetAwaiter().GetResult()
+        $ok = ($proc.ExitCode -eq 0) -and ($stdout -match "uciok")
+        if (-not $ok) {
+            $errHint = if (-not [string]::IsNullOrWhiteSpace($stderr)) { ($stderr -split "`r?`n" | Select-Object -First 1) } else { "no stderr output" }
+            Write-WARN "Stockfish UCI test failed (exit=$($proc.ExitCode)): $errHint"
+        }
+        return $ok
     } catch {
+        Write-WARN "Stockfish UCI test threw an exception (antivirus/Defender may be blocking stockfish.exe): $($_.Exception.Message)"
         if ($proc -and -not $proc.HasExited) {
             try { $proc.Kill() } catch { }
         }
@@ -236,7 +308,7 @@ function Install-StockfishArchive([string]$Url, [string]$DestExe) {
     $tmpDir = Join-Path $env:TEMP "stockfish-extract-$guid"
     try {
         Write-INFO "Downloading Stockfish: $Url"
-        Invoke-WebRequest -Uri $Url -OutFile $zipPath -UseBasicParsing -TimeoutSec 120
+        Invoke-DownloadWithRetry -Uri $Url -OutFile $zipPath -TimeoutSec 180 -MaxAttempts 3
         New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
         Expand-Archive -Path $zipPath -DestinationPath $tmpDir -Force
         $exeFound = Get-ChildItem -Path $tmpDir -Recurse -Filter "stockfish*.exe" | Select-Object -First 1
@@ -245,13 +317,22 @@ function Install-StockfishArchive([string]$Url, [string]$DestExe) {
         }
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $DestExe) | Out-Null
         Copy-Item -Path $exeFound.FullName -Destination $DestExe -Force
+        Unblock-File -Path $DestExe -ErrorAction SilentlyContinue
     } finally {
         Remove-Item -Path $zipPath -ErrorAction SilentlyContinue
         Remove-Item -Path $tmpDir -Recurse -ErrorAction SilentlyContinue
     }
 }
 
-$engineDir = Join-Path $ScriptDir "brain-backend\Engine"
+$engineDir = if ($IsPackagedRelease) {
+    if (Test-Path $packagedBackendSub) {
+        Join-Path $ScriptDir "backend\Engine"
+    } else {
+        Join-Path $ScriptDir "Engine"
+    }
+} else {
+    Join-Path $ScriptDir "brain-backend\Engine"
+}
 $stockfishExe = Join-Path $engineDir "stockfish.exe"
 $urlAvx2 = "https://github.com/official-stockfish/Stockfish/releases/download/sf_17/stockfish-windows-x86-64-avx2.zip"
 $urlBase = "https://github.com/official-stockfish/Stockfish/releases/download/sf_17/stockfish-windows-x86-64.zip"
@@ -310,44 +391,48 @@ if ((Test-Path $stockfishExe) -and (Test-StockfishUci $stockfishExe)) {
 # -----------------------------------------------------------------------------
 Write-Step "4/5 - Restore & Build brain-backend & Kazak.Desktop (Release)"
 
-$csprojPath = Join-Path $ScriptDir "brain-backend\brain-backend.csproj"
-Write-INFO "Running dotnet restore for brain-backend..."
-& $dotnetExe restore $csprojPath
-if ($LASTEXITCODE -ne 0) {
-    Write-ERR "dotnet restore failed for brain-backend."
-    Invoke-PauseIfInteractive
-    exit 1
-}
-
-Write-INFO "Running dotnet build -c Release --no-restore for brain-backend..."
-& $dotnetExe build $csprojPath -c Release --no-restore
-if ($LASTEXITCODE -ne 0) {
-    Write-ERR "dotnet build failed for brain-backend."
-    Invoke-PauseIfInteractive
-    exit 1
-}
-Write-OK "brain-backend Release build succeeded."
-
-$desktopCsprojPath = Join-Path $ScriptDir "desktop-app\Kazak.Desktop\Kazak.Desktop.csproj"
-if (Test-Path $desktopCsprojPath) {
-    Write-INFO "Running dotnet restore for Kazak.Desktop..."
-    & $dotnetExe restore $desktopCsprojPath
-    if ($LASTEXITCODE -ne 0) {
-        Write-ERR "dotnet restore failed for Kazak.Desktop."
-        Invoke-PauseIfInteractive
-        exit 1
-    }
-
-    Write-INFO "Running dotnet build -c Release --no-restore for Kazak.Desktop..."
-    & $dotnetExe build $desktopCsprojPath -c Release --no-restore
-    if ($LASTEXITCODE -ne 0) {
-        Write-ERR "dotnet build failed for Kazak.Desktop."
-        Invoke-PauseIfInteractive
-        exit 1
-    }
-    Write-OK "Kazak.Desktop Release build succeeded."
+if ($IsPackagedRelease) {
+    Write-OK "Packaged release binaries already present; skipping dotnet restore/build."
 } else {
-    Write-WARN "Desktop app project not found at $desktopCsprojPath; skipping desktop build."
+    $csprojPath = Join-Path $ScriptDir "brain-backend\brain-backend.csproj"
+    Write-INFO "Running dotnet restore for brain-backend..."
+    & $dotnetExe restore $csprojPath
+    if ($LASTEXITCODE -ne 0) {
+        Write-ERR "dotnet restore failed for brain-backend."
+        Invoke-PauseIfInteractive
+        exit 1
+    }
+
+    Write-INFO "Running dotnet build -c Release --no-restore for brain-backend..."
+    & $dotnetExe build $csprojPath -c Release --no-restore
+    if ($LASTEXITCODE -ne 0) {
+        Write-ERR "dotnet build failed for brain-backend."
+        Invoke-PauseIfInteractive
+        exit 1
+    }
+    Write-OK "brain-backend Release build succeeded."
+
+    $desktopCsprojPath = Join-Path $ScriptDir "desktop-app\Kazak.Desktop\Kazak.Desktop.csproj"
+    if (Test-Path $desktopCsprojPath) {
+        Write-INFO "Running dotnet restore for Kazak.Desktop..."
+        & $dotnetExe restore $desktopCsprojPath
+        if ($LASTEXITCODE -ne 0) {
+            Write-ERR "dotnet restore failed for Kazak.Desktop."
+            Invoke-PauseIfInteractive
+            exit 1
+        }
+
+        Write-INFO "Running dotnet build -c Release --no-restore for Kazak.Desktop..."
+        & $dotnetExe build $desktopCsprojPath -c Release --no-restore
+        if ($LASTEXITCODE -ne 0) {
+            Write-ERR "dotnet build failed for Kazak.Desktop."
+            Invoke-PauseIfInteractive
+            exit 1
+        }
+        Write-OK "Kazak.Desktop Release build succeeded."
+    } else {
+        Write-WARN "Desktop app project not found at $desktopCsprojPath; skipping desktop build."
+    }
 }
 
 # -----------------------------------------------------------------------------

@@ -242,7 +242,11 @@ public sealed class MainWindowViewModelTests
         Assert.Contains("512 MB", vm.EngineSummaryText);
         Assert.Contains("d16", vm.EngineSummaryText);
 
-        await Task.Delay(150);
+        var deadline = DateTime.UtcNow.AddMilliseconds(1500);
+        while (Volatile.Read(ref putCount) < putsBefore + 1 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(25);
+        }
         Assert.True(Volatile.Read(ref putCount) >= putsBefore + 1);
         Assert.Equal("custom", serverSettings.EnginePreset);
         Assert.Equal(16, serverSettings.EngineDepth);
@@ -447,6 +451,103 @@ public sealed class MainWindowViewModelTests
         Assert.Empty(vm.ActiveReviewKeyMoments);
     }
 
+    [Fact]
+    public async Task InitializeAsync_ProvisionsMissingStockfishBeforeStartingBackendAndSupportsRetry()
+    {
+        var shouldSucceed = false;
+        var provisionCalls = 0;
+        var provisioner = new FakeStockfishProvisioner(
+            findExisting: _ => null,
+            ensureProvisioned: (_, progress, _) =>
+            {
+                provisionCalls++;
+                progress?.Report(new StockfishProvisionProgress("downloading", 50));
+                if (!shouldSucceed)
+                {
+                    return Task.FromResult(new StockfishProvisionResult(false, null, false, "Network offline"));
+                }
+
+                progress?.Report(new StockfishProvisionProgress("ready", 100, "/data/Engine/stockfish"));
+                return Task.FromResult(new StockfishProvisionResult(true, "/data/Engine/stockfish", WasDownloaded: true));
+            });
+
+        var handler = CreateMockBackendHandler(() => false, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.Stopped);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = true },
+            api,
+            pm,
+            stockfishProvisioner: provisioner);
+
+        // First attempt fails -> error banner visible, backend not started.
+        await vm.InitializeAsync();
+        Assert.Equal(1, provisionCalls);
+        Assert.True(vm.HasProvisioningError);
+        Assert.True(vm.ShowProvisioningBanner);
+        Assert.Equal("Network offline", vm.ProvisioningErrorText);
+        Assert.Equal(BackendProcessState.Stopped, pm.State);
+
+        // Retry succeeds -> error cleared, backend started.
+        shouldSucceed = true;
+        await vm.RetryProvisionStockfishCommand.ExecuteAsync(null);
+        Assert.Equal(2, provisionCalls);
+        Assert.False(vm.HasProvisioningError);
+        Assert.False(vm.IsProvisioningStockfish);
+        Assert.False(vm.ShowProvisioningBanner);
+        Assert.Equal(BackendProcessState.RunningOwned, pm.State);
+    }
+
+    [Fact]
+    public async Task ExtensionOnboardingCommands_OpenFolderAndCopyExtensionsUrl()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "kazak-vm-ext-" + Guid.NewGuid().ToString("N"));
+        var extDir = Path.Combine(tempRoot, "chrome-extension");
+        Directory.CreateDirectory(extDir);
+
+        try
+        {
+            string? openedFolder = null;
+            string? copiedText = null;
+
+            var handler = CreateMockBackendHandler(() => false, () => new KazakSettings(), _ => { }, () => null);
+            using var api = new KazakApiClient("http://localhost:5102", handler);
+            using var pm = new FakeBackendProcessManager(BackendProcessState.Stopped);
+            using var vm = new MainWindowViewModel(
+                new AppStartupOptions { RepoRoot = tempRoot, BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+                api,
+                pm,
+                openFolder: path => openedFolder = path,
+                copyToClipboard: text =>
+                {
+                    copiedText = text;
+                    return Task.CompletedTask;
+                });
+
+            Assert.True(vm.ShowExtensionOnboarding);
+
+            vm.OpenExtensionFolderCommand.Execute(null);
+            Assert.Equal(extDir, openedFolder);
+
+            await vm.CopyExtensionsUrlCommand.ExecuteAsync(null);
+            Assert.Equal(MainWindowViewModel.ChromeExtensionsUrl, copiedText);
+            Assert.True(vm.ExtensionUrlCopied);
+            Assert.True(vm.HasExtensionActionNotice);
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempRoot))
+                    Directory.Delete(tempRoot, recursive: true);
+            }
+            catch
+            {
+                // Best-effort cleanup.
+            }
+        }
+    }
+
     private static FakeHttpMessageHandler CreateMockBackendHandler(
         Func<bool> isOnline,
         Func<KazakSettings> getSettings,
@@ -561,5 +662,27 @@ public sealed class MainWindowViewModelTests
         public void MarkExternalReachability(bool isReachable) { }
         public void EmitOutput(string line) => OutputReceived?.Invoke(line);
         public void Dispose() { }
+    }
+
+    private sealed class FakeStockfishProvisioner : IStockfishProvisioner
+    {
+        private readonly Func<string, string?> _findExisting;
+        private readonly Func<string, IProgress<StockfishProvisionProgress>?, CancellationToken, Task<StockfishProvisionResult>> _ensureProvisioned;
+
+        public FakeStockfishProvisioner(
+            Func<string, string?> findExisting,
+            Func<string, IProgress<StockfishProvisionProgress>?, CancellationToken, Task<StockfishProvisionResult>> ensureProvisioned)
+        {
+            _findExisting = findExisting;
+            _ensureProvisioned = ensureProvisioned;
+        }
+
+        public string GetUserDataDirectory() => Path.GetTempPath();
+        public string? FindExistingBinary(string appRoot) => _findExisting(appRoot);
+        public Task<StockfishProvisionResult> EnsureProvisionedAsync(
+            string appRoot,
+            IProgress<StockfishProvisionProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+            => _ensureProvisioned(appRoot, progress, cancellationToken);
     }
 }
