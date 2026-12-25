@@ -10,6 +10,8 @@ public class AnalysisStateService
 {
     public const string ClientHeaderName = "X-Kazak-Client";
     public const string ExtensionClientValue = "extension";
+    public const string ExtensionVersionHeaderName = "X-Kazak-Extension-Version";
+    public const int MaxExtensionVersionLength = 32;
     public const string StartingPositionKey = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w";
     public static readonly TimeSpan ExtensionConnectedWindow = TimeSpan.FromSeconds(10);
 
@@ -24,6 +26,7 @@ public class AnalysisStateService
     private OpeningInfo? _currentOpening;
     private AnalysisResult? _latestResult;
     private DateTime? _extensionLastSeenUtc;
+    private string? _extensionVersion;
 
     private int _totalRequests;
     private int _cacheHits;
@@ -245,12 +248,25 @@ public class AnalysisStateService
         }
     }
 
-    public void RecordExtensionSeen()
+    public void RecordExtensionSeen(string? version = null)
     {
         var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        var sanitizedVersion = SanitizeExtensionVersion(version);
         lock (_stateLock)
         {
             _extensionLastSeenUtc = nowUtc;
+            if (sanitizedVersion != null)
+            {
+                _extensionVersion = sanitizedVersion;
+            }
+        }
+    }
+
+    public string? GetExtensionVersion()
+    {
+        lock (_stateLock)
+        {
+            return _extensionVersion;
         }
     }
 
@@ -265,6 +281,17 @@ public class AnalysisStateService
             var elapsed = nowUtc - _extensionLastSeenUtc.Value;
             return (elapsed >= TimeSpan.Zero && elapsed <= ExtensionConnectedWindow, _extensionLastSeenUtc);
         }
+    }
+
+    private static string? SanitizeExtensionVersion(string? rawVersion)
+    {
+        if (string.IsNullOrWhiteSpace(rawVersion))
+            return null;
+
+        var trimmed = rawVersion.Trim();
+        return trimmed.Length <= MaxExtensionVersionLength
+            ? trimmed
+            : trimmed[..MaxExtensionVersionLength];
     }
 
     public void Reset()

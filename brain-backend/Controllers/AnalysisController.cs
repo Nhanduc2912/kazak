@@ -85,16 +85,20 @@ public class AnalysisController : ControllerBase
         }
 
         var currentSettings = _settings.Get();
-        var brilliantMode = currentSettings.BrilliantMode;
         var activeEngine = _stockfish.GetActiveOptions();
-        var cacheKey = ComputeCacheKey(request.Fen, brilliantMode, activeEngine);
+        var policy = EffectiveAnalysisPolicy.Resolve(currentSettings, BoardInteractionMode.Live, activeEngine);
+        var effectiveBulletMode = policy.EffectiveBulletMode;
+        var effectiveBrilliantMode = policy.EffectiveBrilliantMode;
+        var effectiveShowThreatArrow = policy.EffectiveShowThreatArrow;
+        var cacheKey = ComputeCacheKey(request.Fen, policy);
 
         if (_cache.TryGet(cacheKey, out var cached) && cached != null)
         {
             var cacheHits = _state.IncrementCacheHits();
             _logger.LogInformation(
-                "[AnalysisController] Cache HIT | Hash={Hash} | Brilliant={Brilliant} | Class={Class} | Score={Score} | Elapsed={Elapsed}ms | HitRate={Rate:P0}",
-                cacheKey[..8], brilliantMode, cached.Classification, cached.Evaluation,
+                "[AnalysisController] Cache HIT | Hash={Hash} | Bullet={Bullet} | Brilliant={Brilliant} | Threat={Threat} | Class={Class} | Score={Score} | Elapsed={Elapsed}ms | HitRate={Rate:P0}",
+                cacheKey[..8], effectiveBulletMode, effectiveBrilliantMode, effectiveShowThreatArrow,
+                cached.Classification, cached.Evaluation,
                 sw.ElapsedMilliseconds,
                 reqNum > 0 ? (double)cacheHits / reqNum : 0);
 
@@ -120,7 +124,7 @@ public class AnalysisController : ControllerBase
 
         try
         {
-            var moves = await _stockfish.AnalyzeAsync(request.Fen, brilliantMode, linkedToken);
+            var moves = await _stockfish.AnalyzeAsync(request.Fen, effectiveBrilliantMode, effectiveBulletMode, linkedToken);
 
             if (moves == null || moves.Count == 0)
             {
@@ -138,7 +142,27 @@ public class AnalysisController : ControllerBase
             }
 
             var clonedMoves = moves.Select(m => m.Clone()).ToList();
-            var brilliantMove = BrilliantMoveDetector.AnnotateMoves(request.Fen, clonedMoves, brilliantMode);
+            var brilliantMove = BrilliantMoveDetector.AnnotateMoves(request.Fen, clonedMoves, effectiveBrilliantMode);
+
+            string? threatMove = null;
+            if (effectiveShowThreatArrow && !StockfishService.IsKingInCheck(request.Fen))
+            {
+                try
+                {
+                    threatMove = await _stockfish.AnalyzeThreatAsync(request.Fen, linkedToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "[AnalysisController] Threat lookup failed (non-fatal) | FEN: {Fen}",
+                        request.Fen);
+                }
+            }
 
             var currentScore = clonedMoves[0].Score;
             var parts = request.Fen.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -156,8 +180,9 @@ public class AnalysisController : ControllerBase
                 Bbox = (request.Bbox ?? new BoardBBox()).Clone(),
                 IsWhiteBottom = request.IsWhiteBottom,
                 Fen = request.Fen,
-                BrilliantMode = brilliantMode,
+                BrilliantMode = effectiveBrilliantMode,
                 BrilliantMove = brilliantMove,
+                ThreatMove = threatMove,
                 Settings = latestSettings
             };
 
@@ -218,6 +243,8 @@ public class AnalysisController : ControllerBase
         var total = _state.TotalRequests;
         var cacheHits = _state.CacheHits;
         var (extConnected, extLastSeenUtc) = _state.GetExtensionStatus();
+        var extVersion = _state.GetExtensionVersion();
+        var currentSettings = _settings.Get();
         var activeEngine = _stockfish.GetActiveOptions();
         var logicalCores = Math.Max(1, Environment.ProcessorCount);
         var effectiveThreads = EngineOptions.ClampThreadsForHardware(activeEngine.Threads, logicalCores);
@@ -230,6 +257,9 @@ public class AnalysisController : ControllerBase
             uptime = uptime.ToString(@"hh\:mm\:ss"),
             enginePreset = activeEngine.Preset,
             logicalCores,
+            bulletMode = currentSettings.BulletMode,
+            backendPort = currentSettings.BackendPort,
+            skillProfile = activeEngine.SkillProfile,
             engine = new
             {
                 logicalCores,
@@ -239,12 +269,18 @@ public class AnalysisController : ControllerBase
                 hashMb = activeEngine.HashMb,
                 depth = activeEngine.Depth,
                 moveTimeMs = activeEngine.MoveTimeMs,
-                multiPv = activeEngine.MultiPv
+                multiPv = activeEngine.MultiPv,
+                skillProfile = activeEngine.SkillProfile,
+                limitStrength = activeEngine.LimitStrength,
+                uciElo = activeEngine.UciElo,
+                skillLevel = activeEngine.SkillLevel,
+                bulletMode = currentSettings.BulletMode
             },
             extension = new
             {
                 connected = extConnected,
-                lastSeenUtc = extLastSeenUtc
+                lastSeenUtc = extLastSeenUtc,
+                version = extVersion
             },
             requests = new
             {
@@ -270,6 +306,7 @@ public class AnalysisController : ControllerBase
         var cacheHits = _state.CacheHits;
         var analysisOk = _state.AnalysisOk;
         var (extConnected, extLastSeenUtc) = _state.GetExtensionStatus();
+        var extVersion = _state.GetExtensionVersion();
 
         _logger.LogDebug("[AnalysisController] Diagnostics requested");
         return Ok(new
@@ -284,7 +321,8 @@ public class AnalysisController : ControllerBase
             extension = new
             {
                 connected = extConnected,
-                lastSeenUtc = extLastSeenUtc
+                lastSeenUtc = extLastSeenUtc,
+                version = extVersion
             },
             requests = new
             {
@@ -345,14 +383,49 @@ public class AnalysisController : ControllerBase
         if (HttpContext?.Request?.Headers.TryGetValue(AnalysisStateService.ClientHeaderName, out var client) == true &&
             client.ToString().Trim().Equals(AnalysisStateService.ExtensionClientValue, StringComparison.OrdinalIgnoreCase))
         {
-            _state.RecordExtensionSeen();
+            string? extVersion = null;
+            if (HttpContext.Request.Headers.TryGetValue(AnalysisStateService.ExtensionVersionHeaderName, out var ver))
+            {
+                extVersion = ver.ToString();
+            }
+            _state.RecordExtensionSeen(extVersion);
         }
+    }
+
+    internal static string ComputeCacheKey(string fen, EffectiveAnalysisPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var eng = policy.EffectiveEngineOptions;
+        var input =
+            $"{fen}" +
+            $"|bullet={(policy.EffectiveBulletMode ? 1 : 0)}" +
+            $"|threat={(policy.EffectiveShowThreatArrow ? 1 : 0)}" +
+            $"|brilliant={(policy.EffectiveBrilliantMode ? 1 : 0)}" +
+            $"|d={eng.EffectiveDepth}" +
+            $"|mt={eng.EffectiveMoveTimeMs}" +
+            $"|pv={eng.EffectiveMultiPv}" +
+            $"|ls={(eng.EffectiveLimitStrength ? 1 : 0)}" +
+            $"|elo={eng.EffectiveUciElo}" +
+            $"|sk={eng.EffectiveSkillLevel}";
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
+        return Convert.ToHexString(bytes).ToLowerInvariant();
     }
 
     internal static string ComputeCacheKey(string fen, bool brilliantMode, EngineOptions? engineOptions = null)
     {
-        var opts = engineOptions ?? EngineOptions.Default;
-        var input = $"{fen}|brilliant={(brilliantMode ? 1 : 0)}|d={opts.Depth}|mt={opts.MoveTimeMs}|pv={opts.MultiPv}";
+        var opts = (engineOptions ?? EngineOptions.Default).Clamp();
+        var isBullet = string.Equals(opts.Preset, EngineOptions.PresetBullet, StringComparison.Ordinal);
+        var input =
+            $"{fen}" +
+            $"|bullet={(isBullet ? 1 : 0)}" +
+            $"|threat=0" +
+            $"|brilliant={(!isBullet && brilliantMode ? 1 : 0)}" +
+            $"|d={opts.Depth}" +
+            $"|mt={opts.MoveTimeMs}" +
+            $"|pv={opts.MultiPv}" +
+            $"|ls={(opts.LimitStrength ? 1 : 0)}" +
+            $"|elo={opts.UciElo}" +
+            $"|sk={opts.SkillLevel}";
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }

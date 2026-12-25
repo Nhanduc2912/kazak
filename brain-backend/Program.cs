@@ -6,10 +6,13 @@ using Microsoft.Extensions.Logging.Console;
 
 var builder = WebApplication.CreateBuilder(args);
 
-if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]) &&
-    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
+var fallbackStartupUrl = Program.ResolveFallbackStartupUrl(
+    builder.Configuration["urls"],
+    Environment.GetEnvironmentVariable("ASPNETCORE_URLS"),
+    Program.ReadPersistedBackendPortSafe());
+if (!string.IsNullOrWhiteSpace(fallbackStartupUrl))
 {
-    builder.WebHost.UseUrls("http://localhost:5000");
+    builder.WebHost.UseUrls(fallbackStartupUrl);
 }
 
 // 1. Services
@@ -74,21 +77,30 @@ builder.Logging.AddFilter("BrainBackend", LogLevel.Debug);
 // 2. Build app
 var app = builder.Build();
 
-// Apply persisted engine options to Stockfish at startup so tuning survives restarts.
+// Apply persisted engine options via EffectiveAnalysisPolicy so BulletMode, SkillProfile, and tuning survive restarts.
 {
     var savedSettings = app.Services.GetRequiredService<SettingsService>().Get();
     var hasPersistedEngineOptions =
+        savedSettings.BulletMode ||
         !string.IsNullOrWhiteSpace(savedSettings.EnginePreset) ||
         savedSettings.EngineThreads.HasValue ||
         savedSettings.EngineHashMb.HasValue ||
         savedSettings.EngineDepth.HasValue ||
         savedSettings.EngineMoveTimeMs.HasValue ||
-        savedSettings.EngineMultiPv.HasValue;
+        savedSettings.EngineMultiPv.HasValue ||
+        !string.IsNullOrWhiteSpace(savedSettings.EngineSkillProfile) ||
+        savedSettings.EngineLimitStrength.HasValue ||
+        savedSettings.EngineUciElo.HasValue ||
+        savedSettings.EngineSkillLevel.HasValue;
 
     if (hasPersistedEngineOptions)
     {
         var stockfishSvc = app.Services.GetRequiredService<IStockfishService>();
-        var startupOptions = EngineOptions.FromSettings(savedSettings, stockfishSvc.GetActiveOptions());
+        var startupPolicy = EffectiveAnalysisPolicy.Resolve(
+            savedSettings,
+            BoardInteractionMode.Live,
+            stockfishSvc.GetActiveOptions());
+        var startupOptions = startupPolicy.EffectiveEngineOptions.ToEngineOptions();
         stockfishSvc.ApplyOptionsAsync(startupOptions).GetAwaiter().GetResult();
     }
 }
@@ -134,4 +146,49 @@ lifetime.ApplicationStopping.Register(() =>
 
 app.Run();
 
-public partial class Program { }
+public partial class Program
+{
+    internal static string? ResolveFallbackStartupUrl(
+        string? configuredUrls,
+        string? aspNetCoreUrlsEnv,
+        int? persistedBackendPort)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredUrls) ||
+            !string.IsNullOrWhiteSpace(aspNetCoreUrlsEnv))
+        {
+            return null;
+        }
+
+        var port = KazakSettings.NormalizeBackendPort(persistedBackendPort ?? KazakSettings.DefaultBackendPort);
+        return $"http://localhost:{port}";
+    }
+
+    internal static int ReadPersistedBackendPortSafe(string? settingsPath = null)
+    {
+        try
+        {
+            var path = string.IsNullOrWhiteSpace(settingsPath)
+                ? SettingsService.ResolveDefaultSettingsPath()
+                : settingsPath;
+            if (!File.Exists(path))
+                return KazakSettings.DefaultBackendPort;
+
+            var json = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(json))
+                return KazakSettings.DefaultBackendPort;
+
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("backendPort", out var prop) && prop.TryGetInt32(out var port))
+                return KazakSettings.NormalizeBackendPort(port);
+
+            if (doc.RootElement.TryGetProperty("BackendPort", out var pascalProp) && pascalProp.TryGetInt32(out var pascalPort))
+                return KazakSettings.NormalizeBackendPort(pascalPort);
+        }
+        catch
+        {
+            // Fall back cleanly to default port if settings file is missing, unreadable, or corrupt.
+        }
+
+        return KazakSettings.DefaultBackendPort;
+    }
+}
