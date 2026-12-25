@@ -22,9 +22,11 @@
 - Secondary ink: `#B4B9C6` (≥ 8.2:1)
 - Tertiary ink: `#9299A8` (≥ 5.5:1)
 
-### Desktop App (`desktop-app/Kazak.Desktop/App.axaml`)
-- **Dark**: Window `#0C0D11`, Card `#14161D`, Subtle `#1B1E27`, Border `#262B38`, Primary `#F4F5F7`, Muted `#98A0B2`.
-- **Light**: Window `#F5F4F0`, Card `#FFFFFF`, Subtle `#F0EEE8`, Border `#DDD9CE`, Primary `#14161C`, Muted `#596070`.
+### Desktop App (`desktop-app/Kazak.Desktop/App.axaml` — v1.5.0 Precision Chess Instrument App Shell)
+- **3-Zone App Shell**: Pinned command header (brand mark, `"● Sẵn sàng"` readiness chip, language/theme pills, Mini Hint & Review toolbar), scrollable primary workspace (hero eval gauge with 50% equilibrium tick, top-3 candidate lines, display controls, collapsible `"Nâng cao"` drawer), and pinned bottom footer bar with version stamp, live update status, and corner **"Reset to update"** button.
+- **Iconography & Interaction**: Consistent `StreamGeometry` vector `PathIcon` glyphs (zero emojis), `:focus-visible` keyboard focus rings, `Cursor="Hand"`, and subtle 150–220ms `BrushTransition` / `DoubleTransition` states.
+- **Dark**: Window `#0B0C10`, Header/Footer `#101218`, Card `#14161E`, Hero `#161923`, Subtle `#1C202B`, Border `#262B38`, Primary `#F5F6F8`, Muted `#939BB0`.
+- **Light**: Window `#F4F2EC`, Header `#FFFFFF`, Footer `#FAF9F5`, Card `#FFFFFF`, Subtle `#F2EFE8`, Border `#DFDBD0`, Primary `#14161D`, Muted `#596070`.
 
 ## Semantic Status
 - Ready / Online: `#22C55E` (Dark) / `#15803D` (Light)

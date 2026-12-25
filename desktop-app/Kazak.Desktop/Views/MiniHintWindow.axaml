@@ -5,7 +5,7 @@
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding L[MiniWindowTitle]}"
         Icon="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
-        Width="272"
+        Width="284"
         SizeToContent="Height"
         CanResize="False"
         Topmost="True"
@@ -18,104 +18,125 @@
   <Border Classes="mini-card"
           Classes.brilliant="{Binding HasBrilliantMove}"
           PointerPressed="OnDragPointerPressed">
-    <StackPanel Spacing="7">
-      <!-- Top Row -->
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Image Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
-                 Width="16"
-                 Height="16"
-                 VerticalAlignment="Center"
-                 RenderOptions.BitmapInterpolationMode="HighQuality" />
-          <Ellipse Classes="status-dot"
-                   Classes.online="{Binding IsHeaderStatusReady}"
-                   Classes.warning="{Binding IsHeaderStatusWarning}"
-                   Classes.error="{Binding IsHeaderStatusError}" />
-          <TextBlock Text="kazak"
-                     FontSize="11"
-                     FontWeight="Bold"
-                     Foreground="{DynamicResource MutedTextBrush}" />
-          <Border IsVisible="{Binding HasOpeningEco}"
-                  Background="{DynamicResource AccentTintBrush}"
-                  BorderBrush="{DynamicResource AccentBrush}"
-                  BorderThickness="1"
-                  CornerRadius="4"
-                  Padding="5,1"
-                  ToolTip.Tip="{Binding OpeningDisplayText}">
-            <TextBlock Text="{Binding OpeningEcoCode}"
-                       FontSize="10"
+    <StackPanel Spacing="0">
+      <!-- Top 2.5px Precision Accent Hairline -->
+      <Border Classes="hero-accent-strip"
+              Height="2.5"
+              Margin="14,0,14,0"
+              CornerRadius="0,0,2.5,2.5"
+              Classes.brilliant="{Binding HasBrilliantMove}" />
+
+      <StackPanel Spacing="8" Margin="12,9,12,11">
+        <!-- Top Row: Logo + Status + ECO + Brilliant + Vector Close -->
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Image Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
+                   Width="16"
+                   Height="16"
+                   VerticalAlignment="Center"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+            <Ellipse Classes="status-dot"
+                     Classes.online="{Binding IsHeaderStatusReady}"
+                     Classes.warning="{Binding IsHeaderStatusWarning}"
+                     Classes.error="{Binding IsHeaderStatusError}" />
+            <TextBlock Text="kazak"
+                       FontSize="11.5"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+            <Border IsVisible="{Binding HasOpeningEco}"
+                    Background="{DynamicResource AccentTintBrush}"
+                    BorderBrush="{DynamicResource AccentBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="5,1"
+                    ToolTip.Tip="{Binding OpeningDisplayText}">
+              <TextBlock Text="{Binding OpeningEcoCode}"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource AccentTextBrush}" />
+            </Border>
+            <Border IsVisible="{Binding HasBrilliantMove}"
+                    Background="{DynamicResource BrilliantBadgeFillBrush}"
+                    CornerRadius="4"
+                    Padding="5,1">
+              <TextBlock Text="!!"
+                         FontSize="10"
+                         FontWeight="Bold"
+                         Foreground="#FFFFFF" />
+            </Border>
+          </StackPanel>
+
+          <Button Grid.Column="1"
+                  Padding="5"
+                  MinHeight="22"
+                  MinWidth="22"
+                  CornerRadius="6"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Cursor="Hand"
+                  Foreground="{DynamicResource MutedTextBrush}"
+                  ToolTip.Tip="{Binding L[MiniCloseTooltip]}"
+                  AutomationProperties.Name="{Binding L[MiniCloseTooltip]}"
+                  Click="OnCloseClicked">
+            <PathIcon Data="{StaticResource IconClose}"
+                      Width="11"
+                      Height="11" />
+          </Button>
+        </Grid>
+
+        <!-- Primary Move & Tabular Eval Score -->
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <TextBlock IsVisible="{Binding HasAnalysis}"
+                       Text="{Binding BestMoveHintText}"
+                       FontSize="21"
                        FontWeight="Bold"
                        FontFamily="{StaticResource MonoFontFamily}"
-                       Foreground="{DynamicResource AccentBrush}" />
-          </Border>
-          <Border IsVisible="{Binding HasBrilliantMove}"
-                  Background="{DynamicResource BrilliantAccentBrush}"
-                  CornerRadius="4"
-                  Padding="5,1">
-            <TextBlock Text="!!"
-                       FontSize="10"
+                       Foreground="{DynamicResource PrimaryTextBrush}" />
+            <TextBlock IsVisible="{Binding HasBestMoveSan}"
+                       Classes="san-accent"
+                       Text="{Binding BestMoveSanText}"
+                       FontSize="15"
                        FontWeight="Bold"
-                       Foreground="#FFFFFF" />
-          </Border>
-        </StackPanel>
+                       VerticalAlignment="Center" />
+            <TextBlock IsVisible="{Binding !HasAnalysis}"
+                       Text="{Binding L[MiniWaiting]}"
+                       FontSize="12"
+                       Foreground="{DynamicResource MutedTextBrush}" />
+          </StackPanel>
 
-        <Button Grid.Column="1"
-                Content="×"
-                FontSize="14"
-                FontWeight="Bold"
-                Padding="6,0"
-                MinHeight="20"
-                MinWidth="22"
-                Background="Transparent"
-                BorderThickness="0"
-                Cursor="Hand"
-                Foreground="{DynamicResource MutedTextBrush}"
-                ToolTip.Tip="{Binding L[MiniCloseTooltip]}"
-                Click="OnCloseClicked" />
-      </Grid>
-
-      <!-- Move & Score -->
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <TextBlock IsVisible="{Binding HasAnalysis}"
-                     Text="{Binding BestMoveHintText}"
-                     FontSize="20"
+          <TextBlock Grid.Column="1"
+                     Text="{Binding EvalScoreText}"
+                     FontSize="16"
                      FontWeight="Bold"
                      FontFamily="{StaticResource MonoFontFamily}"
-                     Foreground="{DynamicResource PrimaryTextBrush}" />
-          <TextBlock IsVisible="{Binding HasBestMoveSan}"
-                     Classes="san-accent"
-                     Text="{Binding BestMoveSanText}"
-                     FontSize="14"
-                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource PrimaryTextBrush}"
                      VerticalAlignment="Center" />
-          <TextBlock IsVisible="{Binding !HasAnalysis}"
-                     Text="{Binding L[MiniWaiting]}"
-                     FontSize="12"
-                     Foreground="{DynamicResource MutedTextBrush}" />
-        </StackPanel>
+        </Grid>
 
-        <TextBlock Grid.Column="1"
-                   Text="{Binding EvalScoreText}"
-                   FontSize="16"
-                   FontWeight="Bold"
-                   FontFamily="{StaticResource MonoFontFamily}"
-                   Foreground="{DynamicResource PrimaryTextBrush}"
-                   VerticalAlignment="Center" />
-      </Grid>
-
-      <!-- Compact Eval Strip -->
-      <Border BorderBrush="{DynamicResource CardBorderBrush}"
-              BorderThickness="1"
-              CornerRadius="4"
-              ClipToBounds="True">
-        <ProgressBar Classes="eval-bar"
-                     Height="6"
-                     MinHeight="6"
-                     Minimum="0"
-                     Maximum="100"
-                     Value="{Binding WhiteAdvantagePercent}" />
-      </Border>
+        <!-- Compact Eval Gauge with Center Tick -->
+        <Grid>
+          <Border BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="4"
+                  ClipToBounds="True">
+            <ProgressBar Classes="eval-bar"
+                         Height="6"
+                         MinHeight="6"
+                         Minimum="0"
+                         Maximum="100"
+                         Value="{Binding WhiteAdvantagePercent}" />
+          </Border>
+          <Border Width="1.5"
+                  Height="9"
+                  CornerRadius="1"
+                  Background="{DynamicResource EvalTickBrush}"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsHitTestVisible="False" />
+        </Grid>
+      </StackPanel>
     </StackPanel>
   </Border>
 </Window>

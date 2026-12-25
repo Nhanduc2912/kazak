@@ -3,7 +3,7 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v1.4.0` (`main`)
+- **Current Release**: `v1.5.0` (`main`)
 - **Download Page**: `https://nhanduc2912.github.io/kazak/`
 - **Planning & QA Docs**:
   - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
@@ -47,6 +47,14 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 - [x] **Cross-Platform Desktop Packaging**: Optional Avalonia desktop launcher support (`--app`, `--fallback-lite`, TTY+GUI menu) in Bash 3.2+ `START_HERE.sh` (keeping Lite terminal mode as default), optional desktop build in `setup_linux.sh`, cross-platform icons/fonts in `Kazak.Desktop`, and 3-OS CI matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`).
 - Test suite expanded to **310 tests** (`BrainBackend.Tests`: 248, `Kazak.Desktop.Tests`: 62).
 
+### v1.4.0 — Native Windows Installer & Zero-Script Onboarding
+- [x] **Inno Setup 6 Per-User Installer (`installer/windows/kazak.iss`)**: Zero-UAC `kazak-Setup-v*-win-x64.exe` with pure C# first-run Stockfish 17 provisioning (`StockfishProvisionerService`), writable `%LOCALAPPDATA%\kazak\` data dir, and 1-click Chrome Extension onboarding.
+- [x] **Official GitHub Pages Download Site (`site/index.html`)**: Bilingual VI/EN landing page dynamically linking latest release artifacts.
+
+### v1.5.0 — 1-Click In-App Auto-Updater & Desktop UI Redesign
+- [x] **In-App Auto-Updater (`Reset to update`)**: Corner button in `Kazak.Desktop` checking GitHub Releases, downloading `kazak-Setup-v*-win-x64.exe` into `%TEMP%` with PE/HTTPS verification, and running `/SILENT /CLOSEAPPLICATIONS` in-place while preserving `%LOCALAPPDATA%\kazak\` settings and Stockfish 17.
+- [x] **Precision Chess Instrument UI Redesign (`ui-ux-pro-max`)**: Full 3-zone Avalonia App Shell redesign with vector SVG `PathIcon` iconography, smooth transitions, keyboard focus rings, hero evaluation gauge with equilibrium marker, unified segmented preset selector, and elevated Game Review KPI cards while preserving all existing features.
+
 ---
 
 ## Immediate Next Actions
@@ -59,7 +67,7 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 
 ---
 
-## Strategic Backlog (`v1.4.0+`)
+## Strategic Backlog (`v1.5.0+`)
 
 See [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md) (Section 4) for full design details:
 

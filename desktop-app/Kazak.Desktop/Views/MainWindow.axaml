@@ -6,109 +6,260 @@
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding L[AppTitle]}"
         Icon="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
-        Width="480"
-        Height="720"
-        MinWidth="430"
-        MinHeight="560"
+        Width="500"
+        Height="760"
+        MinWidth="440"
+        MinHeight="580"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource PrimaryTextBrush}"
         WindowStartupLocation="CenterScreen">
 
-  <DockPanel Margin="16,14,16,14" LastChildFill="True">
-    <!-- Compact Top Header: Brand + Single-Line Status Pill ("● Sẵn sàng") + Utility Controls -->
-    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
-          <Image Grid.Column="0"
-                 Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
-                 Width="28"
-                 Height="28"
-                 VerticalAlignment="Center"
-                 RenderOptions.BitmapInterpolationMode="HighQuality" />
-          <TextBlock Grid.Column="1"
-                     Text="kazak"
-                     FontSize="19"
-                     FontWeight="Bold"
-                     VerticalAlignment="Center"
-                     Foreground="{DynamicResource PrimaryTextBrush}" />
+  <DockPanel LastChildFill="True">
+    <!-- ZONE 1: Pinned Command Header (Brand + Collapsed Status Chip + Theme/Lang + Quick Actions) -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource HeaderSurfaceBrush}"
+            BorderBrush="{DynamicResource DividerBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="16,12,16,12">
+      <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+            <!-- Brand Reticle Mark -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SubtleSurfaceBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="4"
+                    VerticalAlignment="Center">
+              <Image Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
+                     Width="22"
+                     Height="22"
+                     RenderOptions.BitmapInterpolationMode="HighQuality" />
+            </Border>
 
-          <!-- Single-line collapsed readiness indicator ("● Sẵn sàng" when all green) -->
-          <Button Grid.Column="2"
-                  Classes="status-chip"
-                  Classes.ready="{Binding IsHeaderStatusReady}"
-                  Classes.warning="{Binding IsHeaderStatusWarning}"
-                  Classes.error="{Binding IsHeaderStatusError}"
-                  Command="{Binding ToggleAdvancedCommand}"
-                  ToolTip.Tip="{Binding L[HeaderStatusTooltip]}"
-                  HorizontalAlignment="Left"
-                  VerticalAlignment="Center">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalAlignment="Center">
-              <Ellipse Grid.Column="0"
-                       Classes="status-dot"
-                       Classes.online="{Binding IsHeaderStatusReady}"
-                       Classes.warning="{Binding IsHeaderStatusWarning}"
-                       Classes.error="{Binding IsHeaderStatusError}"
-                       VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1"
-                         Text="{Binding HeaderStatusText}"
-                         FontSize="11"
-                         FontWeight="SemiBold"
-                         TextTrimming="CharacterEllipsis"
+            <TextBlock Grid.Column="1"
+                       Text="kazak"
+                       FontSize="19"
+                       FontWeight="Bold"
+                       LetterSpacing="-0.3"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource PrimaryTextBrush}" />
+
+            <!-- Collapsed Single-Line Readiness Chip ("● Sẵn sàng" when all green) -->
+            <Button Grid.Column="2"
+                    Classes="status-chip"
+                    Classes.ready="{Binding IsHeaderStatusReady}"
+                    Classes.warning="{Binding IsHeaderStatusWarning}"
+                    Classes.error="{Binding IsHeaderStatusError}"
+                    Command="{Binding ToggleAdvancedCommand}"
+                    ToolTip.Tip="{Binding L[HeaderStatusTooltip]}"
+                    AutomationProperties.Name="{Binding HeaderStatusText}"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalAlignment="Center">
+                <Ellipse Grid.Column="0"
+                         Classes="status-dot"
+                         Classes.online="{Binding IsHeaderStatusReady}"
+                         Classes.warning="{Binding IsHeaderStatusWarning}"
+                         Classes.error="{Binding IsHeaderStatusError}"
                          VerticalAlignment="Center" />
-            </Grid>
-          </Button>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding HeaderStatusText}"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+          </Grid>
+
+          <!-- Language & Theme Utility Pills with Crisp Vector Icons -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="pill"
+                    Command="{Binding ToggleLanguageCommand}"
+                    ToolTip.Tip="{Binding L[LanguageTooltip]}"
+                    AutomationProperties.Name="{Binding L[LanguageTooltip]}">
+              <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconGlobe}"
+                          Width="12"
+                          Height="12"
+                          Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding LanguageSwitchLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Classes="pill"
+                    Command="{Binding ToggleThemeCommand}"
+                    ToolTip.Tip="{Binding L[ThemeTooltip]}"
+                    AutomationProperties.Name="{Binding L[ThemeTooltip]}">
+              <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <PathIcon IsVisible="{Binding IsDarkTheme}"
+                          Data="{StaticResource IconMoon}"
+                          Width="12"
+                          Height="12"
+                          Foreground="{DynamicResource MutedTextBrush}" />
+                <PathIcon IsVisible="{Binding IsLightTheme}"
+                          Data="{StaticResource IconSun}"
+                          Width="12"
+                          Height="12"
+                          Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding ThemeSwitchLabel}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
         </Grid>
 
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Button Classes="pill"
-                  Command="{Binding ToggleLanguageCommand}"
-                  Content="{Binding LanguageSwitchLabel}"
-                  ToolTip.Tip="{Binding L[LanguageTooltip]}" />
-          <Button Classes="pill"
-                  Command="{Binding ToggleThemeCommand}"
-                  Content="{Binding ThemeSwitchLabel}"
-                  ToolTip.Tip="{Binding L[ThemeTooltip]}" />
-        </StackPanel>
-      </Grid>
+        <!-- 1-Click Quick Action Strip (Mini Hint + Passive Game Review) -->
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+          <Button Grid.Column="0"
+                  Classes="toolbar-btn"
+                  Classes.active="{Binding IsMiniWindowOpen}"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Command="{Binding ToggleMiniWindowCommand}"
+                  ToolTip.Tip="{Binding L[MiniWindowTooltip]}"
+                  AutomationProperties.Name="{Binding L[MiniWindowButton]}">
+            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <PathIcon Data="{StaticResource IconFloatWindow}"
+                        Width="13"
+                        Height="13"
+                        Foreground="{DynamicResource SecondaryTextBrush}" />
+              <TextBlock Text="{Binding L[MiniWindowButton]}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
 
-      <!-- Quick Action Strip (always 1-click, uncluttered) -->
-      <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-        <Button Grid.Column="0"
-                Classes="toolbar-btn"
-                Classes.active="{Binding IsMiniWindowOpen}"
-                HorizontalAlignment="Stretch"
-                HorizontalContentAlignment="Center"
-                Command="{Binding ToggleMiniWindowCommand}"
-                Content="{Binding L[MiniWindowButton]}"
-                ToolTip.Tip="{Binding L[MiniWindowTooltip]}" />
-        <Button Grid.Column="1"
-                Classes="toolbar-btn"
-                Classes.active="{Binding IsReviewPanelOpen}"
-                HorizontalAlignment="Stretch"
-                HorizontalContentAlignment="Center"
-                Command="{Binding ToggleReviewPanelCommand}"
-                Content="{Binding L[BtnReview]}"
-                ToolTip.Tip="{Binding L[ReviewTooltip]}" />
-      </Grid>
-    </StackPanel>
+          <Button Grid.Column="1"
+                  Classes="toolbar-btn"
+                  Classes.active="{Binding IsReviewPanelOpen}"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Command="{Binding ToggleReviewPanelCommand}"
+                  ToolTip.Tip="{Binding L[ReviewTooltip]}"
+                  AutomationProperties.Name="{Binding L[BtnReview]}">
+            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <PathIcon Data="{StaticResource IconReviewChart}"
+                        Width="13"
+                        Height="13"
+                        Foreground="{DynamicResource SecondaryTextBrush}" />
+              <TextBlock Text="{Binding L[BtnReview]}" VerticalAlignment="Center" />
+              <Border IsVisible="{Binding HasReviewMovesBadge}"
+                      Background="{DynamicResource AccentTintBrush}"
+                      BorderBrush="{DynamicResource AccentBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="999"
+                      Padding="6,1"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding ReviewBadgeCountText}"
+                           FontSize="10"
+                           FontWeight="Bold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource AccentTextBrush}" />
+              </Border>
+            </StackPanel>
+          </Button>
+        </Grid>
+      </StackPanel>
+    </Border>
 
-    <!-- Scrollable Main Dashboard -->
-    <ScrollViewer x:Name="MainScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="12" Margin="0,0,8,4">
+    <!-- ZONE 3: Pinned Bottom Status & Corner "Reset to update" Footer Bar -->
+    <Border DockPanel.Dock="Bottom"
+            Background="{DynamicResource FooterSurfaceBrush}"
+            BorderBrush="{DynamicResource DividerBrush}"
+            BorderThickness="0,1,0,0">
+      <StackPanel Spacing="0">
+        <!-- Non-shifting 3px inline download progress bar -->
+        <ProgressBar IsVisible="{Binding ShowUpdateProgressBar}"
+                     Minimum="0"
+                     Maximum="100"
+                     Height="3"
+                     MinHeight="3"
+                     CornerRadius="0"
+                     IsIndeterminate="{Binding IsUpdateProgressIndeterminate}"
+                     Value="{Binding UpdateDownloadProgress}"
+                     Foreground="{DynamicResource AccentBrush}"
+                     Background="{DynamicResource SubtleSurfaceBrush}" />
 
-        <!-- 0. First-Run Stockfish Provisioning Banner -->
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="16,8,16,9">
+          <!-- Left: Version stamp & live update status feedback -->
+          <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SubtleSurfaceBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="6,2"
+                    VerticalAlignment="Center">
+              <TextBlock Text="{Binding CurrentAppVersionText}"
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource MutedTextBrush}" />
+            </Border>
+
+            <TextBlock Grid.Column="1"
+                       IsVisible="{Binding ShowUpdateStatusText}"
+                       Text="{Binding UpdateStatusText}"
+                       FontSize="11"
+                       Foreground="{DynamicResource MutedTextBrush}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       ToolTip.Tip="{Binding UpdateStatusText}" />
+          </Grid>
+
+          <!-- Bottom-Right Corner: 1-Click "Reset to update" Button -->
+          <Button Grid.Column="1"
+                  Classes="update-btn"
+                  Classes.available="{Binding IsUpdateAvailable}"
+                  Classes.error="{Binding HasUpdateError}"
+                  IsEnabled="{Binding CanTriggerResetToUpdate}"
+                  Command="{Binding ResetToUpdateCommand}"
+                  ToolTip.Tip="{Binding L[ResetToUpdateTooltip]}"
+                  AutomationProperties.Name="{Binding UpdateButtonText}"
+                  VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Ellipse IsVisible="{Binding IsUpdateAvailable}"
+                       Width="6"
+                       Height="6"
+                       Fill="#FFFFFF"
+                       VerticalAlignment="Center" />
+              <PathIcon Data="{StaticResource IconRefresh}"
+                        Width="12"
+                        Height="12"
+                        VerticalAlignment="Center" />
+              <TextBlock Text="{Binding UpdateButtonText}"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- ZONE 2: Scrollable Analysis & Control Workspace -->
+    <ScrollViewer x:Name="MainScrollViewer"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12" Margin="16,14,16,14">
+
+        <!-- 0. First-Run Stockfish 17 Provisioning Banner -->
         <Border Classes="card"
                 IsVisible="{Binding ShowProvisioningBanner}"
                 BorderBrush="{DynamicResource AccentBrush}">
-          <StackPanel Spacing="8">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBlock Grid.Column="0"
+          <StackPanel Spacing="9">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <Border Grid.Column="0" Classes="icon-badge">
+                <PathIcon Data="{StaticResource IconDownload}"
+                          Width="14"
+                          Height="14"
+                          Foreground="{DynamicResource AccentTextBrush}" />
+              </Border>
+              <TextBlock Grid.Column="1"
                          Text="{Binding ProvisioningStatusText}"
                          FontSize="13"
                          FontWeight="SemiBold"
                          TextWrapping="Wrap"
                          VerticalAlignment="Center" />
-              <Button Grid.Column="1"
+              <Button Grid.Column="2"
                       Classes="pill"
                       IsVisible="{Binding HasProvisioningError}"
                       Command="{Binding RetryProvisionStockfishCommand}"
@@ -118,7 +269,7 @@
             <ProgressBar IsVisible="{Binding IsProvisioningStockfish}"
                          Minimum="0"
                          Maximum="100"
-                         Height="8"
+                         Height="7"
                          CornerRadius="4"
                          IsIndeterminate="{Binding IsProvisioningIndeterminate}"
                          Value="{Binding ProvisioningProgress}"
@@ -127,7 +278,7 @@
 
             <TextBlock IsVisible="{Binding HasProvisioningError}"
                        Text="{Binding ProvisioningErrorText}"
-                       FontSize="11"
+                       FontSize="11.5"
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource DangerTextBrush}" />
           </StackPanel>
@@ -140,7 +291,7 @@
           <StackPanel Spacing="10">
             <StackPanel Spacing="3">
               <TextBlock Text="{Binding L[ConnectionIssueTitle]}"
-                         FontSize="13"
+                         FontSize="13.5"
                          FontWeight="SemiBold"
                          Foreground="{DynamicResource PrimaryTextBrush}" />
               <TextBlock Text="{Binding ConnectionIssueSummaryText}"
@@ -149,17 +300,19 @@
                          Foreground="{DynamicResource MutedTextBrush}" />
             </StackPanel>
 
-            <!-- Compact 3-Subsystem Diagnostics (human-friendly labels, no localhost:5000 or raw Backend jargon) -->
+            <!-- 3-Subsystem Status Tiles (human-friendly copy, zero technical jargon) -->
             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
               <Border Grid.Column="0"
                       Background="{DynamicResource SubtleSurfaceBrush}"
-                      CornerRadius="8"
-                      Padding="9,7">
-                <StackPanel Spacing="3">
+                      BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="10"
+                      Padding="10,8">
+                <StackPanel Spacing="4">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Ellipse Classes="status-dot" Classes.online="{Binding IsBackendOnline}" />
                     <TextBlock Text="{Binding L[StatusServiceLabel]}"
-                               FontSize="10"
+                               FontSize="10.5"
                                Foreground="{DynamicResource MutedTextBrush}"
                                TextTrimming="CharacterEllipsis" />
                   </StackPanel>
@@ -172,13 +325,15 @@
 
               <Border Grid.Column="1"
                       Background="{DynamicResource SubtleSurfaceBrush}"
-                      CornerRadius="8"
-                      Padding="9,7">
-                <StackPanel Spacing="3">
+                      BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="10"
+                      Padding="10,8">
+                <StackPanel Spacing="4">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Ellipse Classes="status-dot" Classes.online="{Binding IsStockfishAlive}" />
                     <TextBlock Text="{Binding L[StatusStockfish]}"
-                               FontSize="10"
+                               FontSize="10.5"
                                Foreground="{DynamicResource MutedTextBrush}" />
                   </StackPanel>
                   <TextBlock Text="{Binding StockfishStatusLabel}"
@@ -190,13 +345,15 @@
 
               <Border Grid.Column="2"
                       Background="{DynamicResource SubtleSurfaceBrush}"
-                      CornerRadius="8"
-                      Padding="9,7">
-                <StackPanel Spacing="3">
+                      BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="10"
+                      Padding="10,8">
+                <StackPanel Spacing="4">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <Ellipse Classes="status-dot" Classes.online="{Binding IsExtensionConnected}" />
                     <TextBlock Text="{Binding L[StatusExtension]}"
-                               FontSize="10"
+                               FontSize="10.5"
                                Foreground="{DynamicResource MutedTextBrush}" />
                   </StackPanel>
                   <TextBlock Text="{Binding ExtensionStatusLabel}"
@@ -207,19 +364,23 @@
               </Border>
             </Grid>
 
-            <!-- Recovery Start Button when local service is offline -->
+            <!-- Recovery Start Button -->
             <Button Classes="primary"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
                     IsVisible="{Binding CanStartBackend}"
-                    Command="{Binding StartBackendCommand}"
-                    Content="{Binding L[BtnStartService]}" />
+                    Command="{Binding StartBackendCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconPlay}" Width="12" Height="12" />
+                <TextBlock Text="{Binding L[BtnStartService]}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
 
-            <!-- 1-Click Chrome Extension Onboarding (when Extension is disconnected) -->
+            <!-- 1-Click Chrome Extension Onboarding -->
             <StackPanel Spacing="8" IsVisible="{Binding ShowExtensionOnboarding}">
-              <Separator Background="{DynamicResource CardBorderBrush}" Height="1" />
+              <Separator Background="{DynamicResource DividerBrush}" Height="1" />
               <TextBlock Text="{Binding L[ExtensionOnboardingHint]}"
-                         FontSize="11"
+                         FontSize="11.5"
                          TextWrapping="Wrap"
                          Foreground="{DynamicResource MutedTextBrush}" />
               <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
@@ -227,280 +388,370 @@
                         Classes="pill"
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Center"
-                        Command="{Binding OpenExtensionFolderCommand}"
-                        Content="{Binding L[BtnOpenExtensionFolder]}" />
+                        Command="{Binding OpenExtensionFolderCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconFolder}" Width="12" Height="12" Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Text="{Binding L[BtnOpenExtensionFolder]}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
                 <Button Grid.Column="1"
                         Classes="pill"
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Center"
-                        Command="{Binding CopyExtensionsUrlCommand}"
-                        Content="{Binding L[BtnCopyExtensionsUrl]}" />
+                        Command="{Binding CopyExtensionsUrlCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconCopy}" Width="12" Height="12" Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Text="{Binding L[BtnCopyExtensionsUrl]}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
               </Grid>
               <TextBlock IsVisible="{Binding HasExtensionActionNotice}"
                          Text="{Binding ExtensionActionNotice}"
-                         FontSize="11"
+                         FontSize="11.5"
                          TextWrapping="Wrap"
-                         Foreground="{DynamicResource AccentBrush}" />
+                         Foreground="{DynamicResource AccentTextBrush}" />
             </StackPanel>
           </StackPanel>
         </Border>
 
-        <!-- 2. Prime Focus: Live Evaluation + Best Move + Top-3 Moves (zero technical clutter like d16) -->
-        <Border Classes="card">
-          <StackPanel Spacing="12">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBlock Grid.Column="0"
-                         Text="{Binding L[SectionEval]}"
-                         FontSize="13"
-                         FontWeight="SemiBold"
-                         Foreground="{DynamicResource MutedTextBrush}"
-                         VerticalAlignment="Center" />
-              <Border Grid.Column="1"
+        <!-- 2. HERO INSTRUMENT CARD: Live Evaluation Gauge + Opening ECO + Best Move + Top-3 Lines -->
+        <Border Classes="hero-card" Classes.brilliant="{Binding HasBrilliantMove}">
+          <StackPanel Spacing="0">
+            <!-- Top 3px Precision Accent Hairline (Crimson default / Purple on Brilliant !!) -->
+            <Border Classes="hero-accent-strip" Classes.brilliant="{Binding HasBrilliantMove}" />
+
+            <StackPanel Spacing="12" Margin="15,13,15,15">
+              <!-- Section Title & Classification Badge -->
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding L[SectionEval]}"
+                             FontSize="12.5"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                </StackPanel>
+
+                <Border Grid.Column="1"
+                        Background="{DynamicResource SubtleSurfaceBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="999"
+                        Padding="9,3">
+                  <TextBlock Text="{Binding ClassificationText}"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource PrimaryTextBrush}" />
+                </Border>
+              </Grid>
+
+              <!-- ECO Opening Strip -->
+              <Border IsVisible="{Binding HasOpening}"
                       Background="{DynamicResource SubtleSurfaceBrush}"
                       BorderBrush="{DynamicResource CardBorderBrush}"
                       BorderThickness="1"
-                      CornerRadius="6"
-                      Padding="8,3">
-                <TextBlock Text="{Binding ClassificationText}"
-                           FontSize="11"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource PrimaryTextBrush}" />
-              </Border>
-            </Grid>
-
-            <!-- Opening Book / ECO Pill -->
-            <Border IsVisible="{Binding HasOpening}"
-                    Background="{DynamicResource SubtleSurfaceBrush}"
-                    BorderBrush="{DynamicResource CardBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="9,6"
-                    ToolTip.Tip="{Binding OpeningDisplayText}">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                <Border Grid.Column="0"
-                        IsVisible="{Binding HasOpeningEco}"
-                        Background="{DynamicResource AccentTintBrush}"
-                        BorderBrush="{DynamicResource AccentBrush}"
-                        BorderThickness="1"
-                        CornerRadius="4"
-                        Padding="6,1"
-                        VerticalAlignment="Center">
-                  <TextBlock Text="{Binding OpeningEcoCode}"
-                             FontSize="11"
-                             FontWeight="Bold"
-                             FontFamily="{StaticResource MonoFontFamily}"
-                             Foreground="{DynamicResource AccentBrush}" />
-                </Border>
-                <TextBlock Grid.Column="1"
-                           Text="{Binding OpeningName}"
-                           FontSize="12"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource PrimaryTextBrush}"
-                           TextTrimming="CharacterEllipsis"
-                           VerticalAlignment="Center" />
-                <TextBlock Grid.Column="2"
-                           Text="{Binding OpeningBookStatusLabel}"
-                           FontSize="10"
-                           Foreground="{DynamicResource MutedTextBrush}"
-                           VerticalAlignment="Center" />
-              </Grid>
-            </Border>
-
-            <!-- Eval Bar & Tabular Score -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-              <Border Grid.Column="0"
-                      BorderBrush="{DynamicResource CardBorderBrush}"
-                      BorderThickness="1"
-                      CornerRadius="8"
-                      ClipToBounds="True"
-                      VerticalAlignment="Center">
-                <ProgressBar Classes="eval-bar"
-                             Minimum="0"
-                             Maximum="100"
-                             Value="{Binding WhiteAdvantagePercent}" />
-              </Border>
-              <TextBlock Grid.Column="1"
-                         Text="{Binding EvalScoreText}"
-                         FontSize="22"
-                         FontWeight="Bold"
-                         FontFamily="{StaticResource MonoFontFamily}"
-                         MinWidth="68"
-                         TextAlignment="Right"
-                         VerticalAlignment="Center" />
-            </Grid>
-
-            <!-- Hero Best Move / Brilliant Box -->
-            <Border Classes="hint-box"
-                    Classes.brilliant="{Binding HasBrilliantMove}"
-                    IsVisible="{Binding HasAnalysis}">
-              <StackPanel Spacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <TextBlock Text="{Binding L[CompactHintLabel]}"
-                             FontSize="11"
+                      CornerRadius="9"
+                      Padding="9,6"
+                      ToolTip.Tip="{Binding OpeningDisplayText}">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7">
+                  <PathIcon Grid.Column="0"
+                            Data="{StaticResource IconBook}"
+                            Width="12"
+                            Height="12"
+                            Foreground="{DynamicResource MutedTextBrush}"
+                            VerticalAlignment="Center" />
+                  <Border Grid.Column="1"
+                          IsVisible="{Binding HasOpeningEco}"
+                          Background="{DynamicResource AccentTintBrush}"
+                          BorderBrush="{DynamicResource AccentBorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="5"
+                          Padding="6,1"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding OpeningEcoCode}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource AccentTextBrush}" />
+                  </Border>
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding OpeningName}"
+                             FontSize="12"
                              FontWeight="SemiBold"
+                             Foreground="{DynamicResource PrimaryTextBrush}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="3"
+                             Text="{Binding OpeningBookStatusLabel}"
+                             FontSize="10.5"
                              Foreground="{DynamicResource MutedTextBrush}"
                              VerticalAlignment="Center" />
-                  <Border IsVisible="{Binding HasBrilliantMove}"
-                          Background="{DynamicResource BrilliantAccentBrush}"
-                          CornerRadius="4"
-                          Padding="6,1">
-                    <TextBlock Text="{Binding L[BrilliantBadge]}"
-                               FontSize="10"
-                               FontWeight="Bold"
-                               Foreground="#FFFFFF" />
-                  </Border>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding BestMoveHintText}"
-                             FontSize="22"
-                             FontWeight="Bold"
-                             FontFamily="{StaticResource MonoFontFamily}" />
-                  <TextBlock IsVisible="{Binding HasBestMoveSan}"
-                             Classes="san-accent"
-                             Text="{Binding BestMoveSanText}"
-                             FontSize="16"
+                </Grid>
+              </Border>
+
+              <!-- Evaluation Bar with 50% Center Equilibrium Tick + Tabular Score -->
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                <StackPanel Grid.Column="0" Spacing="5" VerticalAlignment="Center">
+                  <Grid>
+                    <Border BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            ClipToBounds="True">
+                      <ProgressBar Classes="eval-bar"
+                                   Minimum="0"
+                                   Maximum="100"
+                                   Value="{Binding WhiteAdvantagePercent}" />
+                    </Border>
+                    <!-- 50% Equilibrium Marker -->
+                    <Border Width="2"
+                            Height="18"
+                            CornerRadius="1"
+                            Background="{DynamicResource EvalTickBrush}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False" />
+                  </Grid>
+                  <TextBlock IsVisible="{Binding HasAnalysis}"
+                             Text="{Binding EvalAdvantageLabel}"
+                             FontSize="10.5"
                              FontWeight="SemiBold"
-                             VerticalAlignment="Center" />
+                             Foreground="{DynamicResource MutedTextBrush}" />
                 </StackPanel>
+
+                <TextBlock Grid.Column="1"
+                           Text="{Binding EvalScoreText}"
+                           FontSize="24"
+                           FontWeight="Bold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           MinWidth="74"
+                           TextAlignment="Right"
+                           VerticalAlignment="Center" />
+              </Grid>
+
+              <!-- Focal Best Move / Brilliant Display -->
+              <Border Classes="hint-box"
+                      Classes.brilliant="{Binding HasBrilliantMove}"
+                      IsVisible="{Binding HasAnalysis}">
+                <StackPanel Spacing="4">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <TextBlock Text="{Binding L[CompactHintLabel]}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               VerticalAlignment="Center" />
+                    <Border IsVisible="{Binding HasBrilliantMove}"
+                            Background="{DynamicResource BrilliantBadgeFillBrush}"
+                            CornerRadius="5"
+                            Padding="6,1.5">
+                      <TextBlock Text="{Binding L[BrilliantBadge]}"
+                                 FontSize="10"
+                                 FontWeight="Bold"
+                                 Foreground="#FFFFFF" />
+                    </Border>
+                  </StackPanel>
+
+                  <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding BestMoveHintText}"
+                               FontSize="24"
+                               FontWeight="Bold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               LetterSpacing="-0.4" />
+                    <TextBlock IsVisible="{Binding HasBestMoveSan}"
+                               Classes="san-accent"
+                               Text="{Binding BestMoveSanText}"
+                               FontSize="17"
+                               FontWeight="Bold"
+                               VerticalAlignment="Center" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- Waiting Empty State -->
+              <Border IsVisible="{Binding !HasAnalysis}"
+                      Background="{DynamicResource SubtleSurfaceBrush}"
+                      BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="10"
+                      Padding="14,12">
+                <TextBlock Text="{Binding L[NoAnalysisYet]}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+              </Border>
+
+              <!-- Top-3 Candidate Lines -->
+              <StackPanel Spacing="6" IsVisible="{Binding HasAnalysis}">
+                <TextBlock Text="{Binding L[TopLinesHeader]}"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+
+                <ItemsControl ItemsSource="{Binding TopPvLines}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Spacing="6" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PvLineViewModel">
+                      <Border Classes="pv-row"
+                              Classes.top-line="{Binding IsTopLine}"
+                              Classes.brilliant="{Binding IsBrilliant}">
+                        <Grid ColumnDefinitions="32,*,Auto" ColumnSpacing="8">
+                          <Border Grid.Column="0"
+                                  Background="{DynamicResource CardBackgroundBrush}"
+                                  BorderBrush="{DynamicResource CardBorderBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="6"
+                                  Padding="4,2"
+                                  VerticalAlignment="Center">
+                            <TextBlock Text="{Binding RankLabel}"
+                                       FontSize="11"
+                                       FontWeight="Bold"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       HorizontalAlignment="Center" />
+                          </Border>
+
+                          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding MoveText}"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       FontFamily="{StaticResource MonoFontFamily}" />
+                            <TextBlock IsVisible="{Binding HasSan}"
+                                       Text="{Binding SanText}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" />
+                            <Border IsVisible="{Binding IsBrilliant}"
+                                    Background="{DynamicResource BrilliantBadgeFillBrush}"
+                                    CornerRadius="4"
+                                    Padding="5,1"
+                                    VerticalAlignment="Center">
+                              <TextBlock Text="!!"
+                                         FontSize="10"
+                                         FontWeight="Bold"
+                                         Foreground="#FFFFFF" />
+                            </Border>
+                          </StackPanel>
+
+                          <Border Grid.Column="2"
+                                  Background="{DynamicResource CardBackgroundBrush}"
+                                  BorderBrush="{DynamicResource CardBorderBrush}"
+                                  BorderThickness="1"
+                                  CornerRadius="6"
+                                  Padding="8,3"
+                                  MinWidth="58"
+                                  VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ScoreText}"
+                                       FontSize="12.5"
+                                       FontWeight="Bold"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       TextAlignment="Right" />
+                          </Border>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
               </StackPanel>
-            </Border>
-
-            <!-- Waiting State -->
-            <Border IsVisible="{Binding !HasAnalysis}"
-                    Background="{DynamicResource SubtleSurfaceBrush}"
-                    CornerRadius="8"
-                    Padding="12,10">
-              <TextBlock Text="{Binding L[NoAnalysisYet]}"
-                         FontSize="12"
-                         TextWrapping="Wrap"
-                         Foreground="{DynamicResource MutedTextBrush}" />
-            </Border>
-
-            <!-- Top-3 Candidate Moves (clean, scannable, without d16 technical noise) -->
-            <ItemsControl ItemsSource="{Binding TopPvLines}" IsVisible="{Binding HasAnalysis}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Spacing="6" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:PvLineViewModel">
-                  <Border Classes="pv-row" Classes.brilliant="{Binding IsBrilliant}">
-                    <Grid ColumnDefinitions="30,*,Auto" ColumnSpacing="8">
-                      <TextBlock Grid.Column="0"
-                                 Text="{Binding RankLabel}"
-                                 FontSize="12"
-                                 FontWeight="Bold"
-                                 FontFamily="{StaticResource MonoFontFamily}"
-                                 Foreground="{DynamicResource MutedTextBrush}"
-                                 VerticalAlignment="Center" />
-                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding MoveText}"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   FontFamily="{StaticResource MonoFontFamily}" />
-                        <TextBlock IsVisible="{Binding HasSan}"
-                                   Text="{Binding SanText}"
-                                   FontSize="13"
-                                   Foreground="{DynamicResource MutedTextBrush}" />
-                        <Border IsVisible="{Binding IsBrilliant}"
-                                Background="{DynamicResource BrilliantAccentBrush}"
-                                CornerRadius="4"
-                                Padding="5,1"
-                                VerticalAlignment="Center">
-                          <TextBlock Text="!!"
-                                     FontSize="10"
-                                     FontWeight="Bold"
-                                     Foreground="#FFFFFF" />
-                        </Border>
-                      </StackPanel>
-                      <TextBlock Grid.Column="2"
-                                 Text="{Binding ScoreText}"
-                                 FontSize="13"
-                                 FontWeight="Bold"
-                                 FontFamily="{StaticResource MonoFontFamily}"
-                                 MinWidth="54"
-                                 TextAlignment="Right"
-                                 VerticalAlignment="Center" />
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            </StackPanel>
           </StackPanel>
         </Border>
 
         <!-- 3. Passive Post-Game Review Summary Drawer -->
         <controls:GameReviewPanel IsVisible="{Binding IsReviewPanelOpen}" />
 
-        <!-- 4. Player-Facing Display & Hint Controls (clean language, no MultiPV or Debug Log clutter) -->
+        <!-- 4. Player-Facing Display & Hint Controls (with crisp micro-icons for rapid scanning) -->
         <Border Classes="card">
-          <StackPanel Spacing="10">
+          <StackPanel Spacing="11">
             <TextBlock Text="{Binding L[SectionSettings]}"
-                       FontSize="13"
+                       FontSize="12.5"
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource MutedTextBrush}" />
 
             <!-- Show Move Arrows -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
+              <Border Grid.Column="0" Classes="icon-badge" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconArrowMove}"
+                          Width="14"
+                          Height="14"
+                          Foreground="{DynamicResource SecondaryTextBrush}" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="{Binding L[ToggleShowArrows]}" FontSize="13" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding L[ToggleShowArrowsDesc]}"
-                           FontSize="11"
+                           FontSize="11.5"
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
               </StackPanel>
-              <ToggleSwitch Grid.Column="1"
+              <ToggleSwitch Grid.Column="2"
                             IsChecked="{Binding ShowArrows, Mode=TwoWay}"
                             OnContent=""
                             OffContent=""
                             VerticalAlignment="Center" />
             </Grid>
 
-            <Separator Background="{DynamicResource CardBorderBrush}" Height="1" Margin="0,1" />
+            <Separator Background="{DynamicResource DividerBrush}" Height="1" />
 
             <!-- Best Move Only -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
+              <Border Grid.Column="0" Classes="icon-badge" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconTarget}"
+                          Width="14"
+                          Height="14"
+                          Foreground="{DynamicResource SecondaryTextBrush}" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="{Binding L[ToggleBestMoveOnly]}" FontSize="13" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding L[ToggleBestMoveOnlyDesc]}"
-                           FontSize="11"
+                           FontSize="11.5"
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
               </StackPanel>
-              <ToggleSwitch Grid.Column="1"
+              <ToggleSwitch Grid.Column="2"
                             IsChecked="{Binding BestMoveOnly, Mode=TwoWay}"
                             OnContent=""
                             OffContent=""
                             VerticalAlignment="Center" />
             </Grid>
 
-            <Separator Background="{DynamicResource CardBorderBrush}" Height="1" Margin="0,1" />
+            <Separator Background="{DynamicResource DividerBrush}" Height="1" />
 
             <!-- Compact Hint Mode -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
+              <Border Grid.Column="0" Classes="icon-badge" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconCompactBox}"
+                          Width="14"
+                          Height="14"
+                          Foreground="{DynamicResource SecondaryTextBrush}" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="{Binding L[ToggleCompactHint]}" FontSize="13" FontWeight="SemiBold" />
                 <TextBlock Text="{Binding L[ToggleCompactHintDesc]}"
-                           FontSize="11"
+                           FontSize="11.5"
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
               </StackPanel>
-              <ToggleSwitch Grid.Column="1"
+              <ToggleSwitch Grid.Column="2"
                             IsChecked="{Binding CompactHint, Mode=TwoWay}"
                             OnContent=""
                             OffContent=""
                             VerticalAlignment="Center" />
             </Grid>
 
-            <Separator Background="{DynamicResource CardBorderBrush}" Height="1" Margin="0,1" />
+            <Separator Background="{DynamicResource DividerBrush}" Height="1" />
 
             <!-- Brilliant Search Mode -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
+              <Border Grid.Column="0" Classes="icon-badge brilliant" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconSparkle}"
+                          Width="14"
+                          Height="14"
+                          Foreground="{DynamicResource BrilliantAccentBrush}" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <TextBlock Text="{Binding L[ToggleBrilliantMode]}" FontSize="13" FontWeight="SemiBold" />
-                  <Border Background="{DynamicResource BrilliantAccentBrush}"
+                  <Border Background="{DynamicResource BrilliantBadgeFillBrush}"
                           CornerRadius="4"
                           Padding="5,1"
                           VerticalAlignment="Center">
@@ -508,32 +759,45 @@
                   </Border>
                 </StackPanel>
                 <TextBlock Text="{Binding L[ToggleBrilliantModeDesc]}"
-                           FontSize="11"
+                           FontSize="11.5"
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource MutedTextBrush}" />
               </StackPanel>
-              <ToggleSwitch Grid.Column="1"
+              <ToggleSwitch Grid.Column="2"
                             IsChecked="{Binding BrilliantMode, Mode=TwoWay}"
                             OnContent=""
                             OffContent=""
                             VerticalAlignment="Center" />
             </Grid>
 
-            <TextBlock IsVisible="{Binding HasSettingsSyncMessage}"
-                       Text="{Binding SettingsSyncMessage}"
-                       FontSize="11"
-                       TextWrapping="Wrap"
-                       Foreground="{DynamicResource WarningTextBrush}" />
+            <Border IsVisible="{Binding HasSettingsSyncMessage}"
+                    Background="{DynamicResource StatusWarningBgBrush}"
+                    BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="10,7">
+              <TextBlock Text="{Binding SettingsSyncMessage}"
+                         FontSize="11.5"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource WarningTextBrush}" />
+            </Border>
           </StackPanel>
         </Border>
 
-        <!-- 5. Collapsible "Nâng cao" (Advanced) Section: Stockfish tuning, MultiPV, d16, localhost:5000, Backend controls & Debug Log -->
+        <!-- 5. Collapsible "Nâng cao" (Advanced) Drawer: Telemetry, Engine Tuning, Backend Controls & Debug Log -->
         <Border x:Name="AdvancedSectionCard" Classes="card">
           <StackPanel Spacing="12">
             <Button Classes="accordion-header"
-                    Command="{Binding ToggleAdvancedCommand}">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                    Command="{Binding ToggleAdvancedCommand}"
+                    AutomationProperties.Name="{Binding L[SectionAdvanced]}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="icon-badge" VerticalAlignment="Center">
+                  <PathIcon Data="{StaticResource IconSliders}"
+                            Width="14"
+                            Height="14"
+                            Foreground="{DynamicResource SecondaryTextBrush}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                   <TextBlock Text="{Binding L[SectionAdvanced]}"
                              FontSize="13"
                              FontWeight="SemiBold"
@@ -544,11 +808,11 @@
                              TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <Border Grid.Column="1"
+                <Border Grid.Column="2"
                         Background="{DynamicResource SubtleSurfaceBrush}"
                         BorderBrush="{DynamicResource CardBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="6"
+                        CornerRadius="7"
                         Padding="8,4"
                         VerticalAlignment="Center">
                   <TextBlock Text="{Binding AdvancedExpandChevron}"
@@ -560,9 +824,9 @@
             </Button>
 
             <StackPanel Spacing="14" IsVisible="{Binding IsAdvancedExpanded}">
-              <Separator Background="{DynamicResource CardBorderBrush}" Height="1" />
+              <Separator Background="{DynamicResource DividerBrush}" Height="1" />
 
-              <!-- 5a. Technical Diagnostics (localhost:5000, d16, MultiPV) -->
+              <!-- 5a. Technical Telemetry (localhost:5000, d16, MultiPV) -->
               <StackPanel Spacing="8">
                 <TextBlock Text="{Binding L[AdvancedTelemetryLabel]}"
                            FontSize="12"
@@ -571,15 +835,15 @@
                 <Border Background="{DynamicResource SubtleSurfaceBrush}"
                         BorderBrush="{DynamicResource CardBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="10,8">
-                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                        CornerRadius="10"
+                        Padding="11,9">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
                     <StackPanel Grid.Column="0" Spacing="2">
                       <TextBlock Text="{Binding L[AdvancedServerLabel]}"
                                  FontSize="10"
                                  Foreground="{DynamicResource MutedTextBrush}" />
                       <TextBlock Text="{Binding BackendUrl}"
-                                 FontSize="11"
+                                 FontSize="11.5"
                                  FontWeight="SemiBold"
                                  FontFamily="{StaticResource MonoFontFamily}"
                                  TextTrimming="CharacterEllipsis" />
@@ -589,17 +853,17 @@
                                  FontSize="10"
                                  Foreground="{DynamicResource MutedTextBrush}" />
                       <TextBlock Text="{Binding CurrentDepthBadgeText}"
-                                 FontSize="11"
+                                 FontSize="11.5"
                                  FontWeight="Bold"
                                  FontFamily="{StaticResource MonoFontFamily}"
-                                 Foreground="{DynamicResource AccentBrush}" />
+                                 Foreground="{DynamicResource AccentTextBrush}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Spacing="2">
                       <TextBlock Text="{Binding L[AdvancedLinesLabel]}"
                                  FontSize="10"
                                  Foreground="{DynamicResource MutedTextBrush}" />
                       <TextBlock Text="{Binding ActiveMultiPvText}"
-                                 FontSize="11"
+                                 FontSize="11.5"
                                  FontWeight="Bold"
                                  FontFamily="{StaticResource MonoFontFamily}" />
                     </StackPanel>
@@ -607,15 +871,15 @@
                 </Border>
               </StackPanel>
 
-              <Separator Background="{DynamicResource CardBorderBrush}" Height="1" />
+              <Separator Background="{DynamicResource DividerBrush}" Height="1" />
 
-              <!-- 5b. Stockfish Engine Tuning (Preset, Threads, Hash MB, Depth d12/d16, MoveTime, MultiPV) -->
+              <!-- 5b. Stockfish Engine Tuning -->
               <controls:EngineSettingsCard IsExpanded="True" />
 
-              <Separator Background="{DynamicResource CardBorderBrush}" Height="1" />
+              <Separator Background="{DynamicResource DividerBrush}" Height="1" />
 
               <!-- 5c. Backend Lifecycle & Connection Diagnostics -->
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="9">
                 <TextBlock Text="{Binding L[AdvancedBackendSection]}"
                            FontSize="12"
                            FontWeight="SemiBold"
@@ -624,13 +888,15 @@
                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
                   <Border Grid.Column="0"
                           Background="{DynamicResource SubtleSurfaceBrush}"
-                          CornerRadius="8"
-                          Padding="9,7">
+                          BorderBrush="{DynamicResource CardBorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="9"
+                          Padding="9,8">
                     <StackPanel Spacing="3">
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <Ellipse Classes="status-dot" Classes.online="{Binding IsBackendOnline}" />
                         <TextBlock Text="{Binding L[StatusBackend]}"
-                                   FontSize="10"
+                                   FontSize="10.5"
                                    Foreground="{DynamicResource MutedTextBrush}" />
                       </StackPanel>
                       <TextBlock Text="{Binding BackendStatusLabel}"
@@ -642,13 +908,15 @@
 
                   <Border Grid.Column="1"
                           Background="{DynamicResource SubtleSurfaceBrush}"
-                          CornerRadius="8"
-                          Padding="9,7">
+                          BorderBrush="{DynamicResource CardBorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="9"
+                          Padding="9,8">
                     <StackPanel Spacing="3">
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <Ellipse Classes="status-dot" Classes.online="{Binding IsStockfishAlive}" />
                         <TextBlock Text="{Binding L[StatusStockfish]}"
-                                   FontSize="10"
+                                   FontSize="10.5"
                                    Foreground="{DynamicResource MutedTextBrush}" />
                       </StackPanel>
                       <TextBlock Text="{Binding StockfishStatusLabel}"
@@ -660,13 +928,15 @@
 
                   <Border Grid.Column="2"
                           Background="{DynamicResource SubtleSurfaceBrush}"
-                          CornerRadius="8"
-                          Padding="9,7">
+                          BorderBrush="{DynamicResource CardBorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="9"
+                          Padding="9,8">
                     <StackPanel Spacing="3">
                       <StackPanel Orientation="Horizontal" Spacing="6">
                         <Ellipse Classes="status-dot" Classes.online="{Binding IsExtensionConnected}" />
                         <TextBlock Text="{Binding L[StatusExtension]}"
-                                   FontSize="10"
+                                   FontSize="10.5"
                                    Foreground="{DynamicResource MutedTextBrush}" />
                       </StackPanel>
                       <TextBlock Text="{Binding ExtensionStatusLabel}"
@@ -683,15 +953,23 @@
                           HorizontalAlignment="Stretch"
                           HorizontalContentAlignment="Center"
                           IsEnabled="{Binding CanStartBackend}"
-                          Command="{Binding StartBackendCommand}"
-                          Content="{Binding L[BtnStartBackend]}" />
+                          Command="{Binding StartBackendCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <PathIcon Data="{StaticResource IconPlay}" Width="11" Height="11" />
+                      <TextBlock Text="{Binding L[BtnStartBackend]}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
                   <Button Grid.Column="1"
                           Classes="danger"
                           HorizontalAlignment="Stretch"
                           HorizontalContentAlignment="Center"
                           IsEnabled="{Binding CanStopBackend}"
-                          Command="{Binding StopBackendCommand}"
-                          Content="{Binding L[BtnStopBackend]}" />
+                          Command="{Binding StopBackendCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <PathIcon Data="{StaticResource IconStop}" Width="11" Height="11" />
+                      <TextBlock Text="{Binding L[BtnStopBackend]}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
                 </Grid>
 
                 <TextBlock IsVisible="{Binding IsAttachedExternal}"
@@ -701,52 +979,66 @@
                            Foreground="{DynamicResource MutedTextBrush}" />
               </StackPanel>
 
-              <Separator Background="{DynamicResource CardBorderBrush}" Height="1" />
+              <Separator Background="{DynamicResource DividerBrush}" Height="1" />
 
-              <!-- 5d. Debug Log Toggle & Viewer -->
-              <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                  <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding L[ToggleDebugLog]}" FontSize="12" FontWeight="SemiBold" />
+              <!-- 5d. Debug Log Toggle & Terminal Console Frame -->
+              <StackPanel Spacing="9">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="icon-badge" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconTerminal}"
+                              Width="14"
+                              Height="14"
+                              Foreground="{DynamicResource SecondaryTextBrush}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding L[ToggleDebugLog]}" FontSize="12.5" FontWeight="SemiBold" />
                     <TextBlock Text="{Binding L[ToggleDebugLogDesc]}"
                                FontSize="11"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource MutedTextBrush}" />
                   </StackPanel>
-                  <ToggleSwitch Grid.Column="1"
+                  <ToggleSwitch Grid.Column="2"
                                 IsChecked="{Binding DebugLog, Mode=TwoWay}"
                                 OnContent=""
                                 OffContent=""
                                 VerticalAlignment="Center" />
                 </Grid>
 
-                <StackPanel Spacing="6" IsVisible="{Binding DebugLog}">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0"
-                               Text="{Binding L[SectionDebugLog]}"
-                               FontSize="11"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource MutedTextBrush}"
-                               VerticalAlignment="Center" />
-                    <Button Grid.Column="1"
-                            Classes="pill"
-                            Command="{Binding ClearLogCommand}"
-                            Content="{Binding L[BtnClearLog]}" />
-                  </Grid>
+                <Border IsVisible="{Binding DebugLog}"
+                        Background="{DynamicResource LogBackgroundBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        ClipToBounds="True">
+                  <StackPanel Spacing="0">
+                    <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="10,6">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding L[SectionDebugLog]}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Classes="pill"
+                                Padding="8,3"
+                                MinHeight="24"
+                                FontSize="11"
+                                Command="{Binding ClearLogCommand}"
+                                Content="{Binding L[BtnClearLog]}" />
+                      </Grid>
+                    </Border>
 
-                  <Border Background="{DynamicResource LogBackgroundBrush}"
-                          BorderBrush="{DynamicResource CardBorderBrush}"
-                          BorderThickness="1"
-                          CornerRadius="8"
-                          Padding="8"
-                          Height="160">
-                    <Grid>
+                    <Grid Height="164" Margin="9">
                       <TextBlock IsVisible="{Binding !HasLogLines}"
                                  Text="{Binding L[LogEmpty]}"
                                  FontSize="11"
                                  FontFamily="{StaticResource MonoFontFamily}"
                                  Foreground="{DynamicResource MutedTextBrush}"
-                                 Margin="4" />
+                                 Margin="2" />
                       <ScrollViewer x:Name="LogScrollViewer"
                                     IsVisible="{Binding HasLogLines}"
                                     VerticalScrollBarVisibility="Auto"
@@ -758,8 +1050,8 @@
                                              TextWrapping="NoWrap" />
                       </ScrollViewer>
                     </Grid>
-                  </Border>
-                </StackPanel>
+                  </StackPanel>
+                </Border>
               </StackPanel>
             </StackPanel>
           </StackPanel>

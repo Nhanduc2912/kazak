@@ -5,6 +5,16 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-25
+
+### Added
+- **1-Click In-App Auto-Updater (`Reset to update`) in `Kazak.Desktop`**:
+  - Added `AppUpdaterService` (`IAppUpdaterService`) querying `https://api.github.com/repos/Nhanduc2912/kazak/releases/latest`, performing semantic version comparison, streaming `kazak-Setup-v*-win-x64.exe` into `%TEMP%` with trusted HTTPS domain & post-redirect validation, `Content-Length` integrity checks, PE (`MZ`) executable verification, and `SHA256SUMS.txt` cryptographic digest verification.
+  - Added a pinned bottom-right **"Reset to update" / "Reset để cập nhật"** button in the Desktop App Shell footer with non-blocking startup update detection, inline download progress bar, clean owned-backend teardown, and in-place Inno Setup execution (`/SILENT /CLOSEAPPLICATIONS`, preserving `%LOCALAPPDATA%\kazak\` settings and Stockfish 17 without uninstalling), plus automatic post-silent-upgrade relaunch in `installer/windows/kazak.iss` (`skipifnotsilent`).
+- **Full `ui-ux-pro-max` Precision Chess Instrument Desktop UI Redesign (`Kazak.Desktop`)**:
+  - Redesigned `MainWindow`, `MiniHintWindow`, `EngineSettingsCard`, `GameReviewPanel`, and `App.axaml` into a structured 3-zone App Shell (pinned command header, scrollable analysis workspace, pinned status & update footer) retaining 100% of existing features.
+  - Added a unified crisp vector SVG `StreamGeometry` icon set (`PathIcon`, zero emojis), smooth `BrushTransition`/`DoubleTransition` micro-interactions, visible `:focus-visible` keyboard focus rings, hero evaluation gauge with 50% equilibrium marker, unified segmented Stockfish preset control, terminal-framed Debug Log console, and elevated KPI review cards in both Dark and Light themes (WCAG AA contrast).
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

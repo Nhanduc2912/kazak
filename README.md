@@ -23,7 +23,7 @@ A lean, local-first real-time chess assistant built on **.NET 9**, **Stockfish 1
 | Gói tải / Package | Tệp phát hành / Artifact | Ghi chú / Notes |
 |---|---|---|
 | **Windows Installer (`.exe`)** *(Khuyên dùng / Recommended)* | `kazak-Setup-v*-win-x64.exe` | **Không cần `.bat`/`.ps1` hay `.NET SDK`**, không cần quyền Admin. Cài đặt 1 chạm, mở app lần đầu sẽ tự tải Stockfish 17 (có AVX2/non-AVX2 fallback) và hỗ trợ nạp Chrome Extension ngay trong app. |
-| **Windows Portable (`.zip`)** | `kazak-v*-win-x64.zip` | Bản giải nén chạy ngay (self-contained) gồm `Kazak.Desktop.exe`, `backend\BrainBackend.exe`, và `chrome-extension\`. |
+| **Windows Portable (`.zip`)** | `kazak-v*-win-x64-portable.zip` | Bản giải nén chạy ngay (self-contained) gồm `Kazak.Desktop.exe`, `backend\BrainBackend.exe`, và `chrome-extension\`. |
 | **Chrome Extension (`.zip`)** | `kazak-v*-chrome-extension.zip` | Tiện ích Manifest V3 cho Chess.com & Lichess (đã đi kèm sẵn trong gói Windows). |
 | **Linux / macOS (`.tar.gz`)** | `kazak-v*-linux-x64.tar.gz` / `kazak-v*-osx-arm64.tar.gz` | Gói tự chứa cho Linux x64 và macOS Apple Silicon (ARM64) gồm Desktop App, Backend và launcher gọn nhẹ. |
 
@@ -53,8 +53,10 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 - Chạy không tương tác / CI: `START_HERE.bat --non-interactive` (hoặc `CI=true`) mặc định vào **Lite** trừ khi truyền thêm `--app`.
 - Linux & macOS (`START_HERE.sh`) giữ luồng terminal-only gọn nhẹ.
 
-### Tính năng nổi bật của ứng dụng Desktop (v1.3.0+)
+### Tính năng nổi bật của ứng dụng Desktop (v1.5.0)
 
+- **Cập nhật 1-Click trong ứng dụng (`Reset để cập nhật` / `Reset to update`)**: Nút cập nhật cố định ở góc dưới tự kiểm tra GitHub Releases (`releases/latest`), đối chiếu toàn vẹn **SHA-256** với `SHA256SUMS.txt`, và chạy cài đè không cần gỡ bản cũ (giữ nguyên toàn bộ cài đặt & Stockfish 17 trong `%LOCALAPPDATA%\kazak\`).
+- **Giao diện tối giản & tập trung vào ván cờ**: Khi mọi thành phần đều xanh, trạng thái thu gọn thành một pill **`● Sẵn sàng`** ở header (chỉ tự mở rộng khi có lỗi); toàn bộ chi tiết kỹ thuật (`localhost:5000`, `Backend`, `MultiPV`, độ sâu, tinh chỉnh Stockfish, Debug Log) được xếp gọn trong mục **`Nâng cao`**.
 - **Cài đặt Stockfish 17 tự động ngay lần đầu (C# First-Run Setup)**: Khi mở ứng dụng lần đầu, `Kazak.Desktop` tự phát hiện CPU (AVX2 / non-AVX2) và tải Stockfish 17 chính thức về `%LOCALAPPDATA%\kazak\Engine` mà không cần chạy script `.ps1`/`.bat`, đồng thời tích hợp hướng dẫn nạp Chrome Extension 1-click.
 - **Tinh chỉnh Engine trực tiếp (Engine Settings)**: Chuyển đổi nhanh các preset (`Fast` / `Balanced` / `Deep` / `Custom`) hoặc tùy chỉnh `Threads`, `Hash MB`, `Depth`, `MoveTime ms`, `MultiPV` ngay trong app và đồng bộ trực tiếp tới Stockfish qua UCI `setoption`.
 - **Sách khai cuộc ECO nhúng sẵn (1.101 khai cuộc A00–E99)**: Nhận diện khai cuộc theo thời gian thực (`<15ms`), hiển thị đồng bộ trên tiêu đề Desktop App, cửa sổ Mini Hint luôn nổi và hộp gợi ý ngoài bàn cờ của Chrome Extension.

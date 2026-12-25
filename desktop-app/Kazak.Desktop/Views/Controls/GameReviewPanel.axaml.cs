@@ -50,6 +50,27 @@ public partial class GameReviewPanel : UserControl
         }
 
         FenCopied?.Invoke(fen);
+
+        // Brief localized visual confirmation on the copy button without shifting layout.
+        if (button.Content is StackPanel panel &&
+            panel.Children.OfType<TextBlock>().LastOrDefault() is { } label)
+        {
+            var original = label.Text;
+            var feedback = ResolveCopiedFeedback();
+            label.Text = feedback;
+            await Task.Delay(1400);
+            if (label.Text == feedback)
+            {
+                label.Text = original;
+            }
+        }
+    }
+
+    private string ResolveCopiedFeedback()
+    {
+        if (DataContext is ViewModels.MainWindowViewModel vm)
+            return vm.L["FenCopiedFeedback"];
+        return "Copied";
     }
 }
 

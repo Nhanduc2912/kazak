@@ -141,7 +141,26 @@ public sealed class LocalizationService : ObservableObject
             ["BtnOpenExtensionFolder"] = "Mở thư mục Extension",
             ["BtnCopyExtensionsUrl"] = "Copy chrome://extensions/",
             ["ExtensionUrlCopiedNotice"] = "Đã sao chép chrome://extensions/ — dán vào thanh địa chỉ Chrome.",
-            ["ExtensionFolderMissingNotice"] = "Không tìm thấy thư mục chrome-extension."
+            ["ExtensionFolderMissingNotice"] = "Không tìm thấy thư mục chrome-extension.",
+
+            ["BtnResetToUpdate"] = "Reset để cập nhật",
+            ["BtnResetToUpdateChecking"] = "Đang kiểm tra...",
+            ["BtnResetToUpdateDownloading"] = "Đang tải...",
+            ["BtnResetToUpdateInstalling"] = "Đang cập nhật...",
+            ["ResetToUpdateTooltip"] = "Kiểm tra & cập nhật kazak mới nhất trực tiếp (giữ nguyên cài đặt và Stockfish 17)",
+            ["UpdateStatusChecking"] = "Đang kiểm tra bản mới...",
+            ["UpdateStatusUpToDate"] = "Đang dùng bản mới nhất",
+            ["UpdateStatusAvailable"] = "Có bản mới",
+            ["UpdateStatusDownloading"] = "Đang tải bản cài đặt...",
+            ["UpdateStatusLaunching"] = "Đang cập nhật & khởi động lại...",
+            ["UpdateStatusOpenedRelease"] = "Đã mở trang tải bản mới",
+            ["UpdateStatusError"] = "Không thể kiểm tra cập nhật",
+            ["UpdateStatusNoInstaller"] = "Không tìm thấy bộ cài Windows",
+            ["TopLinesHeader"] = "Top 3 nhánh đề xuất",
+            ["HeroEvalBalanced"] = "Cân bằng",
+            ["HeroEvalWhiteEdge"] = "Trắng ưu thế",
+            ["HeroEvalBlackEdge"] = "Đen ưu thế",
+            ["FenCopiedFeedback"] = "Đã chép"
         });
 
     private static readonly IReadOnlyDictionary<string, string> EnStrings = new ReadOnlyDictionary<string, string>(
@@ -276,7 +295,26 @@ public sealed class LocalizationService : ObservableObject
             ["BtnOpenExtensionFolder"] = "Open Extension Folder",
             ["BtnCopyExtensionsUrl"] = "Copy chrome://extensions/",
             ["ExtensionUrlCopiedNotice"] = "Copied chrome://extensions/ — paste it into Chrome's address bar.",
-            ["ExtensionFolderMissingNotice"] = "Could not find the chrome-extension folder."
+            ["ExtensionFolderMissingNotice"] = "Could not find the chrome-extension folder.",
+
+            ["BtnResetToUpdate"] = "Reset to update",
+            ["BtnResetToUpdateChecking"] = "Checking...",
+            ["BtnResetToUpdateDownloading"] = "Downloading...",
+            ["BtnResetToUpdateInstalling"] = "Updating...",
+            ["ResetToUpdateTooltip"] = "Check & install the latest kazak release in-place (preserves settings and Stockfish 17)",
+            ["UpdateStatusChecking"] = "Checking for updates...",
+            ["UpdateStatusUpToDate"] = "Up to date",
+            ["UpdateStatusAvailable"] = "Update ready",
+            ["UpdateStatusDownloading"] = "Downloading installer...",
+            ["UpdateStatusLaunching"] = "Updating & restarting...",
+            ["UpdateStatusOpenedRelease"] = "Opened release download page",
+            ["UpdateStatusError"] = "Update check failed",
+            ["UpdateStatusNoInstaller"] = "Windows installer not found",
+            ["TopLinesHeader"] = "Top 3 Candidate Lines",
+            ["HeroEvalBalanced"] = "Equal",
+            ["HeroEvalWhiteEdge"] = "White edge",
+            ["HeroEvalBlackEdge"] = "Black edge",
+            ["FenCopiedFeedback"] = "Copied"
         });
 
     private string _language = "vi";

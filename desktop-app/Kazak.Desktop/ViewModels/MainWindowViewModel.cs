@@ -25,13 +25,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IBackendProcessManager _processManager;
     private readonly IStockfishProvisioner _stockfishProvisioner;
     private readonly bool _ownsProvisioner;
+    private readonly IAppUpdaterService _appUpdater;
+    private readonly bool _ownsUpdater;
     private readonly AppStartupOptions _options;
     private readonly Action<Action> _marshalToUi;
     private readonly Action<string>? _onThemeChanged;
     private readonly Action<string> _openFolder;
     private readonly Func<string, Task> _copyToClipboard;
+    private readonly Action _requestAppShutdown;
+    private readonly bool _autoCheckUpdatesOnStartup;
     private readonly SemaphoreSlim _settingsSaveLock = new(1, 1);
     private readonly SemaphoreSlim _provisionLock = new(1, 1);
+    private readonly SemaphoreSlim _updateLock = new(1, 1);
     private readonly TimeSpan _pollInterval;
     private readonly TimeSpan _engineDebounceDelay;
     private readonly object _debounceGate = new();
@@ -39,6 +44,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _pollCts;
     private Task? _pollTask;
     private CancellationTokenSource? _engineDebounceCts;
+    private readonly CancellationTokenSource _lifetimeCts = new();
+    private CancellationTokenSource? _silentUpdateCts;
+    private CancellationTokenSource? _updateCts;
+    private int _isManualUpdateInFlight;
+    private UpdateCheckResult? _cachedUpdateCheck;
     private bool _isApplyingRemoteSettings;
     private bool _isApplyingPreset;
     private bool _hasLoadedRemoteSettings;
@@ -59,7 +69,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         TimeSpan? engineDebounceDelay = null,
         IStockfishProvisioner? stockfishProvisioner = null,
         Action<string>? openFolder = null,
-        Func<string, Task>? copyToClipboard = null)
+        Func<string, Task>? copyToClipboard = null,
+        IAppUpdaterService? appUpdater = null,
+        Action? requestAppShutdown = null,
+        bool autoCheckUpdatesOnStartup = false)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
@@ -74,11 +87,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _stockfishProvisioner = new StockfishProvisionerService();
             _ownsProvisioner = true;
         }
+        if (appUpdater != null)
+        {
+            _appUpdater = appUpdater;
+            _ownsUpdater = false;
+        }
+        else
+        {
+            _appUpdater = new AppUpdaterService();
+            _ownsUpdater = true;
+        }
         L = localization ?? new LocalizationService();
         _marshalToUi = marshalToUi ?? (action => action());
         _onThemeChanged = onThemeChanged;
         _openFolder = openFolder ?? OpenFolderInOsFileManager;
         _copyToClipboard = copyToClipboard ?? CopyTextToAvaloniaClipboardAsync;
+        _requestAppShutdown = requestAppShutdown ?? RequestDesktopAppShutdown;
+        _autoCheckUpdatesOnStartup = autoCheckUpdatesOnStartup;
         _pollInterval = pollInterval ?? TimeSpan.FromMilliseconds(750);
         _engineDebounceDelay = engineDebounceDelay ?? TimeSpan.FromMilliseconds(300);
 
@@ -322,6 +347,93 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string EngineThreadsHintText =>
         $"{L["EngineThreadsRecommendedPrefix"]} {MaxRecommendedThreads} {L["EngineThreadsUnit"]}";
 
+    // --- In-App Auto-Updater (v1.5.0: corner "Reset to update") ---
+
+    [ObservableProperty]
+    private bool _isCheckingForUpdate;
+
+    [ObservableProperty]
+    private bool _isDownloadingUpdate;
+
+    [ObservableProperty]
+    private bool _isInstallingUpdate;
+
+    [ObservableProperty]
+    private bool _isUpdateAvailable;
+
+    [ObservableProperty]
+    private bool _isUpToDate;
+
+    [ObservableProperty]
+    private bool _hasUpdateError;
+
+    [ObservableProperty]
+    private bool _hasOpenedReleasePage;
+
+    [ObservableProperty]
+    private string _availableUpdateVersion = string.Empty;
+
+    [ObservableProperty]
+    private double _updateDownloadProgress;
+
+    [ObservableProperty]
+    private bool _isUpdateProgressIndeterminate = true;
+
+    [ObservableProperty]
+    private string _updateErrorDetail = string.Empty;
+
+    public string CurrentAppVersionText => $"v{_appUpdater.CurrentVersion}";
+
+    public bool CanTriggerResetToUpdate => !IsCheckingForUpdate && !IsDownloadingUpdate && !IsInstallingUpdate;
+
+    public bool ShowUpdateProgressBar => IsDownloadingUpdate;
+
+    public string UpdateButtonText
+    {
+        get
+        {
+            if (IsCheckingForUpdate)
+                return L["BtnResetToUpdateChecking"];
+            if (IsDownloadingUpdate)
+            {
+                return !IsUpdateProgressIndeterminate && UpdateDownloadProgress > 0
+                    ? $"{L["BtnResetToUpdateDownloading"]} {Math.Round(UpdateDownloadProgress):0}%"
+                    : L["BtnResetToUpdateDownloading"];
+            }
+            if (IsInstallingUpdate)
+                return L["BtnResetToUpdateInstalling"];
+            if (IsUpdateAvailable && !string.IsNullOrWhiteSpace(AvailableUpdateVersion))
+                return $"{L["BtnResetToUpdate"]} · v{AvailableUpdateVersion}";
+            return L["BtnResetToUpdate"];
+        }
+    }
+
+    public string UpdateStatusText
+    {
+        get
+        {
+            if (IsCheckingForUpdate)
+                return L["UpdateStatusChecking"];
+            if (IsDownloadingUpdate)
+                return L["UpdateStatusDownloading"];
+            if (IsInstallingUpdate)
+                return L["UpdateStatusLaunching"];
+            if (HasUpdateError)
+                return string.IsNullOrWhiteSpace(UpdateErrorDetail)
+                    ? L["UpdateStatusError"]
+                    : $"{L["UpdateStatusError"]}: {UpdateErrorDetail}";
+            if (HasOpenedReleasePage)
+                return L["UpdateStatusOpenedRelease"];
+            if (IsUpdateAvailable && !string.IsNullOrWhiteSpace(AvailableUpdateVersion))
+                return L["UpdateStatusAvailable"];
+            if (IsUpToDate)
+                return L["UpdateStatusUpToDate"];
+            return string.Empty;
+        }
+    }
+
+    public bool ShowUpdateStatusText => !string.IsNullOrWhiteSpace(UpdateStatusText);
+
     // --- Analysis / Eval / Compact Hint ---
 
     [ObservableProperty]
@@ -332,6 +444,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private double _whiteAdvantagePercent = 50.0;
+
+    public string EvalAdvantageLabel
+    {
+        get
+        {
+            if (!HasAnalysis)
+                return string.Empty;
+            if (WhiteAdvantagePercent >= 54.0)
+                return L["HeroEvalWhiteEdge"];
+            if (WhiteAdvantagePercent <= 46.0)
+                return L["HeroEvalBlackEdge"];
+            return L["HeroEvalBalanced"];
+        }
+    }
 
     [ObservableProperty]
     private string _classificationText = string.Empty;
@@ -406,6 +532,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool IsReviewCurrentScope => !IsReviewLastScope;
     public bool IsReviewLastScope => string.Equals(ReviewScope, "last", StringComparison.OrdinalIgnoreCase) && HasLastReview;
     public bool HasLastReview => LastReview != null && LastReview.UserMovesCount > 0;
+    public bool HasReviewMovesBadge => CurrentReview != null && CurrentReview.UserMovesCount > 0;
+    public string ReviewBadgeCountText =>
+        CurrentReview != null ? CurrentReview.UserMovesCount.ToString(CultureInfo.InvariantCulture) : "0";
     public GameReviewSummary? ActiveReview => IsReviewLastScope ? LastReview : CurrentReview;
     public bool HasActiveReviewMoves => ActiveReview != null && ActiveReview.UserMovesCount > 0;
     public string ActiveReviewAccuracyText =>
@@ -451,6 +580,320 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         await PollOnceAsync(cancellationToken).ConfigureAwait(false);
         StartPolling();
+
+        if (_autoCheckUpdatesOnStartup)
+        {
+            _ = CheckForUpdatesSilentlyAsync();
+        }
+    }
+
+    public async Task CheckForUpdatesSilentlyAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed)
+            return;
+
+        CancellationTokenSource? linkedCts = null;
+        var lockAcquired = false;
+        try
+        {
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeCts.Token);
+            if (!await _updateLock.WaitAsync(0, linkedCts.Token).ConfigureAwait(false))
+                return;
+            lockAcquired = true;
+            _silentUpdateCts = linkedCts;
+
+            var result = await _appUpdater.CheckForUpdateAsync(linkedCts.Token).ConfigureAwait(false);
+            if (!result.Success || _disposed || linkedCts.IsCancellationRequested)
+                return;
+
+            _marshalToUi(() =>
+            {
+                if (_disposed)
+                    return;
+                _cachedUpdateCheck = result;
+                IsUpdateAvailable = result.IsUpdateAvailable;
+                AvailableUpdateVersion = result.IsUpdateAvailable && !string.IsNullOrWhiteSpace(result.LatestVersion)
+                    ? result.LatestVersion
+                    : string.Empty;
+                IsUpToDate = !result.IsUpdateAvailable;
+                HasUpdateError = false;
+                UpdateErrorDetail = string.Empty;
+                NotifyUpdaterProperties();
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignore on shutdown or when user explicitly triggers Reset to update.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore on shutdown.
+        }
+        catch
+        {
+            // Silent startup check must never disturb chess workflow.
+        }
+        finally
+        {
+            if (linkedCts != null && ReferenceEquals(_silentUpdateCts, linkedCts))
+            {
+                _silentUpdateCts = null;
+            }
+            if (lockAcquired)
+            {
+                SafeReleaseUpdateLock();
+            }
+            linkedCts?.Dispose();
+        }
+    }
+
+    [RelayCommand]
+    private async Task ResetToUpdateAsync()
+    {
+        if (_disposed)
+            return;
+
+        // Deduplicate rapid double-clicks on "Reset to update" while never dropping clicks during a silent startup check.
+        if (Interlocked.CompareExchange(ref _isManualUpdateInFlight, 1, 0) != 0)
+            return;
+
+        CancellationTokenSource? cts = null;
+        var lockAcquired = false;
+        try
+        {
+            // If a background silent startup check is holding the lock, cancel it so the explicit click takes over immediately.
+            try
+            {
+                _silentUpdateCts?.Cancel();
+            }
+            catch
+            {
+                // Ignore if already disposed/completed.
+            }
+
+            cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+            _updateCts = cts;
+            var token = cts.Token;
+
+            await _updateLock.WaitAsync(token).ConfigureAwait(false);
+            lockAcquired = true;
+            UpdateCheckResult? check = _cachedUpdateCheck is { Success: true, IsUpdateAvailable: true }
+                ? _cachedUpdateCheck
+                : null;
+
+            if (check == null)
+            {
+                _marshalToUi(() =>
+                {
+                    IsCheckingForUpdate = true;
+                    HasUpdateError = false;
+                    HasOpenedReleasePage = false;
+                    IsUpToDate = false;
+                    UpdateErrorDetail = string.Empty;
+                    NotifyUpdaterProperties();
+                });
+
+                check = await _appUpdater.CheckForUpdateAsync(token).ConfigureAwait(false);
+
+                _marshalToUi(() =>
+                {
+                    IsCheckingForUpdate = false;
+                    NotifyUpdaterProperties();
+                });
+            }
+
+            if (!check.Success)
+            {
+                _marshalToUi(() =>
+                {
+                    HasUpdateError = true;
+                    IsUpdateAvailable = false;
+                    IsUpToDate = false;
+                    UpdateErrorDetail = check.ErrorMessage ?? string.Empty;
+                    NotifyUpdaterProperties();
+                });
+                AppendLogLine($"[Updater] Check failed: {check.ErrorMessage}");
+                return;
+            }
+
+            _cachedUpdateCheck = check;
+
+            if (!check.IsUpdateAvailable)
+            {
+                _marshalToUi(() =>
+                {
+                    IsUpdateAvailable = false;
+                    IsUpToDate = true;
+                    HasUpdateError = false;
+                    HasOpenedReleasePage = false;
+                    AvailableUpdateVersion = string.Empty;
+                    UpdateErrorDetail = string.Empty;
+                    NotifyUpdaterProperties();
+                });
+                AppendLogLine($"[Updater] Already up to date (v{check.CurrentVersion}).");
+                return;
+            }
+
+            _marshalToUi(() =>
+            {
+                IsUpdateAvailable = true;
+                IsUpToDate = false;
+                HasUpdateError = false;
+                HasOpenedReleasePage = false;
+                AvailableUpdateVersion = check.LatestVersion ?? string.Empty;
+                NotifyUpdaterProperties();
+            });
+
+            if (!_appUpdater.IsWindowsPlatform || string.IsNullOrWhiteSpace(check.DownloadUrl))
+            {
+                var opened = _appUpdater.OpenReleasesPage(check.ReleaseNotesUrl);
+                _marshalToUi(() =>
+                {
+                    if (opened)
+                    {
+                        HasOpenedReleasePage = true;
+                        HasUpdateError = false;
+                    }
+                    else
+                    {
+                        HasUpdateError = true;
+                        UpdateErrorDetail = L["UpdateStatusNoInstaller"];
+                    }
+                    NotifyUpdaterProperties();
+                });
+                return;
+            }
+
+            _marshalToUi(() =>
+            {
+                IsDownloadingUpdate = true;
+                UpdateDownloadProgress = 0;
+                IsUpdateProgressIndeterminate = true;
+                NotifyUpdaterProperties();
+            });
+
+            var progress = new Progress<double>(pct =>
+            {
+                _marshalToUi(() =>
+                {
+                    IsUpdateProgressIndeterminate = false;
+                    UpdateDownloadProgress = Math.Clamp(pct, 0, 100);
+                    NotifyUpdaterProperties();
+                });
+            });
+
+            var download = await _appUpdater.DownloadInstallerAsync(check, progress, token).ConfigureAwait(false);
+            if (!download.Success || string.IsNullOrWhiteSpace(download.InstallerPath))
+            {
+                _cachedUpdateCheck = null;
+                _marshalToUi(() =>
+                {
+                    IsDownloadingUpdate = false;
+                    HasUpdateError = true;
+                    UpdateErrorDetail = download.ErrorMessage ?? string.Empty;
+                    NotifyUpdaterProperties();
+                });
+                AppendLogLine($"[Updater] Download failed: {download.ErrorMessage}");
+                return;
+            }
+
+            _marshalToUi(() =>
+            {
+                IsDownloadingUpdate = false;
+                IsInstallingUpdate = true;
+                UpdateDownloadProgress = 100;
+                IsUpdateProgressIndeterminate = false;
+                NotifyUpdaterProperties();
+            });
+
+            AppendLogLine($"[Updater] Downloaded installer to {download.InstallerPath}. Stopping local backend and launching in-place update...");
+
+            if (_processManager.CanStop)
+            {
+                try
+                {
+                    await _processManager.StopOwnedAsync(token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Best-effort shutdown; Inno Setup also uses /CLOSEAPPLICATIONS.
+                }
+            }
+
+            var launched = _appUpdater.LaunchInstallerInPlace(download.InstallerPath);
+            if (!launched)
+            {
+                _marshalToUi(() =>
+                {
+                    IsInstallingUpdate = false;
+                    HasUpdateError = true;
+                    UpdateErrorDetail = "Could not launch the downloaded installer.";
+                    NotifyUpdaterProperties();
+                });
+                AppendLogLine("[Updater] Failed to launch downloaded installer.");
+                return;
+            }
+
+            _marshalToUi(() => _requestAppShutdown());
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_disposed)
+            {
+                _marshalToUi(() =>
+                {
+                    IsCheckingForUpdate = false;
+                    IsDownloadingUpdate = false;
+                    IsInstallingUpdate = false;
+                    NotifyUpdaterProperties();
+                });
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore on shutdown.
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+            {
+                _marshalToUi(() =>
+                {
+                    IsCheckingForUpdate = false;
+                    IsDownloadingUpdate = false;
+                    IsInstallingUpdate = false;
+                    HasUpdateError = true;
+                    UpdateErrorDetail = ex.Message;
+                    NotifyUpdaterProperties();
+                });
+                AppendLogLine($"[Updater] Unexpected error: {ex.Message}");
+            }
+        }
+        finally
+        {
+            if (cts != null && ReferenceEquals(_updateCts, cts))
+            {
+                _updateCts = null;
+            }
+            if (lockAcquired)
+            {
+                SafeReleaseUpdateLock();
+            }
+            cts?.Dispose();
+            Interlocked.Exchange(ref _isManualUpdateInFlight, 0);
+        }
+    }
+
+    private void SafeReleaseUpdateLock()
+    {
+        try
+        {
+            _updateLock.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Ignore if ViewModel was disposed while an update request was in flight.
+        }
     }
 
     public async Task<bool> EnsureStockfishReadyForStartAsync(CancellationToken cancellationToken = default)
@@ -844,6 +1287,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(CurrentDepthBadgeText));
+        OnPropertyChanged(nameof(EvalAdvantageLabel));
     }
 
     private void ApplyOpening(OpeningInfo? opening)
@@ -1010,6 +1454,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             desktop.MainWindow?.Clipboard is { } clipboard)
         {
             await clipboard.SetTextAsync(text).ConfigureAwait(false);
+        }
+    }
+
+    private static void RequestDesktopAppShutdown()
+    {
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Shutdown();
         }
     }
 
@@ -1500,8 +1952,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         RefreshConnectionStatusProperties();
         NotifyThemeAndLanguageProperties();
         NotifyEngineProperties();
+        NotifyUpdaterProperties();
         ClassificationText = L.FormatClassification(ClassificationKey);
         OnPropertyChanged(nameof(OpeningBookStatusLabel));
+        OnPropertyChanged(nameof(EvalAdvantageLabel));
+    }
+
+    private void NotifyUpdaterProperties()
+    {
+        OnPropertyChanged(nameof(CurrentAppVersionText));
+        OnPropertyChanged(nameof(CanTriggerResetToUpdate));
+        OnPropertyChanged(nameof(ShowUpdateProgressBar));
+        OnPropertyChanged(nameof(UpdateButtonText));
+        OnPropertyChanged(nameof(UpdateStatusText));
+        OnPropertyChanged(nameof(ShowUpdateStatusText));
     }
 
     private void RefreshConnectionStatusProperties()
@@ -1573,6 +2037,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsReviewCurrentScope));
         OnPropertyChanged(nameof(IsReviewLastScope));
         OnPropertyChanged(nameof(HasLastReview));
+        OnPropertyChanged(nameof(HasReviewMovesBadge));
+        OnPropertyChanged(nameof(ReviewBadgeCountText));
         OnPropertyChanged(nameof(ActiveReview));
         OnPropertyChanged(nameof(HasActiveReviewMoves));
         OnPropertyChanged(nameof(ActiveReviewAccuracyText));
@@ -1610,6 +2076,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         try
         {
+            _lifetimeCts.Cancel();
+            _silentUpdateCts?.Cancel();
+            _updateCts?.Cancel();
+        }
+        catch
+        {
+            // Ignore cancellation errors on exit.
+        }
+
+        try
+        {
             _pollCts?.Cancel();
             _pollTask?.Wait(TimeSpan.FromSeconds(1));
         }
@@ -1625,9 +2102,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _settingsSaveLock.Dispose();
         _provisionLock.Dispose();
+        _updateLock.Dispose();
+        _lifetimeCts.Dispose();
         if (_ownsProvisioner && _stockfishProvisioner is IDisposable disposableProvisioner)
         {
             disposableProvisioner.Dispose();
+        }
+        if (_ownsUpdater && _appUpdater is IDisposable disposableUpdater)
+        {
+            disposableUpdater.Dispose();
         }
     }
 }

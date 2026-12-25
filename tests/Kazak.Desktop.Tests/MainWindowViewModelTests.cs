@@ -696,7 +696,14 @@ public sealed class MainWindowViewModelTests
             "SettingsSyncOffline",
             "SettingsSyncError",
             "SectionAdvanced",
-            "AdvancedSubtitle"
+            "AdvancedSubtitle",
+            "BtnResetToUpdate",
+            "ResetToUpdateTooltip",
+            "UpdateStatusUpToDate",
+            "UpdateStatusAvailable",
+            "UpdateStatusDownloading",
+            "UpdateStatusLaunching",
+            "TopLinesHeader"
         ];
 
         string[] forbiddenTerms = ["localhost", "backend", "multipv", "d16"];
@@ -740,6 +747,239 @@ public sealed class MainWindowViewModelTests
         vm.HasProvisioningError = false;
         Assert.False(vm.ShowProvisioningBanner);
         Assert.True(vm.ShowConnectionStatusPanel);
+    }
+
+    [Fact]
+    public async Task ResetToUpdateCommand_DownloadsStopsBackendLaunchesInstallerAndRequestsShutdown()
+    {
+        var launchedInstaller = string.Empty;
+        var shutdownRequested = false;
+
+        var updater = new FakeAppUpdaterService(
+            currentVersion: "1.5.0",
+            isWindows: true,
+            checkForUpdate: _ => Task.FromResult(new UpdateCheckResult(
+                Success: true,
+                IsUpdateAvailable: true,
+                CurrentVersion: "1.5.0",
+                LatestVersion: "1.6.0",
+                AssetName: "kazak-Setup-v1.6.0-win-x64.exe",
+                DownloadUrl: "https://github.com/Nhanduc2912/kazak/releases/download/v1.6.0/kazak-Setup-v1.6.0-win-x64.exe")),
+            downloadInstaller: (_, progress, _) =>
+            {
+                progress?.Report(50);
+                progress?.Report(100);
+                return Task.FromResult(new UpdateDownloadResult(true, @"C:\Temp\kazak-Setup-v1.6.0-win-x64.exe"));
+            },
+            launchInstaller: path =>
+            {
+                launchedInstaller = path;
+                return true;
+            });
+
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: updater,
+            requestAppShutdown: () => shutdownRequested = true);
+
+        Assert.Equal("v1.5.0", vm.CurrentAppVersionText);
+        await vm.ResetToUpdateCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsUpdateAvailable);
+        Assert.Equal("1.6.0", vm.AvailableUpdateVersion);
+        Assert.Equal(BackendProcessState.Stopped, pm.State);
+        Assert.Equal(@"C:\Temp\kazak-Setup-v1.6.0-win-x64.exe", launchedInstaller);
+        Assert.True(shutdownRequested);
+        Assert.False(vm.HasUpdateError);
+    }
+
+    [Fact]
+    public async Task ResetToUpdateCommand_UpToDateAndErrorAndNonWindowsFallbackWorkSafely()
+    {
+        var shutdownRequested = false;
+        string? openedReleaseUrl = null;
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+
+        // 1. Up to date -> no shutdown, backend untouched
+        using (var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned))
+        using (var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(
+                currentVersion: "1.5.0",
+                isWindows: true,
+                checkForUpdate: _ => Task.FromResult(new UpdateCheckResult(true, false, "1.5.0", "1.5.0"))),
+            requestAppShutdown: () => shutdownRequested = true))
+        {
+            await vm.ResetToUpdateCommand.ExecuteAsync(null);
+            Assert.True(vm.IsUpToDate);
+            Assert.False(vm.IsUpdateAvailable);
+            Assert.False(vm.HasUpdateError);
+            Assert.Equal(BackendProcessState.RunningOwned, pm.State);
+            Assert.False(shutdownRequested);
+        }
+
+        // 2. Download failure -> error shown, backend stays running, no shutdown
+        using (var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned))
+        using (var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(
+                currentVersion: "1.5.0",
+                isWindows: true,
+                checkForUpdate: _ => Task.FromResult(new UpdateCheckResult(
+                    true, true, "1.5.0", "1.6.0", "kazak-Setup-v1.6.0-win-x64.exe",
+                    "https://github.com/Nhanduc2912/kazak/releases/download/v1.6.0/kazak-Setup-v1.6.0-win-x64.exe")),
+                downloadInstaller: (_, _, _) => Task.FromResult(new UpdateDownloadResult(false, ErrorMessage: "Connection reset"))),
+            requestAppShutdown: () => shutdownRequested = true))
+        {
+            await vm.ResetToUpdateCommand.ExecuteAsync(null);
+            Assert.True(vm.HasUpdateError);
+            Assert.Contains("Connection reset", vm.UpdateStatusText);
+            Assert.Equal(BackendProcessState.RunningOwned, pm.State);
+            Assert.False(shutdownRequested);
+        }
+
+        // 3. Non-Windows platform -> opens GitHub release URL instead of attempting .exe download
+        using (var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned))
+        using (var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(
+                currentVersion: "1.5.0",
+                isWindows: false,
+                checkForUpdate: _ => Task.FromResult(new UpdateCheckResult(
+                    true, true, "1.5.0", "1.6.0",
+                    ReleaseNotesUrl: "https://github.com/Nhanduc2912/kazak/releases/tag/v1.6.0")),
+                openReleasesPage: url =>
+                {
+                    openedReleaseUrl = url;
+                    return true;
+                }),
+            requestAppShutdown: () => shutdownRequested = true))
+        {
+            await vm.ResetToUpdateCommand.ExecuteAsync(null);
+            Assert.True(vm.HasOpenedReleasePage);
+            Assert.Equal("https://github.com/Nhanduc2912/kazak/releases/tag/v1.6.0", openedReleaseUrl);
+            Assert.False(shutdownRequested);
+        }
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesSilentlyAsync_HighlightsButtonOnNewReleaseAndStaysSilentOnFailure()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+
+        using (var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(
+                currentVersion: "1.5.0",
+                isWindows: true,
+                checkForUpdate: _ => Task.FromResult(new UpdateCheckResult(true, true, "1.5.0", "1.7.0")))))
+        {
+            await vm.CheckForUpdatesSilentlyAsync();
+            Assert.True(vm.IsUpdateAvailable);
+            Assert.Contains("v1.7.0", vm.UpdateButtonText);
+            Assert.False(vm.HasUpdateError);
+        }
+
+        // Failure stays silent (no error displayed on startup)
+        using (var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(
+                currentVersion: "1.5.0",
+                isWindows: true,
+                checkForUpdate: _ => Task.FromResult(new UpdateCheckResult(false, false, "1.5.0", ErrorMessage: "Offline")))))
+        {
+            await vm.CheckForUpdatesSilentlyAsync();
+            Assert.False(vm.IsUpdateAvailable);
+            Assert.False(vm.HasUpdateError);
+            Assert.Equal(string.Empty, vm.UpdateStatusText);
+        }
+    }
+
+    [Fact]
+    public async Task ResetToUpdateCommand_PreemptsInFlightSilentCheckInsteadOfDroppingClick()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+
+        var silentCheckStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checkCalls = 0;
+
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(
+                currentVersion: "1.5.0",
+                isWindows: true,
+                checkForUpdate: async ct =>
+                {
+                    var callNum = Interlocked.Increment(ref checkCalls);
+                    if (callNum == 1)
+                    {
+                        silentCheckStarted.TrySetResult();
+                        await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                    }
+                    return new UpdateCheckResult(true, false, "1.5.0", "1.5.0");
+                }));
+
+        var silentTask = vm.CheckForUpdatesSilentlyAsync();
+        await silentCheckStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        // User explicitly clicks "Reset to update" while the background silent check is still awaiting GitHub API.
+        await vm.ResetToUpdateCommand.ExecuteAsync(null);
+        await silentTask;
+
+        Assert.Equal(2, checkCalls);
+        Assert.True(vm.IsUpToDate);
+        Assert.False(vm.HasUpdateError);
+    }
+
+    [Fact]
+    public async Task Dispose_WhileSilentUpdateCheckIsInFlight_CancelsCleanlyWithoutThrowing()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+
+        var checkStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(
+                currentVersion: "1.5.0",
+                isWindows: true,
+                checkForUpdate: async ct =>
+                {
+                    checkStarted.TrySetResult();
+                    await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                    return new UpdateCheckResult(true, false, "1.5.0", "1.5.0");
+                }));
+
+        var silentTask = vm.CheckForUpdatesSilentlyAsync();
+        await checkStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        vm.Dispose();
+        await silentTask.WaitAsync(TimeSpan.FromSeconds(2));
     }
 
     private static FakeHttpMessageHandler CreateMockBackendHandler(
@@ -878,5 +1118,47 @@ public sealed class MainWindowViewModelTests
             IProgress<StockfishProvisionProgress>? progress = null,
             CancellationToken cancellationToken = default)
             => _ensureProvisioned(appRoot, progress, cancellationToken);
+    }
+
+    private sealed class FakeAppUpdaterService : IAppUpdaterService
+    {
+        private readonly Func<CancellationToken, Task<UpdateCheckResult>> _checkForUpdate;
+        private readonly Func<UpdateCheckResult, IProgress<double>?, CancellationToken, Task<UpdateDownloadResult>> _downloadInstaller;
+        private readonly Func<string, bool> _launchInstaller;
+        private readonly Func<string?, bool> _openReleasesPage;
+
+        public FakeAppUpdaterService(
+            string currentVersion = "1.5.0",
+            bool isWindows = true,
+            Func<CancellationToken, Task<UpdateCheckResult>>? checkForUpdate = null,
+            Func<UpdateCheckResult, IProgress<double>?, CancellationToken, Task<UpdateDownloadResult>>? downloadInstaller = null,
+            Func<string, bool>? launchInstaller = null,
+            Func<string?, bool>? openReleasesPage = null)
+        {
+            CurrentVersion = currentVersion;
+            IsWindowsPlatform = isWindows;
+            _checkForUpdate = checkForUpdate ?? (_ => Task.FromResult(new UpdateCheckResult(true, false, currentVersion, currentVersion)));
+            _downloadInstaller = downloadInstaller ?? ((_, _, _) => Task.FromResult(new UpdateDownloadResult(false, ErrorMessage: "Not configured")));
+            _launchInstaller = launchInstaller ?? (_ => true);
+            _openReleasesPage = openReleasesPage ?? (_ => true);
+        }
+
+        public string CurrentVersion { get; }
+        public bool IsWindowsPlatform { get; }
+
+        public Task<UpdateCheckResult> CheckForUpdateAsync(CancellationToken cancellationToken = default)
+            => _checkForUpdate(cancellationToken);
+
+        public Task<UpdateDownloadResult> DownloadInstallerAsync(
+            UpdateCheckResult update,
+            IProgress<double>? progress = null,
+            CancellationToken cancellationToken = default)
+            => _downloadInstaller(update, progress, cancellationToken);
+
+        public bool LaunchInstallerInPlace(string installerPath)
+            => _launchInstaller(installerPath);
+
+        public bool OpenReleasesPage(string? url = null)
+            => _openReleasesPage(url);
     }
 }

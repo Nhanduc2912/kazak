@@ -85,7 +85,13 @@ public sealed class LocalizationTests
             "ProvisionChecking", "ProvisionDownloading", "ProvisionExtracting",
             "ProvisionVerifying", "ProvisionFallback", "ProvisionFailed", "BtnRetryProvision",
             "ExtensionOnboardingHint", "BtnOpenExtensionFolder", "BtnCopyExtensionsUrl",
-            "ExtensionUrlCopiedNotice", "ExtensionFolderMissingNotice"
+            "ExtensionUrlCopiedNotice", "ExtensionFolderMissingNotice",
+            "BtnResetToUpdate", "BtnResetToUpdateChecking", "BtnResetToUpdateDownloading",
+            "BtnResetToUpdateInstalling", "ResetToUpdateTooltip", "UpdateStatusChecking",
+            "UpdateStatusUpToDate", "UpdateStatusAvailable", "UpdateStatusDownloading",
+            "UpdateStatusLaunching", "UpdateStatusOpenedRelease", "UpdateStatusError",
+            "UpdateStatusNoInstaller", "TopLinesHeader", "HeroEvalBalanced",
+            "HeroEvalWhiteEdge", "HeroEvalBlackEdge", "FenCopiedFeedback"
         ];
 
         foreach (var key in requiredKeys)
