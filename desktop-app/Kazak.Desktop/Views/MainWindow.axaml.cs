@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Kazak.Desktop.ViewModels;
@@ -7,8 +8,17 @@ namespace Kazak.Desktop.Views;
 
 public partial class MainWindow : Window
 {
+    public const double CompactLiveMinWidth = 440;
+    public const double CompactLiveDefaultWidth = 500;
+    public const double WideWorkspaceMinWidth = 860;
+    public const double WideWorkspaceDefaultWidth = 980;
+
     private readonly MainWindowViewModel? _viewModel;
     private MiniHintWindow? _miniHintWindow;
+    private double _lastLiveWidth = CompactLiveDefaultWidth;
+    private double _lastWideWidth = WideWorkspaceDefaultWidth;
+    private WorkspaceTab _lastAppliedTab = WorkspaceTab.Live;
+    private bool _isAdjustingWindowWidth;
 
     public MainWindow()
     {
@@ -18,10 +28,32 @@ public partial class MainWindow : Window
     public MainWindow(MainWindowViewModel viewModel) : this()
     {
         _viewModel = viewModel;
+        _lastAppliedTab = viewModel.ActiveTab;
         DataContext = viewModel;
 
         viewModel.MiniWindowOpenChanged += OnMiniWindowOpenChanged;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (!_isAdjustingWindowWidth &&
+            change.Property == WidthProperty &&
+            WindowState == WindowState.Normal &&
+            !double.IsNaN(Width) &&
+            Width > 0)
+        {
+            if (_lastAppliedTab == WorkspaceTab.Live)
+            {
+                _lastLiveWidth = Math.Clamp(Width, CompactLiveMinWidth, 680);
+            }
+            else
+            {
+                _lastWideWidth = Math.Max(Width, WideWorkspaceMinWidth);
+            }
+        }
     }
 
     private void OnMiniWindowOpenChanged(bool open)
@@ -68,11 +100,71 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ApplyTabWindowErgonomics(WorkspaceTab nextTab)
+    {
+        if (_lastAppliedTab == nextTab)
+            return;
+
+        var wasLive = _lastAppliedTab == WorkspaceTab.Live;
+        var isLive = nextTab == WorkspaceTab.Live;
+
+        _isAdjustingWindowWidth = true;
+        try
+        {
+            if (WindowState == WindowState.Normal && !double.IsNaN(Width) && Width > 0)
+            {
+                if (wasLive)
+                {
+                    _lastLiveWidth = Math.Clamp(Width, CompactLiveMinWidth, 680);
+                }
+                else
+                {
+                    _lastWideWidth = Math.Max(Width, WideWorkspaceMinWidth);
+                }
+            }
+
+            if (isLive)
+            {
+                MinWidth = CompactLiveMinWidth;
+                if (WindowState == WindowState.Normal)
+                {
+                    Width = Math.Clamp(_lastLiveWidth, CompactLiveMinWidth, 680);
+                }
+            }
+            else
+            {
+                MinWidth = WideWorkspaceMinWidth;
+                if (WindowState == WindowState.Normal && (double.IsNaN(Width) || Width < _lastWideWidth))
+                {
+                    Width = Math.Max(WideWorkspaceDefaultWidth, _lastWideWidth);
+                }
+            }
+
+            _lastAppliedTab = nextTab;
+        }
+        finally
+        {
+            _isAdjustingWindowWidth = false;
+        }
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainWindowViewModel.LogText))
         {
             LogScrollViewer?.ScrollToEnd();
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.ActiveTab) && _viewModel != null)
+        {
+            var nextTab = _viewModel.ActiveTab;
+            if (Dispatcher.UIThread.CheckAccess())
+            {
+                ApplyTabWindowErgonomics(nextTab);
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(() => ApplyTabWindowErgonomics(nextTab));
+            }
         }
         else if (e.PropertyName == nameof(MainWindowViewModel.IsAdvancedExpanded) &&
                  _viewModel?.IsAdvancedExpanded == true)

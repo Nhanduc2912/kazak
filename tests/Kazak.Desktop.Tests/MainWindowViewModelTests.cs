@@ -332,9 +332,16 @@ public sealed class MainWindowViewModelTests
         Assert.True(vm.HasOpening);
         Assert.True(vm.HasOpeningEco);
         Assert.Equal("C50", vm.OpeningEcoCode);
+        Assert.Equal("Khai cuộc Ý (Italian Game)", vm.OpeningName);
+        Assert.Equal("C50 · Khai cuộc Ý (Italian Game)", vm.OpeningDisplayText);
+        Assert.True(vm.IsInOpeningBook);
+
+        // Switching to English updates bilingual opening display immediately via OpeningLocalizer.
+        vm.Language = "en";
         Assert.Equal("Italian Game", vm.OpeningName);
         Assert.Equal("C50 · Italian Game", vm.OpeningDisplayText);
-        Assert.True(vm.IsInOpeningBook);
+        vm.Language = "vi";
+        Assert.Equal("C50 · Khai cuộc Ý (Italian Game)", vm.OpeningDisplayText);
 
         // Out-of-book sticky opening
         vm.ApplyAnalysis(new AnalysisResult
@@ -703,10 +710,40 @@ public sealed class MainWindowViewModelTests
             "UpdateStatusAvailable",
             "UpdateStatusDownloading",
             "UpdateStatusLaunching",
-            "TopLinesHeader"
+            "TopLinesHeader",
+            "TabLive",
+            "TabReviewBoard",
+            "TabSavedGames",
+            "TabLiveTooltip",
+            "TabReviewBoardTooltip",
+            "TabSavedGamesTooltip",
+            "ReviewBoardPlaceholderTitle",
+            "ReviewBoardPlaceholderDesc",
+            "SavedGamesPlaceholderTitle",
+            "SavedGamesPlaceholderDesc",
+            "ToggleBulletMode",
+            "ToggleBulletModeDesc",
+            "BtnLaunchKazakBrowser",
+            "LaunchKazakBrowserTooltip",
+            "ExtensionOutdatedBadge",
+            "ExtensionOutdatedNotice",
+            "SectionSkillProfile",
+            "SkillProfileSubtitle",
+            "SkillProfileBeginner",
+            "SkillProfileClub",
+            "SkillProfileMaster",
+            "SkillProfileGm",
+            "SkillProfileMax",
+            "ToggleShowThreatArrow",
+            "ToggleShowThreatArrowDesc",
+            "PolicySuspendedBulletMode",
+            "PolicySuspendedArrowsOff",
+            "PolicySuspendedRetryMistake",
+            "PolicySuspendedSkillProfile",
+            "PolicySuspendedBulletAndArrowsOff"
         ];
 
-        string[] forbiddenTerms = ["localhost", "backend", "multipv", "d16"];
+        string[] forbiddenTerms = ["localhost", "backend", "multipv", "d16", "uci_elo", "skill level", "threads", "hash"];
 
         foreach (var dict in new[] { LocalizationService.Vietnamese, LocalizationService.English })
         {
@@ -1018,6 +1055,232 @@ public sealed class MainWindowViewModelTests
         Assert.True(vm.IsUpdateAvailable);
         Assert.True(vm.ShowUpdateActionButton);
         Assert.Contains("v1.6.0", vm.UpdateButtonText);
+    }
+
+    [Fact]
+    public void WorkspaceTabs_SwitchCleanlyWithoutDroppingSignalROrLiveAnalysisOrSettings()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var hub = new ViewModelToggleFuzzTests.FakeHubClient();
+        hub.SetConnected(true);
+
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            hubClient: hub);
+
+        vm.ApplyAnalysis(new AnalysisResult
+        {
+            Fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            Evaluation = 45,
+            Classification = "Best",
+            BestMoves = [new MoveInfo { Move = "e7e5", San = "e5", Score = -45, Depth = 16 }]
+        });
+        var revBefore = vm.SettingsRevision;
+
+        Assert.Equal(WorkspaceTab.Live, vm.ActiveTab);
+        Assert.True(vm.IsLiveTab);
+        Assert.False(vm.HasReviewBoardContent);
+        Assert.False(vm.HasSavedGamesContent);
+
+        vm.SelectWorkspaceTabCommand.Execute("ReviewBoard");
+        Assert.Equal(WorkspaceTab.ReviewBoard, vm.ActiveTab);
+        Assert.True(vm.IsReviewBoardTab);
+        Assert.True(vm.IsSignalRConnected);
+        Assert.True(vm.HasAnalysis);
+        Assert.Equal(revBefore, vm.SettingsRevision);
+
+        vm.SelectWorkspaceTabCommand.Execute("SavedGames");
+        Assert.Equal(WorkspaceTab.SavedGames, vm.ActiveTab);
+        Assert.True(vm.IsSavedGamesTab);
+        Assert.True(vm.IsSignalRConnected);
+        Assert.True(vm.HasAnalysis);
+        Assert.Equal(revBefore, vm.SettingsRevision);
+
+        // Plug-in host slots for P6/P7 toggle Has*Content cleanly.
+        vm.ReviewBoardContent = new object();
+        vm.SavedGamesContent = new object();
+        Assert.True(vm.HasReviewBoardContent);
+        Assert.True(vm.HasSavedGamesContent);
+
+        vm.SelectWorkspaceTabCommand.Execute(WorkspaceTab.Live);
+        Assert.True(vm.IsLiveTab);
+        Assert.True(vm.IsSignalRConnected);
+        Assert.Equal(revBefore, vm.SettingsRevision);
+    }
+
+    [Fact]
+    public void SignalRHubClient_AdaptivePollingSwitchesBetween3000msAnd750msAndHandlesPushEvents()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var hub = new ViewModelToggleFuzzTests.FakeHubClient();
+
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            hubClient: hub);
+
+        // Disconnected -> 750ms fallback polling
+        Assert.False(vm.IsSignalRConnected);
+        Assert.Equal(TimeSpan.FromMilliseconds(750), vm.ActivePollInterval);
+
+        // Connected -> 3000ms lightweight heartbeat
+        hub.SetConnected(true);
+        Assert.True(vm.IsSignalRConnected);
+        Assert.Equal(TimeSpan.FromMilliseconds(3000), vm.ActivePollInterval);
+
+        // Push analysis & review summary via SignalR
+        hub.EmitAnalysis(new AnalysisResult
+        {
+            Fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+            Evaluation = 110,
+            Classification = "Best",
+            ThreatMove = "g8f6",
+            BestMoves = [new MoveInfo { Move = "g8f6", San = "Nf6", Score = -110, Depth = 18 }],
+            Opening = new OpeningInfo { Eco = "C50", Name = "Italian Game", IsBookPosition = true, MatchedPly = 5 }
+        });
+        Assert.True(vm.HasAnalysis);
+        Assert.Equal("g8 → f6", vm.BestMoveHintText);
+        Assert.Equal("g8 → f6", vm.ThreatMoveText);
+        Assert.False(vm.ShowThreatMoveBadge); // ShowThreatArrow is false by default
+        vm.ShowThreatArrow = true;
+        Assert.True(vm.ShowThreatMoveBadge);
+
+        hub.EmitReviewSummary(new GameReviewSummary
+        {
+            GameId = "live-sr-1",
+            UserMovesCount = 6,
+            UserAccuracyPercent = 92.4,
+            AverageCentipawnLoss = 15.2
+        });
+        Assert.Equal("92.4%", vm.ActiveReviewAccuracyText);
+        Assert.Equal("6", vm.ReviewBadgeCountText);
+
+        // Disconnected again -> immediate fallback to 750ms
+        hub.SetConnected(false);
+        Assert.False(vm.IsSignalRConnected);
+        Assert.Equal(TimeSpan.FromMilliseconds(750), vm.ActivePollInterval);
+    }
+
+    [Fact]
+    public async Task LaunchKazakBrowserAndExtensionOutdated_WorkWithInFlightGuard()
+    {
+        var extVersion = "1.4.0";
+        var handler = new FakeHttpMessageHandler((req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/api/analyze/status")
+            {
+                return Task.FromResult(JsonResponse(new BackendStatusResponse
+                {
+                    StockfishAlive = true,
+                    Extension = new ExtensionStatus { Connected = true, Version = extVersion }
+                }));
+            }
+            if (req.RequestUri.AbsolutePath == "/api/settings")
+                return Task.FromResult(JsonResponse(new KazakSettings()));
+            if (req.RequestUri.AbsolutePath == "/api/analyze/latest")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        var launchCalls = 0;
+        var launchGate = new TaskCompletionSource<BrowserLaunchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var browserLauncher = new FakeBrowserLauncher(
+            onLaunch: () =>
+            {
+                Interlocked.Increment(ref launchCalls);
+                return launchGate.Task.GetAwaiter().GetResult();
+            });
+
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(currentVersion: "1.5.1"),
+            browserLauncher: browserLauncher);
+
+        // Outdated extension detected on status poll
+        await vm.PollOnceAsync();
+        Assert.Equal("1.4.0", vm.ConnectedExtensionVersion);
+        Assert.True(vm.IsExtensionOutdated);
+
+        // Updated extension clears outdated warning
+        extVersion = "1.5.1";
+        await vm.PollOnceAsync();
+        Assert.False(vm.IsExtensionOutdated);
+
+        // Concurrent double-click on LaunchKazakBrowserCommand executes only once due to in-flight guard
+        var first = vm.LaunchKazakBrowserCommand.ExecuteAsync(null);
+        var second = vm.LaunchKazakBrowserCommand.ExecuteAsync(null);
+        launchGate.TrySetResult(new BrowserLaunchResult(true, BrowserName: "Google Chrome"));
+        await Task.WhenAll(first, second);
+
+        Assert.Equal(1, launchCalls);
+        Assert.False(vm.IsLaunchingBrowser);
+        Assert.True(vm.HasBrowserLaunchStatusMessage);
+        Assert.False(vm.IsBrowserLaunchError);
+        Assert.Contains("Google Chrome", vm.BrowserLaunchStatusMessage);
+    }
+
+    [Fact]
+    public async Task ApplyBackendPortCommand_ValidatesPortUpdatesApiClientUrlAndReconnectsSignalR()
+    {
+        var savedSettings = new KazakSettings();
+        var handler = CreateMockBackendHandler(() => true, () => savedSettings, s => savedSettings = s.Clone(), () => null);
+        using var api = new KazakApiClient("http://localhost:5000", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var hub = new ViewModelToggleFuzzTests.FakeHubClient();
+
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5000", AutoStartBackend = false },
+            api,
+            pm,
+            hubClient: hub);
+
+        // Invalid port rejected without changing URL
+        vm.BackendPortText = "80";
+        await vm.ApplyBackendPortCommand.ExecuteAsync(null);
+        Assert.True(vm.IsBackendPortError);
+        Assert.Equal("http://localhost:5000", vm.BackendUrl);
+        Assert.Equal(0, hub.ReconnectCalls);
+
+        // Valid custom port updates API client base URL, persists setting, and reconnects SignalR
+        vm.BackendPortText = "5155";
+        await vm.ApplyBackendPortCommand.ExecuteAsync(null);
+        Assert.False(vm.IsBackendPortError);
+        Assert.Equal(5155, vm.BackendPort);
+        Assert.Equal("http://localhost:5155", vm.BackendUrl);
+        Assert.Equal(new Uri("http://localhost:5155/"), api.BaseAddress);
+        Assert.Equal(1, hub.ReconnectCalls);
+        Assert.Equal("http://localhost:5155/chessHub", hub.CurrentHubUrl);
+        Assert.Equal(5155, savedSettings.BackendPort);
+    }
+
+    private sealed class FakeBrowserLauncher : IBrowserLauncherService
+    {
+        private readonly Func<BrowserLaunchResult> _onLaunch;
+
+        public FakeBrowserLauncher(Func<BrowserLaunchResult> onLaunch)
+        {
+            _onLaunch = onLaunch;
+        }
+
+        public DetectedBrowser? DetectBrowser() => new("Google Chrome", "chrome.exe");
+        public string ResolveProfileDirectory() => Path.GetTempPath();
+        public string? ResolveExtensionDirectory(string? appRoot = null) => appRoot;
+        public System.Diagnostics.ProcessStartInfo BuildLaunchStartInfo(string browserPath, string profileDir, string extensionDir, string? startUrl = null) => new(browserPath);
+        public BrowserLaunchResult LaunchIsolatedBrowser(string? appRoot = null, string? startUrl = null) => _onLaunch();
+        public bool IsExtensionOutdated(string? extensionVersion, string appVersion) =>
+            !string.IsNullOrWhiteSpace(extensionVersion) && AppUpdaterService.IsNewerVersion(extensionVersion, appVersion);
+        public bool TryOpenPlayerProfile(string? profileUrl) => true;
     }
 
     private static FakeHttpMessageHandler CreateMockBackendHandler(

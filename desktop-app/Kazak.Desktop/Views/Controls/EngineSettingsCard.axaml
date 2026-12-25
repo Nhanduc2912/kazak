@@ -47,8 +47,25 @@
 
     <!-- Expanded Tuning Controls -->
     <StackPanel Spacing="11" IsVisible="{Binding #Root.IsExpanded}">
-      <!-- Unified Segmented Preset Selector -->
-      <StackPanel Spacing="6">
+      <!-- Bullet Mode Suspension Banner for Search Preset / Depth / MoveTime / MultiPV -->
+      <Border IsVisible="{Binding HasEngineBulletSuspensionHint, FallbackValue=False}"
+              Background="{DynamicResource BulletSurfaceBrush}"
+              BorderBrush="{DynamicResource BulletBorderBrush}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="9,6">
+        <TextBlock Text="{Binding EngineBulletSuspensionHint, FallbackValue=''}"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource BulletTextBrush}" />
+      </Border>
+
+      <!-- Unified Segmented Preset Selector (non-destructively suspended while Bullet Mode is active) -->
+      <StackPanel Spacing="6"
+                  Classes="control-group"
+                  Classes.suspended="{Binding IsEngineBulletSuspended, FallbackValue=False}"
+                  IsEnabled="{Binding IsEnginePresetInteractive, FallbackValue=True}">
         <TextBlock Text="{Binding L[EnginePresetLabel], FallbackValue='Chế độ tìm kiếm (Preset)'}"
                    FontSize="12"
                    FontWeight="SemiBold"
@@ -143,8 +160,11 @@
                   VerticalAlignment="Center" />
       </Grid>
 
-      <!-- Depth -->
-      <StackPanel Spacing="2">
+      <!-- Depth (non-destructively suspended while Bullet Mode is active) -->
+      <StackPanel Spacing="2"
+                  Classes="control-group"
+                  Classes.suspended="{Binding IsEngineBulletSuspended, FallbackValue=False}"
+                  IsEnabled="{Binding IsEngineDepthInteractive, FallbackValue=True}">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Grid.Column="0"
                      Text="{Binding L[EngineDepthLabel], FallbackValue='Độ sâu tối đa (Depth)'}"
@@ -172,7 +192,10 @@
       </StackPanel>
 
       <!-- MoveTime (ms) -->
-      <StackPanel Spacing="2">
+      <StackPanel Spacing="2"
+                  Classes="control-group"
+                  Classes.suspended="{Binding IsEngineBulletSuspended, FallbackValue=False}"
+                  IsEnabled="{Binding IsEngineMoveTimeInteractive, FallbackValue=True}">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Grid.Column="0"
                      Text="{Binding L[EngineMoveTimeLabel], FallbackValue='Thời gian suy nghĩ (ms)'}"
@@ -206,7 +229,10 @@
       </StackPanel>
 
       <!-- MultiPV -->
-      <StackPanel Spacing="2">
+      <StackPanel Spacing="2"
+                  Classes="control-group"
+                  Classes.suspended="{Binding IsEngineBulletSuspended, FallbackValue=False}"
+                  IsEnabled="{Binding IsEngineMultiPvInteractive, FallbackValue=True}">
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Grid.Column="0"
                      Text="{Binding L[AdvancedMultiPvLabel], FallbackValue='Số nhánh phân tích (MultiPV)'}"
@@ -234,6 +260,206 @@
         <TextBlock Text="{Binding L[AdvancedMultiPvHint], FallbackValue='Số nhánh song song Stockfish đánh giá (1 – 5)'}"
                    FontSize="11"
                    Foreground="{DynamicResource MutedTextBrush}" />
+      </StackPanel>
+
+      <Separator Background="{DynamicResource DividerBrush}" Height="1" />
+
+      <!-- Detailed UCI_Elo & Skill Level Tuning (strictly inside Advanced) -->
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding L[EngineSkillAdvancedLabel], FallbackValue='Tinh chỉnh sức mạnh (UCI_Elo &amp; Skill Level)'}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     Foreground="{DynamicResource MutedTextBrush}"
+                     VerticalAlignment="Center" />
+          <Button Grid.Column="1"
+                  Classes="pill"
+                  Classes.active="{Binding IsSkillCustom}"
+                  Padding="8,3"
+                  MinHeight="24"
+                  FontSize="11"
+                  Command="{Binding SelectSkillProfileCommand}"
+                  CommandParameter="custom"
+                  Content="{Binding L[SkillProfileCustom], FallbackValue='Tùy chỉnh'}" />
+        </Grid>
+
+        <Border IsVisible="{Binding HasSkillProfileSuspensionHint, FallbackValue=False}"
+                Background="{DynamicResource SubtleSurfaceBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="9,6">
+          <TextBlock Text="{Binding SkillProfileSuspensionHint, FallbackValue=''}"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </Border>
+
+        <StackPanel Spacing="8"
+                    Classes="control-group"
+                    Classes.suspended="{Binding IsSkillProfileControlsSuspended, FallbackValue=False}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Grid.Column="0"
+                       Text="{Binding L[EngineLimitStrengthToggle], FallbackValue='Giới hạn sức mạnh (UCI_LimitStrength)'}"
+                       FontSize="12"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+            <ToggleSwitch Grid.Column="1"
+                          IsEnabled="{Binding IsEngineLimitStrengthInteractive, FallbackValue=False}"
+                          IsChecked="{Binding EngineLimitStrength, Mode=TwoWay}"
+                          OnContent=""
+                          OffContent=""
+                          VerticalAlignment="Center" />
+          </Grid>
+
+          <!-- UCI_Elo (1320 - 3190) -->
+          <StackPanel Spacing="2" IsEnabled="{Binding IsEngineUciEloInteractive, FallbackValue=False}">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[EngineUciEloLabel], FallbackValue='Mức Elo mục tiêu (UCI_Elo)'}"
+                         FontSize="12"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center" />
+              <Border Grid.Column="1"
+                      Background="{DynamicResource AccentTintBrush}"
+                      BorderBrush="{DynamicResource AccentBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="7,1.5">
+                <TextBlock Text="{Binding EngineUciElo, FallbackValue=3190}"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource AccentTextBrush}" />
+              </Border>
+            </Grid>
+            <Slider Minimum="1320"
+                    Maximum="3190"
+                    Value="{Binding EngineUciElo, Mode=TwoWay}"
+                    TickFrequency="10"
+                    IsSnapToTickEnabled="True" />
+          </StackPanel>
+
+          <!-- Skill Level (0 - 20) -->
+          <StackPanel Spacing="2" IsEnabled="{Binding IsEngineSkillLevelInteractive, FallbackValue=False}">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[EngineSkillLevelLabel], FallbackValue='Cấp độ kỹ năng (Skill Level)'}"
+                         FontSize="12"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center" />
+              <Border Grid.Column="1"
+                      Background="{DynamicResource AccentTintBrush}"
+                      BorderBrush="{DynamicResource AccentBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="7,1.5">
+                <TextBlock Text="{Binding EngineSkillLevel, FallbackValue=20}"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource AccentTextBrush}" />
+              </Border>
+            </Grid>
+            <Slider Minimum="0"
+                    Maximum="20"
+                    Value="{Binding EngineSkillLevel, Mode=TwoWay}"
+                    TickFrequency="1"
+                    IsSnapToTickEnabled="True" />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+
+      <Separator Background="{DynamicResource DividerBrush}" Height="1" />
+
+      <!-- Board Arrow Theme & Opacity (non-destructively suspended when ShowArrows is OFF) -->
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding L[EngineArrowAppearanceLabel], FallbackValue='Giao diện mũi tên trên bàn cờ'}"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+
+        <Border IsVisible="{Binding HasArrowsChildSuspensionHint, FallbackValue=False}"
+                Background="{DynamicResource SubtleSurfaceBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="9,6">
+          <TextBlock Text="{Binding ArrowsChildSuspensionHint, FallbackValue=''}"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource WarningTextBrush}" />
+        </Border>
+
+        <StackPanel Spacing="8"
+                    Classes="control-group"
+                    Classes.suspended="{Binding IsArrowsChildSuspended, FallbackValue=False}">
+          <StackPanel Spacing="5" IsEnabled="{Binding IsArrowThemeInteractive, FallbackValue=True}">
+            <TextBlock Text="{Binding L[EngineArrowThemeLabel], FallbackValue='Bảng màu mũi tên'}"
+                       FontSize="12"
+                       FontWeight="SemiBold" />
+            <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="3">
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="3">
+                <Button Grid.Column="0"
+                        Classes="segment-btn"
+                        Classes.active="{Binding IsArrowThemeClassic}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Command="{Binding SelectArrowThemeCommand}"
+                        CommandParameter="classic"
+                        Content="{Binding L[ArrowThemeClassic], FallbackValue='Cổ điển'}" />
+                <Button Grid.Column="1"
+                        Classes="segment-btn"
+                        Classes.active="{Binding IsArrowThemeHighContrast}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Command="{Binding SelectArrowThemeCommand}"
+                        CommandParameter="high-contrast"
+                        Content="{Binding L[ArrowThemeHighContrast], FallbackValue='Tương phản cao'}" />
+                <Button Grid.Column="2"
+                        Classes="segment-btn"
+                        Classes.active="{Binding IsArrowThemeColorblind}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Center"
+                        Command="{Binding SelectArrowThemeCommand}"
+                        CommandParameter="colorblind"
+                        Content="{Binding L[ArrowThemeColorblind], FallbackValue='Mù màu'}" />
+              </Grid>
+            </Border>
+          </StackPanel>
+
+          <StackPanel Spacing="2" IsEnabled="{Binding IsArrowOpacityInteractive, FallbackValue=True}">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[EngineArrowOpacityLabel], FallbackValue='Độ đậm mũi tên'}"
+                         FontSize="12"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center" />
+              <Border Grid.Column="1"
+                      Background="{DynamicResource AccentTintBrush}"
+                      BorderBrush="{DynamicResource AccentBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="7,1.5">
+                <TextBlock Text="{Binding ArrowOpacityDisplayText, FallbackValue='85%'}"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource AccentTextBrush}" />
+              </Border>
+            </Grid>
+            <Slider Minimum="40"
+                    Maximum="100"
+                    Value="{Binding ArrowOpacityPercent, Mode=TwoWay}"
+                    TickFrequency="5"
+                    IsSnapToTickEnabled="True" />
+          </StackPanel>
+        </StackPanel>
       </StackPanel>
 
       <!-- Footer Reset Action -->

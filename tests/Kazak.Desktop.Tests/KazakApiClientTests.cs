@@ -392,6 +392,180 @@ public sealed class KazakApiClientTests
         Assert.Equal(0, reset.UserMovesCount);
         Assert.Empty(reset.KeyMoments);
     }
+
+    [Fact]
+    public async Task UpdateBaseUrl_SwitchesTargetHostSafelyAfterPreviousRequests()
+    {
+        var seenAuthorities = new List<string>();
+        var handler = new FakeHttpMessageHandler((req, _) =>
+        {
+            seenAuthorities.Add(req.RequestUri!.GetLeftPart(UriPartial.Authority));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"stockfishAlive":true}""", Encoding.UTF8, "application/json")
+            });
+        });
+
+        using var client = new KazakApiClient("http://localhost:5102", handler);
+        Assert.NotNull(await client.GetStatusAsync());
+
+        // Switching base URL AFTER a request has already been sent must not throw InvalidOperationException.
+        client.UpdateBaseUrl("http://localhost:5222");
+        Assert.Equal(new Uri("http://localhost:5222/"), client.BaseAddress);
+        Assert.NotNull(await client.GetStatusAsync());
+
+        Assert.Equal(["http://localhost:5102", "http://localhost:5222"], seenAuthorities);
+    }
+
+    [Fact]
+    public async Task ArchivedGamesAndSandboxEndpoints_RoundTripAllP6P7Contracts()
+    {
+        var capturedRoutes = new List<string>();
+
+        var handler = new FakeHttpMessageHandler(async (req, ct) =>
+        {
+            var route = $"{req.Method} {req.RequestUri!.PathAndQuery}";
+            capturedRoutes.Add(route);
+
+            if (req.Method == HttpMethod.Get && req.RequestUri.AbsolutePath == "/api/games")
+            {
+                var json = """
+                {
+                  "items": [
+                    {
+                      "gameId": "g-101",
+                      "platform": "chesscom",
+                      "whitePlayer": { "username": "alice", "rating": 1850 },
+                      "blackPlayer": { "username": "bob", "rating": 1820 },
+                      "result": "1-0",
+                      "openingEco": "C50",
+                      "openingName": "Italian Game",
+                      "totalPlies": 42,
+                      "userAccuracyPercent": 89.5
+                    }
+                  ]
+                }
+                """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (req.Method == HttpMethod.Get && req.RequestUri.AbsolutePath == "/api/games/g-101")
+            {
+                var json = """
+                {
+                  "summary": { "gameId": "g-101", "platform": "chesscom", "result": "1-0" },
+                  "pgn": "1. e4 e5 1-0",
+                  "moves": [{ "ply": 1, "moveNumber": 1, "color": "w", "playedMoveUci": "e2e4", "playedMoveSan": "e4" }]
+                }
+                """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (req.Method == HttpMethod.Post && req.RequestUri.AbsolutePath == "/api/games/g-101/analyze")
+            {
+                Assert.Contains("depth=16", req.RequestUri.Query);
+                var json = """{"gameId":"g-101","completedPlies":0,"totalPlies":42,"targetDepth":16,"status":"running"}""";
+                return new HttpResponseMessage(HttpStatusCode.Accepted)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (req.Method == HttpMethod.Delete && req.RequestUri.AbsolutePath == "/api/games/g-101/analyze")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+
+            if (req.Method == HttpMethod.Post && req.RequestUri.AbsolutePath == "/api/games/import-pgn")
+            {
+                var body = await req.Content!.ReadAsStringAsync(ct);
+                Assert.Contains("1. e4 e5", body);
+                var json = """{"summary":{"gameId":"g-imported","result":"*"},"pgn":"1. e4 e5 *"}""";
+                return new HttpResponseMessage(HttpStatusCode.Created)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (req.Method == HttpMethod.Get && req.RequestUri.AbsolutePath == "/api/games/g-101/pgn")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("[ECO \"C50\"]\n\n1. e4 e5 1-0", Encoding.UTF8, "text/plain")
+                };
+            }
+
+            if (req.Method == HttpMethod.Post && req.RequestUri.AbsolutePath == "/api/games/sandbox-analyze")
+            {
+                var body = await req.Content!.ReadAsStringAsync(ct);
+                Assert.Contains("\"depth\":18", body);
+                Assert.Contains("\"multiPv\":3", body);
+                Assert.Contains("\"includeThreat\":true", body);
+                var json = """
+                {
+                  "evaluation": 30,
+                  "classification": "Best",
+                  "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                  "bestMoves": [{ "move": "e7e5", "san": "e5", "score": -30, "depth": 18 }]
+                }
+                """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (req.Method == HttpMethod.Delete && req.RequestUri.AbsolutePath == "/api/games/g-101")
+            {
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var client = new KazakApiClient("http://localhost:5102", handler);
+
+        var games = await client.GetArchivedGamesAsync(limit: 25, offset: 5, platform: "chesscom", search: "alice", opening: "C50");
+        Assert.Single(games);
+        Assert.Equal("g-101", games[0].GameId);
+        Assert.Equal("alice", games[0].WhitePlayer.Username);
+        Assert.Contains(capturedRoutes, r => r.Contains("q=alice") && r.Contains("opening=C50") && r.Contains("platform=chesscom"));
+
+        var detail = await client.GetArchivedGameDetailAsync("g-101");
+        Assert.NotNull(detail);
+        Assert.Single(detail!.Moves);
+
+        var progress = await client.StartBatchReviewAsync("g-101", targetDepth: 16);
+        Assert.NotNull(progress);
+        Assert.Equal("running", progress!.Status);
+        Assert.Equal(16, progress.TargetDepth);
+
+        Assert.True(await client.CancelBatchReviewAsync("g-101"));
+
+        var imported = await client.ImportPgnAsync(new PgnImportRequestDto { Pgn = "1. e4 e5 *", RunDeepReview = false });
+        Assert.NotNull(imported);
+        Assert.Equal("g-imported", imported!.Summary.GameId);
+
+        var exportedPgn = await client.ExportPgnAsync("g-101");
+        Assert.NotNull(exportedPgn);
+        Assert.Contains("[ECO \"C50\"]", exportedPgn);
+
+        var sandbox = await client.AnalyzeSandboxPositionAsync(
+            "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            depth: 18,
+            multiPv: 3,
+            includeThreat: true);
+        Assert.NotNull(sandbox);
+        Assert.Equal("e7e5", sandbox!.BestMoves[0].Move);
+
+        Assert.True(await client.DeleteArchivedGameAsync("g-101"));
+    }
 }
 
 internal sealed class FakeHttpMessageHandler : HttpMessageHandler

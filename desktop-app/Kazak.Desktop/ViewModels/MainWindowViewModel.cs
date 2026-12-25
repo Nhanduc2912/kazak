@@ -11,6 +11,13 @@ using Kazak.Desktop.Services;
 
 namespace Kazak.Desktop.ViewModels;
 
+public enum WorkspaceTab
+{
+    Live = 0,
+    ReviewBoard = 1,
+    SavedGames = 2
+}
+
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     public const int MaxLogLines = 500;
@@ -21,8 +28,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public const int DefaultMultiPv = 3;
     public const string ChromeExtensionsUrl = "chrome://extensions/";
 
+    public static readonly TimeSpan DefaultFallbackPollInterval = TimeSpan.FromMilliseconds(750);
+    public static readonly TimeSpan DefaultConnectedPollInterval = TimeSpan.FromMilliseconds(3000);
+
     private readonly IKazakApiClient _apiClient;
     private readonly IBackendProcessManager _processManager;
+    private readonly IKazakHubClient? _hubClient;
+    private readonly IBrowserLauncherService _browserLauncher;
     private readonly IStockfishProvisioner _stockfishProvisioner;
     private readonly bool _ownsProvisioner;
     private readonly IAppUpdaterService _appUpdater;
@@ -37,26 +49,56 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly SemaphoreSlim _settingsSaveLock = new(1, 1);
     private readonly SemaphoreSlim _provisionLock = new(1, 1);
     private readonly SemaphoreSlim _updateLock = new(1, 1);
-    private readonly TimeSpan _pollInterval;
+    private readonly TimeSpan _fallbackPollInterval;
+    private readonly TimeSpan _connectedPollInterval;
     private readonly TimeSpan _engineDebounceDelay;
     private readonly object _debounceGate = new();
+    private readonly object _pollWakeGate = new();
 
     private CancellationTokenSource? _pollCts;
+    private CancellationTokenSource? _pollWakeCts;
     private Task? _pollTask;
     private CancellationTokenSource? _engineDebounceCts;
     private readonly CancellationTokenSource _lifetimeCts = new();
     private CancellationTokenSource? _silentUpdateCts;
     private CancellationTokenSource? _updateCts;
     private int _isManualUpdateInFlight;
+    private int _browserLaunchInFlight;
+    private int _backendLifecycleInFlight;
+    private int _backendPortApplyInFlight;
+    private int _hubConnectInFlight;
     private UpdateCheckResult? _cachedUpdateCheck;
-    private bool _isApplyingRemoteSettings;
-    private bool _isApplyingPreset;
+    private int _remoteSettingsSuppressDepth;
+    private int _presetApplyDepth;
     private bool _hasLoadedRemoteSettings;
     private bool _hasPendingLocalSettings;
     private long _settingsRevision;
     private int _inFlightSettingsSaves;
     private int _pendingDebouncedSaves;
+    private string _rawOpeningEco = string.Empty;
+    private string _rawOpeningName = string.Empty;
     private bool _disposed;
+
+    private bool IsSuppressingLocalSettingsSync => Volatile.Read(ref _remoteSettingsSuppressDepth) > 0;
+    private bool IsApplyingPresetOrProfile => Volatile.Read(ref _presetApplyDepth) > 0;
+
+    private sealed class ScopeGuard(Action onDispose) : IDisposable
+    {
+        private Action? _onDispose = onDispose;
+        public void Dispose() => Interlocked.Exchange(ref _onDispose, null)?.Invoke();
+    }
+
+    private IDisposable BeginRemoteSettingsSuppression()
+    {
+        Interlocked.Increment(ref _remoteSettingsSuppressDepth);
+        return new ScopeGuard(() => Interlocked.Decrement(ref _remoteSettingsSuppressDepth));
+    }
+
+    private IDisposable BeginPresetApplyScope()
+    {
+        Interlocked.Increment(ref _presetApplyDepth);
+        return new ScopeGuard(() => Interlocked.Decrement(ref _presetApplyDepth));
+    }
 
     public MainWindowViewModel(
         AppStartupOptions options,
@@ -72,11 +114,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Func<string, Task>? copyToClipboard = null,
         IAppUpdaterService? appUpdater = null,
         Action? requestAppShutdown = null,
-        bool autoCheckUpdatesOnStartup = false)
+        bool autoCheckUpdatesOnStartup = false,
+        IKazakHubClient? hubClient = null,
+        IBrowserLauncherService? browserLauncher = null,
+        TimeSpan? connectedPollInterval = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
         _processManager = processManager ?? throw new ArgumentNullException(nameof(processManager));
+        _hubClient = hubClient;
+        _browserLauncher = browserLauncher ?? new BrowserLauncherService();
         if (stockfishProvisioner != null)
         {
             _stockfishProvisioner = stockfishProvisioner;
@@ -104,29 +151,89 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _copyToClipboard = copyToClipboard ?? CopyTextToAvaloniaClipboardAsync;
         _requestAppShutdown = requestAppShutdown ?? RequestDesktopAppShutdown;
         _autoCheckUpdatesOnStartup = autoCheckUpdatesOnStartup;
-        _pollInterval = pollInterval ?? TimeSpan.FromMilliseconds(750);
+        _fallbackPollInterval = pollInterval ?? DefaultFallbackPollInterval;
+        _connectedPollInterval = connectedPollInterval ?? DefaultConnectedPollInterval;
         _engineDebounceDelay = engineDebounceDelay ?? TimeSpan.FromMilliseconds(300);
 
-        BackendUrl = _options.BackendUrl;
+        _backendUrl = _options.BackendUrl;
+        _backendPort = ExtractPortFromUrl(_options.BackendUrl);
+        _backendPortText = _backendPort.ToString(CultureInfo.InvariantCulture);
         _processState = _processManager.State;
         _maxRecommendedThreads = Math.Clamp(Environment.ProcessorCount, 1, 64);
+        _isSignalRConnected = _hubClient?.IsConnected ?? false;
+        _effectivePolicy = EffectiveAnalysisPolicy.Resolve(BuildSettingsSnapshot(), BoardInteractionMode.Live);
 
         _processManager.StateChanged += HandleProcessStateChanged;
         _processManager.OutputReceived += OnProcessOutputReceived;
+        if (_hubClient != null)
+        {
+            _hubClient.AnalysisReceived += OnHubAnalysisReceived;
+            _hubClient.SettingsReceived += OnHubSettingsReceived;
+            _hubClient.ReviewSummaryReceived += OnHubReviewSummaryReceived;
+            _hubClient.ConnectionStateChanged += OnHubConnectionStateChanged;
+        }
         L.PropertyChanged += (_, _) => RefreshLocalizedComputedProperties();
 
         RefreshLocalizedComputedProperties();
     }
 
     public LocalizationService L { get; }
-    public string BackendUrl { get; }
+    public long SettingsRevision => Interlocked.Read(ref _settingsRevision);
+    public TimeSpan ActivePollInterval => IsSignalRConnected ? _connectedPollInterval : _fallbackPollInterval;
+    public string LiveSyncModeTooltip => IsSignalRConnected ? L["LiveRealtimeTooltip"] : L["LivePollingTooltip"];
     public ObservableCollection<PvLineViewModel> TopPvLines { get; } = [];
     public ObservableCollection<string> LogLines { get; } = [];
     public ObservableCollection<ReviewKeyMoment> ActiveReviewKeyMoments { get; } = [];
 
     public event Action<bool>? MiniWindowOpenChanged;
 
+    // --- 3-Tab Unified Workspace Shell (v2.0.0) ---
+
+    [ObservableProperty]
+    private WorkspaceTab _activeTab = WorkspaceTab.Live;
+
+    [ObservableProperty]
+    private object? _reviewBoardContent;
+
+    [ObservableProperty]
+    private object? _savedGamesContent;
+
+    public bool IsLiveTab => ActiveTab == WorkspaceTab.Live;
+    public bool IsReviewBoardTab => ActiveTab == WorkspaceTab.ReviewBoard;
+    public bool IsSavedGamesTab => ActiveTab == WorkspaceTab.SavedGames;
+    public bool HasReviewBoardContent => ReviewBoardContent != null;
+    public bool HasSavedGamesContent => SavedGamesContent != null;
+
     // --- Connection & backend lifecycle state ---
+
+    [ObservableProperty]
+    private string _backendUrl = RepoLocator.DefaultBackendUrl;
+
+    [ObservableProperty]
+    private bool _isSignalRConnected;
+
+    [ObservableProperty]
+    private string? _connectedExtensionVersion;
+
+    [ObservableProperty]
+    private bool _isExtensionOutdated;
+
+    [ObservableProperty]
+    private bool _isLaunchingBrowser;
+
+    [ObservableProperty]
+    private string? _browserLaunchStatusMessage;
+
+    [ObservableProperty]
+    private bool _hasBrowserLaunchStatusMessage;
+
+    [ObservableProperty]
+    private bool _isBrowserLaunchError;
+
+    public string LaunchBrowserButtonText =>
+        IsLaunchingBrowser ? L["BtnLaunchKazakBrowserLaunching"] : L["BtnLaunchKazakBrowser"];
+
+    public bool CanLaunchKazakBrowser => !IsLaunchingBrowser;
 
     [ObservableProperty]
     private BackendProcessState _processState;
@@ -229,7 +336,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         HasAnalysis && TopPvLines.Count > 0 ? TopPvLines[0].DepthText : "—";
 
     public string ActiveMultiPvText =>
-        $"MultiPV {(BrilliantMode ? Math.Max(5, EngineMultiPv) : EngineMultiPv)}";
+        $"MultiPV {(EffectivePolicy.EffectiveBrilliantMode ? Math.Max(5, EffectivePolicy.EffectiveEngineOptions.EffectiveMultiPv) : EffectivePolicy.EffectiveEngineOptions.EffectiveMultiPv)}";
 
     // --- First-run Stockfish provisioning & Extension onboarding ---
 
@@ -281,6 +388,36 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _debugLog;
 
     [ObservableProperty]
+    private bool _bulletMode;
+
+    [ObservableProperty]
+    private bool _showThreatArrow;
+
+    [ObservableProperty]
+    private string _arrowTheme = KazakSettings.DefaultArrowTheme;
+
+    [ObservableProperty]
+    private double _arrowOpacity = KazakSettings.DefaultArrowOpacity;
+
+    [ObservableProperty]
+    private int _backendPort = KazakSettings.DefaultBackendPort;
+
+    [ObservableProperty]
+    private string _backendPortText = KazakSettings.DefaultBackendPort.ToString(CultureInfo.InvariantCulture);
+
+    [ObservableProperty]
+    private bool _isApplyingBackendPort;
+
+    [ObservableProperty]
+    private string? _backendPortNotice;
+
+    [ObservableProperty]
+    private bool _hasBackendPortNotice;
+
+    [ObservableProperty]
+    private bool _isBackendPortError;
+
+    [ObservableProperty]
     private string _language = "vi";
 
     [ObservableProperty]
@@ -301,7 +438,70 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public string LanguageSwitchLabel => IsVietnamese ? "VI" : "EN";
     public string ThemeSwitchLabel => IsDarkTheme ? L["ThemeDark"] : L["ThemeLight"];
 
-    // --- Stockfish Engine Settings (v1.2.0) ---
+    public bool IsArrowThemeClassic => string.Equals(ArrowTheme, KazakSettings.ArrowThemeClassic, StringComparison.OrdinalIgnoreCase);
+    public bool IsArrowThemeHighContrast => string.Equals(ArrowTheme, KazakSettings.ArrowThemeHighContrast, StringComparison.OrdinalIgnoreCase);
+    public bool IsArrowThemeColorblind => string.Equals(ArrowTheme, KazakSettings.ArrowThemeColorblind, StringComparison.OrdinalIgnoreCase);
+
+    public int ArrowOpacityPercent
+    {
+        get => (int)Math.Round(KazakSettings.NormalizeArrowOpacity(ArrowOpacity) * 100.0);
+        set
+        {
+            var clampedPct = Math.Clamp(value, 40, 100);
+            var nextOpacity = Math.Round(clampedPct / 100.0, 2);
+            if (Math.Abs(ArrowOpacity - nextOpacity) >= 0.005)
+            {
+                ArrowOpacity = nextOpacity;
+            }
+        }
+    }
+
+    public string ArrowOpacityDisplayText => $"{ArrowOpacityPercent}%";
+    public bool CanApplyBackendPort => !IsApplyingBackendPort;
+
+    // --- Non-Destructive Effective Analysis Policy (v2.0.0 Parent-Child Guard) ---
+
+    private EffectiveAnalysisPolicy _effectivePolicy;
+
+    public EffectiveAnalysisPolicy EffectivePolicy => _effectivePolicy;
+
+    public bool IsBrilliantInteractive => EffectivePolicy.BrilliantModeControl.IsInteractive;
+    public bool IsBrilliantSuspended => EffectivePolicy.BrilliantModeControl.IsSuspended;
+    public string BrilliantSuspensionHint => FormatSuspensionHint(EffectivePolicy.BrilliantModeControl);
+    public bool HasBrilliantSuspensionHint => !string.IsNullOrEmpty(BrilliantSuspensionHint);
+
+    public bool IsBestMoveOnlyInteractive => EffectivePolicy.BestMoveOnlyControl.IsInteractive;
+    public bool IsBestMoveOnlySuspended => EffectivePolicy.BestMoveOnlyControl.IsSuspended;
+    public string BestMoveOnlySuspensionHint => FormatSuspensionHint(EffectivePolicy.BestMoveOnlyControl);
+    public bool HasBestMoveOnlySuspensionHint => !string.IsNullOrEmpty(BestMoveOnlySuspensionHint);
+
+    public bool IsThreatArrowInteractive => EffectivePolicy.ShowThreatArrowControl.IsInteractive;
+    public bool IsThreatArrowSuspended => EffectivePolicy.ShowThreatArrowControl.IsSuspended;
+    public string ThreatArrowSuspensionHint => FormatSuspensionHint(EffectivePolicy.ShowThreatArrowControl);
+    public bool HasThreatArrowSuspensionHint => !string.IsNullOrEmpty(ThreatArrowSuspensionHint);
+
+    public bool IsArrowThemeInteractive => EffectivePolicy.ArrowThemeControl.IsInteractive;
+    public bool IsArrowOpacityInteractive => EffectivePolicy.ArrowOpacityControl.IsInteractive;
+    public bool IsArrowsChildSuspended => EffectivePolicy.ArrowThemeControl.IsSuspended;
+    public string ArrowsChildSuspensionHint => FormatSuspensionHint(EffectivePolicy.ArrowThemeControl);
+    public bool HasArrowsChildSuspensionHint => !string.IsNullOrEmpty(ArrowsChildSuspensionHint);
+
+    public bool IsEnginePresetInteractive => EffectivePolicy.EnginePresetControl.IsInteractive;
+    public bool IsEngineDepthInteractive => EffectivePolicy.EngineDepthControl.IsInteractive;
+    public bool IsEngineMoveTimeInteractive => EffectivePolicy.EngineMoveTimeControl.IsInteractive;
+    public bool IsEngineMultiPvInteractive => EffectivePolicy.EngineMultiPvControl.IsInteractive;
+    public bool IsEngineBulletSuspended => EffectivePolicy.EnginePresetControl.IsSuspended;
+    public string EngineBulletSuspensionHint => FormatSuspensionHint(EffectivePolicy.EnginePresetControl);
+    public bool HasEngineBulletSuspensionHint => !string.IsNullOrEmpty(EngineBulletSuspensionHint);
+
+    public bool IsEngineLimitStrengthInteractive => EffectivePolicy.EngineLimitStrengthControl.IsInteractive;
+    public bool IsEngineUciEloInteractive => EffectivePolicy.EngineUciEloControl.IsInteractive;
+    public bool IsEngineSkillLevelInteractive => EffectivePolicy.EngineSkillLevelControl.IsInteractive;
+    public bool IsSkillProfileControlsSuspended => EffectivePolicy.EngineUciEloControl.IsSuspended;
+    public string SkillProfileSuspensionHint => FormatSuspensionHint(EffectivePolicy.EngineUciEloControl);
+    public bool HasSkillProfileSuspensionHint => !string.IsNullOrEmpty(SkillProfileSuspensionHint);
+
+    // --- Stockfish Engine & Intelligence Settings (v1.2.0 + v2.0.0) ---
 
     [ObservableProperty]
     private string _enginePreset = "balanced";
@@ -324,15 +524,39 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private int _maxRecommendedThreads = 16;
 
+    [ObservableProperty]
+    private string _engineSkillProfile = KazakSettings.DefaultSkillProfile;
+
+    [ObservableProperty]
+    private bool _engineLimitStrength;
+
+    [ObservableProperty]
+    private int _engineUciElo = KazakSettings.DefaultUciElo;
+
+    [ObservableProperty]
+    private int _engineSkillLevel = KazakSettings.DefaultSkillLevel;
+
     public bool IsPresetFast => string.Equals(EnginePreset, "fast", StringComparison.OrdinalIgnoreCase);
     public bool IsPresetBalanced => string.Equals(EnginePreset, "balanced", StringComparison.OrdinalIgnoreCase);
     public bool IsPresetDeep => string.Equals(EnginePreset, "deep", StringComparison.OrdinalIgnoreCase);
     public bool IsPresetCustom => string.Equals(EnginePreset, "custom", StringComparison.OrdinalIgnoreCase);
 
+    public bool IsSkillBeginner => string.Equals(EngineSkillProfile, KazakSettings.SkillProfileBeginner, StringComparison.OrdinalIgnoreCase);
+    public bool IsSkillClub => string.Equals(EngineSkillProfile, KazakSettings.SkillProfileClub, StringComparison.OrdinalIgnoreCase);
+    public bool IsSkillMaster => string.Equals(EngineSkillProfile, KazakSettings.SkillProfileMaster, StringComparison.OrdinalIgnoreCase);
+    public bool IsSkillGm => string.Equals(EngineSkillProfile, KazakSettings.SkillProfileGm, StringComparison.OrdinalIgnoreCase);
+    public bool IsSkillMax => string.Equals(EngineSkillProfile, KazakSettings.SkillProfileMax, StringComparison.OrdinalIgnoreCase);
+    public bool IsSkillCustom => string.Equals(EngineSkillProfile, KazakSettings.SkillProfileCustom, StringComparison.OrdinalIgnoreCase);
+
     public string EngineSummaryText
     {
         get
         {
+            if (EffectivePolicy.EffectiveBulletMode)
+            {
+                return $"{L["ToggleBulletMode"]} • {EffectivePolicy.EffectiveEngineOptions.EffectiveThreads} {L["EngineThreadsUnit"]} • {EffectivePolicy.EffectiveEngineOptions.EffectiveHashMb} MB • d{EffectivePolicy.EffectiveEngineOptions.EffectiveDepth}";
+            }
+
             var presetLabel = EnginePreset switch
             {
                 "fast" => L["EnginePresetFast"],
@@ -491,6 +715,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isResultBrilliantMode;
 
+    [ObservableProperty]
+    private bool _hasThreatMove;
+
+    [ObservableProperty]
+    private string _threatMoveText = string.Empty;
+
+    public bool ShowThreatMoveBadge => HasThreatMove && EffectivePolicy.EffectiveShowThreatArrow;
+
     // --- Opening Book / ECO Display (v1.2.0) ---
 
     [ObservableProperty]
@@ -581,11 +813,128 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         await PollOnceAsync(cancellationToken).ConfigureAwait(false);
+        if (_hubClient != null)
+        {
+            _ = TryEnsureHubConnectedAsync(cancellationToken);
+        }
         StartPolling();
 
         if (_autoCheckUpdatesOnStartup)
         {
             _ = CheckForUpdatesSilentlyAsync();
+        }
+    }
+
+    private async Task TryEnsureHubConnectedAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed || _hubClient == null || _hubClient.IsConnected)
+            return;
+
+        if (Interlocked.CompareExchange(ref _hubConnectInFlight, 1, 0) != 0)
+            return;
+
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeCts.Token);
+            await _hubClient.StartAsync(BackendUrl, linked.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Fallback to REST polling seamlessly.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _hubConnectInFlight, 0);
+        }
+    }
+
+    private void OnHubAnalysisReceived(AnalysisResult result)
+    {
+        if (_disposed || result == null)
+            return;
+
+        var revAtArrival = Interlocked.Read(ref _settingsRevision);
+        _marshalToUi(() =>
+        {
+            if (_disposed)
+                return;
+
+            ApplyAnalysis(result);
+
+            if (result.Settings != null && CanApplyRemoteSettings(revAtArrival))
+            {
+                _hasLoadedRemoteSettings = true;
+                ApplySettingsFromRemote(result.Settings);
+            }
+        });
+    }
+
+    private void OnHubSettingsReceived(KazakSettings remote)
+    {
+        if (_disposed || remote == null)
+            return;
+
+        var revAtArrival = Interlocked.Read(ref _settingsRevision);
+        _marshalToUi(() =>
+        {
+            if (_disposed || !CanApplyRemoteSettings(revAtArrival))
+                return;
+
+            _hasLoadedRemoteSettings = true;
+            ClearSyncMessage();
+            ApplySettingsFromRemote(remote);
+        });
+    }
+
+    private void OnHubReviewSummaryReceived(GameReviewSummary summary)
+    {
+        if (_disposed || summary == null)
+            return;
+
+        _marshalToUi(() =>
+        {
+            if (_disposed)
+                return;
+
+            ApplyReviewSummaries(summary, LastReview);
+        });
+    }
+
+    private void OnHubConnectionStateChanged(bool connected)
+    {
+        if (_disposed)
+            return;
+
+        _marshalToUi(() =>
+        {
+            if (_disposed)
+                return;
+
+            IsSignalRConnected = connected;
+            OnPropertyChanged(nameof(ActivePollInterval));
+            OnPropertyChanged(nameof(LiveSyncModeTooltip));
+            WakePollLoop();
+        });
+    }
+
+    private bool CanApplyRemoteSettings(long expectedRevision) =>
+        Volatile.Read(ref _inFlightSettingsSaves) == 0 &&
+        Volatile.Read(ref _pendingDebouncedSaves) == 0 &&
+        !_hasPendingLocalSettings &&
+        Interlocked.Read(ref _settingsRevision) == expectedRevision;
+
+    private void WakePollLoop()
+    {
+        lock (_pollWakeGate)
+        {
+            try
+            {
+                _pollWakeCts?.Cancel();
+            }
+            catch
+            {
+                // Ignore if already disposed.
+            }
         }
     }
 
@@ -1026,12 +1375,38 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task PollLoopAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(_pollInterval);
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            while (!cancellationToken.IsCancellationRequested)
             {
-                await PollOnceAsync(cancellationToken).ConfigureAwait(false);
+                CancellationTokenSource wakeCts;
+                lock (_pollWakeGate)
+                {
+                    _pollWakeCts?.Dispose();
+                    _pollWakeCts = new CancellationTokenSource();
+                    wakeCts = _pollWakeCts;
+                }
+
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, wakeCts.Token);
+                var delay = ActivePollInterval;
+                var wokeEarly = false;
+                try
+                {
+                    await Task.Delay(delay, linked.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // SignalR connection state changed -> restart delay with updated interval (3000ms <-> 750ms).
+                    wokeEarly = true;
+                }
+
+                if (cancellationToken.IsCancellationRequested)
+                    break;
+
+                if (!wokeEarly)
+                {
+                    await PollOnceAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -1047,6 +1422,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var isOnline = status != null;
 
         _processManager.MarkExternalReachability(isOnline);
+
+        if (isOnline && _hubClient != null && !_hubClient.IsConnected)
+        {
+            _ = TryEnsureHubConnectedAsync(cancellationToken);
+        }
 
         KazakSettings? fetchedSettings = null;
         var pushedPending = false;
@@ -1093,6 +1473,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsBackendOnline = isOnline;
             IsStockfishAlive = status?.StockfishAlive ?? false;
             IsExtensionConnected = status?.Extension?.Connected ?? false;
+
+            var extVersion = status?.EffectiveExtensionVersion;
+            ConnectedExtensionVersion = extVersion;
+            IsExtensionOutdated = IsExtensionConnected &&
+                _browserLauncher.IsExtensionOutdated(extVersion, _appUpdater.CurrentVersion);
 
             var reportedCores = status?.Engine?.LogicalCores ?? status?.LogicalCores ?? 0;
             if (reportedCores > 0)
@@ -1156,12 +1541,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         DebugLog = DebugLog,
         Language = KazakSettings.NormalizeLanguage(Language),
         Theme = KazakSettings.NormalizeTheme(Theme),
-        EnginePreset = KazakSettings.NormalizeEnginePreset(EnginePreset) ?? "balanced",
-        EngineThreads = Math.Clamp(EngineThreads, 1, 64),
-        EngineHashMb = Math.Clamp(EngineHashMb, 16, 2048),
-        EngineDepth = Math.Clamp(EngineDepth, 1, 30),
-        EngineMoveTimeMs = Math.Clamp(EngineMoveTimeMs, 50, 15000),
-        EngineMultiPv = Math.Clamp(EngineMultiPv, 1, 10)
+        BulletMode = BulletMode,
+        ShowThreatArrow = ShowThreatArrow,
+        ArrowTheme = KazakSettings.NormalizeArrowTheme(ArrowTheme),
+        ArrowOpacity = KazakSettings.NormalizeArrowOpacity(ArrowOpacity),
+        BackendPort = KazakSettings.NormalizeBackendPort(BackendPort),
+        EnginePreset = KazakSettings.NormalizeEnginePreset(EnginePreset) ?? KazakSettings.DefaultPreset,
+        EngineThreads = Math.Clamp(EngineThreads, KazakSettings.MinThreads, KazakSettings.MaxThreads),
+        EngineHashMb = Math.Clamp(EngineHashMb, KazakSettings.MinHashMb, KazakSettings.MaxHashMb),
+        EngineDepth = Math.Clamp(EngineDepth, KazakSettings.MinDepth, KazakSettings.MaxDepth),
+        EngineMoveTimeMs = Math.Clamp(EngineMoveTimeMs, KazakSettings.MinMoveTimeMs, KazakSettings.MaxMoveTimeMs),
+        EngineMultiPv = Math.Clamp(EngineMultiPv, KazakSettings.MinMultiPv, KazakSettings.MaxMultiPv),
+        EngineSkillProfile = KazakSettings.NormalizeSkillProfileOrDefault(EngineSkillProfile),
+        EngineLimitStrength = EngineLimitStrength,
+        EngineUciElo = Math.Clamp(EngineUciElo, KazakSettings.MinUciElo, KazakSettings.MaxUciElo),
+        EngineSkillLevel = Math.Clamp(EngineSkillLevel, KazakSettings.MinSkillLevel, KazakSettings.MaxSkillLevel)
     };
 
     public void ApplySettingsFromRemote(KazakSettings remote)
@@ -1169,58 +1563,79 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (remote == null)
             return;
 
-        _isApplyingRemoteSettings = true;
-        try
+        using var _ = BeginRemoteSettingsSuppression();
+
+        ShowArrows = remote.ShowArrows;
+        BestMoveOnly = remote.BestMoveOnly;
+        CompactHint = remote.CompactHint;
+        BrilliantMode = remote.BrilliantMode;
+        DebugLog = remote.DebugLog;
+        BulletMode = remote.BulletMode;
+        ShowThreatArrow = remote.ShowThreatArrow;
+        ArrowTheme = KazakSettings.NormalizeArrowTheme(remote.ArrowTheme);
+        ArrowOpacity = KazakSettings.NormalizeArrowOpacity(remote.ArrowOpacity);
+
+        var normPort = KazakSettings.NormalizeBackendPort(remote.BackendPort);
+        BackendPort = normPort;
+        BackendPortText = normPort.ToString(CultureInfo.InvariantCulture);
+
+        var preset = KazakSettings.NormalizeEnginePreset(remote.EnginePreset) ?? KazakSettings.DefaultPreset;
+        var (presetDepth, presetMoveTime, presetMultiPv) = GetPresetDefaults(preset);
+        EnginePreset = preset;
+        EngineThreads = remote.EngineThreads.HasValue
+            ? Math.Clamp(remote.EngineThreads.Value, KazakSettings.MinThreads, KazakSettings.MaxThreads)
+            : EngineThreads;
+        EngineHashMb = remote.EngineHashMb.HasValue
+            ? Math.Clamp(remote.EngineHashMb.Value, KazakSettings.MinHashMb, KazakSettings.MaxHashMb)
+            : EngineHashMb;
+        EngineDepth = remote.EngineDepth.HasValue
+            ? Math.Clamp(remote.EngineDepth.Value, KazakSettings.MinDepth, KazakSettings.MaxDepth)
+            : presetDepth;
+        EngineMoveTimeMs = remote.EngineMoveTimeMs.HasValue
+            ? Math.Clamp(remote.EngineMoveTimeMs.Value, KazakSettings.MinMoveTimeMs, KazakSettings.MaxMoveTimeMs)
+            : presetMoveTime;
+        EngineMultiPv = remote.EngineMultiPv.HasValue
+            ? Math.Clamp(remote.EngineMultiPv.Value, KazakSettings.MinMultiPv, KazakSettings.MaxMultiPv)
+            : presetMultiPv;
+
+        if (!string.IsNullOrWhiteSpace(remote.EngineSkillProfile))
         {
-            ShowArrows = remote.ShowArrows;
-            BestMoveOnly = remote.BestMoveOnly;
-            CompactHint = remote.CompactHint;
-            BrilliantMode = remote.BrilliantMode;
-            DebugLog = remote.DebugLog;
-
-            var preset = KazakSettings.NormalizeEnginePreset(remote.EnginePreset) ?? "balanced";
-            var (presetDepth, presetMoveTime, presetMultiPv) = GetPresetDefaults(preset);
-            EnginePreset = preset;
-            EngineThreads = remote.EngineThreads.HasValue
-                ? Math.Clamp(remote.EngineThreads.Value, 1, 64)
-                : EngineThreads;
-            EngineHashMb = remote.EngineHashMb.HasValue
-                ? Math.Clamp(remote.EngineHashMb.Value, 16, 2048)
-                : EngineHashMb;
-            EngineDepth = remote.EngineDepth.HasValue
-                ? Math.Clamp(remote.EngineDepth.Value, 1, 30)
-                : presetDepth;
-            EngineMoveTimeMs = remote.EngineMoveTimeMs.HasValue
-                ? Math.Clamp(remote.EngineMoveTimeMs.Value, 50, 15000)
-                : presetMoveTime;
-            EngineMultiPv = remote.EngineMultiPv.HasValue
-                ? Math.Clamp(remote.EngineMultiPv.Value, 1, 10)
-                : presetMultiPv;
-
-            NotifyEngineProperties();
-
-            var normLang = KazakSettings.NormalizeLanguage(remote.Language);
-            var langChanged = !string.Equals(Language, normLang, StringComparison.Ordinal);
-            Language = normLang;
-            L.Language = normLang;
-
-            var normTheme = KazakSettings.NormalizeTheme(remote.Theme);
-            var themeChanged = !string.Equals(Theme, normTheme, StringComparison.Ordinal);
-            Theme = normTheme;
-            if (themeChanged)
-            {
-                _onThemeChanged?.Invoke(normTheme);
-            }
-
-            if (langChanged || themeChanged)
-            {
-                NotifyThemeAndLanguageProperties();
-            }
+            EngineSkillProfile = KazakSettings.NormalizeSkillProfileOrDefault(remote.EngineSkillProfile);
         }
-        finally
+        if (remote.EngineLimitStrength.HasValue)
         {
-            _isApplyingRemoteSettings = false;
+            EngineLimitStrength = remote.EngineLimitStrength.Value;
         }
+        if (remote.EngineUciElo.HasValue)
+        {
+            EngineUciElo = Math.Clamp(remote.EngineUciElo.Value, KazakSettings.MinUciElo, KazakSettings.MaxUciElo);
+        }
+        if (remote.EngineSkillLevel.HasValue)
+        {
+            EngineSkillLevel = Math.Clamp(remote.EngineSkillLevel.Value, KazakSettings.MinSkillLevel, KazakSettings.MaxSkillLevel);
+        }
+
+        var normLang = KazakSettings.NormalizeLanguage(remote.Language);
+        var langChanged = !string.Equals(Language, normLang, StringComparison.Ordinal);
+        Language = normLang;
+        L.Language = normLang;
+
+        var normTheme = KazakSettings.NormalizeTheme(remote.Theme);
+        var themeChanged = !string.Equals(Theme, normTheme, StringComparison.Ordinal);
+        Theme = normTheme;
+        if (themeChanged)
+        {
+            _onThemeChanged?.Invoke(normTheme);
+        }
+
+        if (langChanged || themeChanged)
+        {
+            NotifyThemeAndLanguageProperties();
+        }
+
+        RefreshEffectivePolicy();
+        NotifyEngineProperties();
+        NotifyArrowAppearanceProperties();
     }
 
     public void ApplyAnalysis(AnalysisResult result)
@@ -1288,6 +1703,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             BrilliantMoveScoreText = string.Empty;
         }
 
+        if (!string.IsNullOrWhiteSpace(result.ThreatMove))
+        {
+            ThreatMoveText = EvalFormatter.FormatUciMove(result.ThreatMove);
+            HasThreatMove = !string.IsNullOrWhiteSpace(ThreatMoveText);
+        }
+        else
+        {
+            ThreatMoveText = string.Empty;
+            HasThreatMove = false;
+        }
+
+        OnPropertyChanged(nameof(ShowThreatMoveBadge));
         OnPropertyChanged(nameof(CurrentDepthBadgeText));
         OnPropertyChanged(nameof(EvalAdvantageLabel));
     }
@@ -1296,6 +1723,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (opening == null || (string.IsNullOrWhiteSpace(opening.Eco) && string.IsNullOrWhiteSpace(opening.Name)))
         {
+            _rawOpeningEco = string.Empty;
+            _rawOpeningName = string.Empty;
             HasOpening = false;
             HasOpeningEco = false;
             OpeningEcoCode = string.Empty;
@@ -1306,18 +1735,41 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var eco = opening.Eco?.Trim().ToUpperInvariant() ?? string.Empty;
-        var name = opening.Name?.Trim() ?? string.Empty;
+        _rawOpeningEco = opening.Eco?.Trim().ToUpperInvariant() ?? string.Empty;
+        _rawOpeningName = opening.Name?.Trim() ?? string.Empty;
 
-        OpeningEcoCode = eco;
-        HasOpeningEco = !string.IsNullOrEmpty(eco);
-        OpeningName = name;
-        OpeningDisplayText = !string.IsNullOrEmpty(eco) && !string.IsNullOrEmpty(name)
-            ? $"{eco} · {name}"
-            : (!string.IsNullOrEmpty(name) ? name : eco);
+        OpeningEcoCode = _rawOpeningEco;
+        HasOpeningEco = !string.IsNullOrEmpty(_rawOpeningEco);
         IsInOpeningBook = opening.IsBookPosition;
         HasOpening = true;
+        RefreshOpeningLocalization();
         OnPropertyChanged(nameof(OpeningBookStatusLabel));
+    }
+
+    private void RefreshOpeningLocalization()
+    {
+        if (!HasOpening)
+            return;
+
+        OpeningDisplayText = OpeningLocalizer.FormatOpening(_rawOpeningEco, _rawOpeningName, Language);
+        if (string.IsNullOrEmpty(_rawOpeningName))
+        {
+            OpeningName = string.Empty;
+            return;
+        }
+
+        if (IsVietnamese)
+        {
+            var viName = OpeningLocalizer.GetVietnameseName(_rawOpeningName);
+            OpeningName = !string.IsNullOrWhiteSpace(viName) &&
+                          !string.Equals(viName, _rawOpeningName, StringComparison.OrdinalIgnoreCase)
+                ? $"{viName} ({_rawOpeningName})"
+                : _rawOpeningName;
+        }
+        else
+        {
+            OpeningName = _rawOpeningName;
+        }
     }
 
     private void ApplyReviewSummaries(GameReviewSummary? current, GameReviewSummary? last)
@@ -1347,17 +1799,233 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     // --- Commands ---
 
     [RelayCommand]
+    private void SelectWorkspaceTab(object? tabParam)
+    {
+        if (TryParseWorkspaceTab(tabParam, out var nextTab) && ActiveTab != nextTab)
+        {
+            ActiveTab = nextTab;
+        }
+    }
+
+    private static bool TryParseWorkspaceTab(object? raw, out WorkspaceTab tab)
+    {
+        switch (raw)
+        {
+            case WorkspaceTab wt:
+                tab = wt;
+                return true;
+            case int i when Enum.IsDefined(typeof(WorkspaceTab), i):
+                tab = (WorkspaceTab)i;
+                return true;
+            case string s when !string.IsNullOrWhiteSpace(s):
+                var trimmed = s.Trim();
+                if (Enum.TryParse<WorkspaceTab>(trimmed, ignoreCase: true, out var parsed))
+                {
+                    tab = parsed;
+                    return true;
+                }
+                if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var num) &&
+                    Enum.IsDefined(typeof(WorkspaceTab), num))
+                {
+                    tab = (WorkspaceTab)num;
+                    return true;
+                }
+                break;
+        }
+
+        tab = WorkspaceTab.Live;
+        return false;
+    }
+
+    [RelayCommand]
+    private void ToggleBulletMode()
+    {
+        BulletMode = !BulletMode;
+    }
+
+    [RelayCommand]
+    private void SelectSkillProfile(string? profile)
+    {
+        var normalized = KazakSettings.NormalizeSkillProfileOrDefault(profile);
+        if (string.Equals(EngineSkillProfile, normalized, StringComparison.Ordinal))
+            return;
+
+        // Non-destructive: selecting a named tier never overwrites saved custom Elo/SkillLevel preferences.
+        EngineSkillProfile = normalized;
+    }
+
+    [RelayCommand]
+    private void SelectArrowTheme(string? theme)
+    {
+        var normalized = KazakSettings.NormalizeArrowTheme(theme);
+        if (string.Equals(ArrowTheme, normalized, StringComparison.Ordinal))
+            return;
+
+        ArrowTheme = normalized;
+    }
+
+    [RelayCommand]
+    private async Task LaunchKazakBrowserAsync()
+    {
+        if (_disposed)
+            return;
+
+        if (Interlocked.CompareExchange(ref _browserLaunchInFlight, 1, 0) != 0)
+            return;
+
+        _marshalToUi(() =>
+        {
+            IsLaunchingBrowser = true;
+            HasBrowserLaunchStatusMessage = false;
+            BrowserLaunchStatusMessage = null;
+            IsBrowserLaunchError = false;
+            OnPropertyChanged(nameof(LaunchBrowserButtonText));
+            OnPropertyChanged(nameof(CanLaunchKazakBrowser));
+        });
+
+        try
+        {
+            var result = await Task.Run(() => _browserLauncher.LaunchIsolatedBrowser(_options.RepoRoot)).ConfigureAwait(false);
+            _marshalToUi(() =>
+            {
+                if (result.Success)
+                {
+                    IsBrowserLaunchError = false;
+                    BrowserLaunchStatusMessage = string.IsNullOrWhiteSpace(result.BrowserName)
+                        ? L["BrowserLaunchSuccessNotice"]
+                        : $"{result.BrowserName} — {L["BrowserLaunchSuccessNotice"]}";
+                    HasBrowserLaunchStatusMessage = true;
+                }
+                else
+                {
+                    IsBrowserLaunchError = true;
+                    BrowserLaunchStatusMessage = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                        ? L["BrowserLaunchFailedNotice"]
+                        : result.ErrorMessage;
+                    HasBrowserLaunchStatusMessage = true;
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            _marshalToUi(() =>
+            {
+                IsBrowserLaunchError = true;
+                BrowserLaunchStatusMessage = ex.Message;
+                HasBrowserLaunchStatusMessage = true;
+            });
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _browserLaunchInFlight, 0);
+            _marshalToUi(() =>
+            {
+                IsLaunchingBrowser = false;
+                OnPropertyChanged(nameof(LaunchBrowserButtonText));
+                OnPropertyChanged(nameof(CanLaunchKazakBrowser));
+            });
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyBackendPortAsync()
+    {
+        if (_disposed)
+            return;
+
+        if (Interlocked.CompareExchange(ref _backendPortApplyInFlight, 1, 0) != 0)
+            return;
+
+        _marshalToUi(() =>
+        {
+            IsApplyingBackendPort = true;
+            OnPropertyChanged(nameof(CanApplyBackendPort));
+        });
+
+        try
+        {
+            if (!int.TryParse(BackendPortText?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedPort) ||
+                parsedPort < KazakSettings.MinBackendPort ||
+                parsedPort > KazakSettings.MaxBackendPort)
+            {
+                _marshalToUi(() =>
+                {
+                    IsBackendPortError = true;
+                    BackendPortNotice = L["BackendPortInvalidNotice"];
+                    HasBackendPortNotice = true;
+                });
+                return;
+            }
+
+            var newUrl = ReplacePortInUrl(BackendUrl, parsedPort);
+
+            // Persist the new port on the current endpoint first if reachable.
+            using (BeginRemoteSettingsSuppression())
+            {
+                _marshalToUi(() =>
+                {
+                    BackendPort = parsedPort;
+                    BackendPortText = parsedPort.ToString(CultureInfo.InvariantCulture);
+                    RefreshEffectivePolicy();
+                });
+            }
+
+            var revision = Interlocked.Increment(ref _settingsRevision);
+            await PersistSettingsAsync(revision, _lifetimeCts.Token).ConfigureAwait(false);
+
+            _apiClient.UpdateBaseUrl(newUrl);
+            _marshalToUi(() =>
+            {
+                BackendUrl = newUrl;
+                IsBackendPortError = false;
+                BackendPortNotice = L["BackendPortAppliedNotice"];
+                HasBackendPortNotice = true;
+            });
+
+            if (_hubClient != null)
+            {
+                await _hubClient.ReconnectAsync(newUrl, _lifetimeCts.Token).ConfigureAwait(false);
+            }
+
+            await PollOnceAsync(_lifetimeCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignore on shutdown.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _backendPortApplyInFlight, 0);
+            _marshalToUi(() =>
+            {
+                IsApplyingBackendPort = false;
+                OnPropertyChanged(nameof(CanApplyBackendPort));
+            });
+        }
+    }
+
+    [RelayCommand]
     private async Task StartBackendAsync()
     {
         if (!CanStartBackend)
             return;
 
-        var ready = await EnsureStockfishReadyForStartAsync().ConfigureAwait(false);
-        if (!ready)
+        if (Interlocked.CompareExchange(ref _backendLifecycleInFlight, 1, 0) != 0)
             return;
 
-        await _processManager.StartOrAttachAsync().ConfigureAwait(false);
-        await PollOnceAsync().ConfigureAwait(false);
+        try
+        {
+            var ready = await EnsureStockfishReadyForStartAsync().ConfigureAwait(false);
+            if (!ready)
+                return;
+
+            await _processManager.StartOrAttachAsync().ConfigureAwait(false);
+            await PollOnceAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _backendLifecycleInFlight, 0);
+        }
     }
 
     [RelayCommand]
@@ -1485,8 +2153,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!CanStopBackend)
             return;
 
-        await _processManager.StopOwnedAsync().ConfigureAwait(false);
-        await PollOnceAsync().ConfigureAwait(false);
+        if (Interlocked.CompareExchange(ref _backendLifecycleInFlight, 1, 0) != 0)
+            return;
+
+        try
+        {
+            await _processManager.StopOwnedAsync().ConfigureAwait(false);
+            await PollOnceAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _backendLifecycleInFlight, 0);
+        }
     }
 
     [RelayCommand]
@@ -1566,11 +2244,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void SelectEnginePreset(string? preset)
     {
-        var normalized = KazakSettings.NormalizeEnginePreset(preset) ?? "balanced";
+        var normalized = KazakSettings.NormalizeEnginePreset(preset) ?? KazakSettings.DefaultPreset;
         CancelPendingDebounce();
 
-        _isApplyingPreset = true;
-        try
+        using (BeginPresetApplyScope())
         {
             EnginePreset = normalized;
             if (!string.Equals(normalized, "custom", StringComparison.Ordinal))
@@ -1581,11 +2258,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 EngineMultiPv = multiPv;
             }
         }
-        finally
-        {
-            _isApplyingPreset = false;
-        }
 
+        RefreshEffectivePolicy();
         NotifyEngineProperties();
         OnLocalSettingChanged();
     }
@@ -1595,21 +2269,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         CancelPendingDebounce();
 
-        _isApplyingPreset = true;
-        try
+        using (BeginPresetApplyScope())
         {
-            EnginePreset = "balanced";
-            EngineThreads = Math.Clamp(Math.Min(DefaultThreads, MaxRecommendedThreads), 1, 64);
+            EnginePreset = KazakSettings.DefaultPreset;
+            EngineThreads = Math.Clamp(Math.Min(DefaultThreads, MaxRecommendedThreads), KazakSettings.MinThreads, KazakSettings.MaxThreads);
             EngineHashMb = DefaultHashMb;
             EngineDepth = DefaultDepth;
             EngineMoveTimeMs = DefaultMoveTimeMs;
             EngineMultiPv = DefaultMultiPv;
-        }
-        finally
-        {
-            _isApplyingPreset = false;
+            EngineSkillProfile = KazakSettings.DefaultSkillProfile;
+            EngineLimitStrength = false;
+            EngineUciElo = KazakSettings.DefaultUciElo;
+            EngineSkillLevel = KazakSettings.DefaultSkillLevel;
         }
 
+        RefreshEffectivePolicy();
         NotifyEngineProperties();
         OnLocalSettingChanged();
     }
@@ -1639,6 +2313,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     // --- Settings change hooks ---
 
+    partial void OnActiveTabChanged(WorkspaceTab value)
+    {
+        OnPropertyChanged(nameof(IsLiveTab));
+        OnPropertyChanged(nameof(IsReviewBoardTab));
+        OnPropertyChanged(nameof(IsSavedGamesTab));
+    }
+
+    partial void OnReviewBoardContentChanged(object? value) =>
+        OnPropertyChanged(nameof(HasReviewBoardContent));
+
+    partial void OnSavedGamesContentChanged(object? value) =>
+        OnPropertyChanged(nameof(HasSavedGamesContent));
+
     partial void OnIsAdvancedExpandedChanged(bool value) =>
         OnPropertyChanged(nameof(AdvancedExpandChevron));
 
@@ -1662,17 +2349,30 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             ClearExtensionActionNotice();
         }
+        else
+        {
+            IsExtensionOutdated = false;
+        }
     }
 
     partial void OnIsBackendOnlineChanged(bool value) => NotifyHeaderReadinessProperties();
     partial void OnIsStockfishAliveChanged(bool value) => NotifyHeaderReadinessProperties();
 
-    partial void OnShowArrowsChanged(bool value) => OnLocalSettingChanged();
-    partial void OnBestMoveOnlyChanged(bool value) => OnLocalSettingChanged();
+    partial void OnShowArrowsChanged(bool value)
+    {
+        RefreshEffectivePolicy();
+        OnLocalSettingChanged();
+    }
+
+    partial void OnBestMoveOnlyChanged(bool value)
+    {
+        RefreshEffectivePolicy();
+        OnLocalSettingChanged();
+    }
 
     partial void OnCompactHintChanged(bool value)
     {
-        if (!_isApplyingRemoteSettings)
+        if (!IsSuppressingLocalSettingsSync)
         {
             SetMiniWindowOpen(value);
         }
@@ -1682,9 +2382,69 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnBrilliantModeChanged(bool value)
     {
+        RefreshEffectivePolicy();
         OnPropertyChanged(nameof(ActiveMultiPvText));
         OnLocalSettingChanged();
     }
+
+    partial void OnBulletModeChanged(bool value)
+    {
+        // Non-destructive parent guard: never clears or modifies BrilliantMode, ShowThreatArrow, BestMoveOnly, or EnginePreset.
+        RefreshEffectivePolicy();
+        NotifyEngineProperties();
+        OnLocalSettingChanged();
+    }
+
+    partial void OnShowThreatArrowChanged(bool value)
+    {
+        RefreshEffectivePolicy();
+        OnPropertyChanged(nameof(ShowThreatMoveBadge));
+        OnLocalSettingChanged();
+    }
+
+    partial void OnArrowThemeChanged(string value)
+    {
+        var normalized = KazakSettings.NormalizeArrowTheme(value);
+        if (!string.Equals(normalized, value, StringComparison.Ordinal))
+        {
+            ArrowTheme = normalized;
+            return;
+        }
+
+        RefreshEffectivePolicy();
+        NotifyArrowAppearanceProperties();
+        OnLocalSettingChanged();
+    }
+
+    partial void OnArrowOpacityChanged(double value)
+    {
+        var normalized = Math.Round(KazakSettings.NormalizeArrowOpacity(value), 2);
+        if (Math.Abs(normalized - value) >= 0.0001)
+        {
+            ArrowOpacity = normalized;
+            return;
+        }
+
+        RefreshEffectivePolicy();
+        NotifyArrowAppearanceProperties();
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
+        {
+            ScheduleDebouncedSettingsSave();
+        }
+    }
+
+    partial void OnBackendPortChanged(int value)
+    {
+        var clamped = KazakSettings.NormalizeBackendPort(value);
+        if (clamped != value)
+        {
+            BackendPort = clamped;
+            return;
+        }
+
+        RefreshEffectivePolicy();
+    }
+
     partial void OnDebugLogChanged(bool value) => OnLocalSettingChanged();
 
     partial void OnLanguageChanged(string value)
@@ -1697,7 +2457,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         L.Language = normalized;
+        RefreshOpeningLocalization();
         NotifyThemeAndLanguageProperties();
+        NotifyPolicyInteractivityProperties();
         OnLocalSettingChanged();
     }
 
@@ -1717,20 +2479,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnEnginePresetChanged(string value)
     {
+        RefreshEffectivePolicy();
         NotifyEngineProperties();
     }
 
     partial void OnEngineThreadsChanged(int value)
     {
-        var clamped = Math.Clamp(value, 1, 64);
+        var clamped = Math.Clamp(value, KazakSettings.MinThreads, KazakSettings.MaxThreads);
         if (clamped != value)
         {
             EngineThreads = clamped;
             return;
         }
 
+        RefreshEffectivePolicy();
         NotifyEngineProperties();
-        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
         {
             ScheduleDebouncedSettingsSave();
         }
@@ -1738,15 +2502,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnEngineHashMbChanged(int value)
     {
-        var clamped = Math.Clamp(value, 16, 2048);
+        var clamped = Math.Clamp(value, KazakSettings.MinHashMb, KazakSettings.MaxHashMb);
         if (clamped != value)
         {
             EngineHashMb = clamped;
             return;
         }
 
+        RefreshEffectivePolicy();
         NotifyEngineProperties();
-        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
         {
             ScheduleDebouncedSettingsSave();
         }
@@ -1754,55 +2519,119 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnEngineDepthChanged(int value)
     {
-        var clamped = Math.Clamp(value, 1, 30);
+        var clamped = Math.Clamp(value, KazakSettings.MinDepth, KazakSettings.MaxDepth);
         if (clamped != value)
         {
             EngineDepth = clamped;
             return;
         }
 
-        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
         {
             SwitchPresetToCustomSilently();
             ScheduleDebouncedSettingsSave();
         }
 
+        RefreshEffectivePolicy();
         NotifyEngineProperties();
     }
 
     partial void OnEngineMoveTimeMsChanged(int value)
     {
-        var clamped = Math.Clamp(value, 50, 15000);
+        var clamped = Math.Clamp(value, KazakSettings.MinMoveTimeMs, KazakSettings.MaxMoveTimeMs);
         if (clamped != value)
         {
             EngineMoveTimeMs = clamped;
             return;
         }
 
-        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
         {
             SwitchPresetToCustomSilently();
             ScheduleDebouncedSettingsSave();
         }
 
+        RefreshEffectivePolicy();
         NotifyEngineProperties();
     }
 
     partial void OnEngineMultiPvChanged(int value)
     {
-        var clamped = Math.Clamp(value, 1, 10);
+        var clamped = Math.Clamp(value, KazakSettings.MinMultiPv, KazakSettings.MaxMultiPv);
         if (clamped != value)
         {
             EngineMultiPv = clamped;
             return;
         }
 
-        if (!_isApplyingRemoteSettings && !_isApplyingPreset)
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
         {
             ScheduleDebouncedSettingsSave();
         }
 
+        RefreshEffectivePolicy();
         NotifyEngineProperties();
+    }
+
+    partial void OnEngineSkillProfileChanged(string value)
+    {
+        var normalized = KazakSettings.NormalizeSkillProfileOrDefault(value);
+        if (!string.Equals(normalized, value, StringComparison.Ordinal))
+        {
+            EngineSkillProfile = normalized;
+            return;
+        }
+
+        RefreshEffectivePolicy();
+        NotifyEngineProperties();
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
+        {
+            OnLocalSettingChanged();
+        }
+    }
+
+    partial void OnEngineLimitStrengthChanged(bool value)
+    {
+        RefreshEffectivePolicy();
+        NotifyEngineProperties();
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
+        {
+            OnLocalSettingChanged();
+        }
+    }
+
+    partial void OnEngineUciEloChanged(int value)
+    {
+        var clamped = Math.Clamp(value, KazakSettings.MinUciElo, KazakSettings.MaxUciElo);
+        if (clamped != value)
+        {
+            EngineUciElo = clamped;
+            return;
+        }
+
+        RefreshEffectivePolicy();
+        NotifyEngineProperties();
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
+        {
+            ScheduleDebouncedSettingsSave();
+        }
+    }
+
+    partial void OnEngineSkillLevelChanged(int value)
+    {
+        var clamped = Math.Clamp(value, KazakSettings.MinSkillLevel, KazakSettings.MaxSkillLevel);
+        if (clamped != value)
+        {
+            EngineSkillLevel = clamped;
+            return;
+        }
+
+        RefreshEffectivePolicy();
+        NotifyEngineProperties();
+        if (!IsSuppressingLocalSettingsSync && !IsApplyingPresetOrProfile)
+        {
+            ScheduleDebouncedSettingsSave();
+        }
     }
 
     private void SwitchPresetToCustomSilently()
@@ -1810,28 +2639,74 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (string.Equals(EnginePreset, "custom", StringComparison.Ordinal))
             return;
 
-        _isApplyingPreset = true;
-        try
+        using (BeginPresetApplyScope())
         {
             EnginePreset = "custom";
-        }
-        finally
-        {
-            _isApplyingPreset = false;
         }
     }
 
     private static (int Depth, int MoveTimeMs, int MultiPv) GetPresetDefaults(string preset) =>
         preset switch
         {
-            "fast" => (10, 300, DefaultMultiPv),
-            "deep" => (18, 2000, DefaultMultiPv),
+            "bullet" => (KazakSettings.BulletDepth, KazakSettings.BulletMoveTimeMs, KazakSettings.BulletMultiPv),
+            "fast" => (KazakSettings.FastDepth, KazakSettings.FastMoveTimeMs, DefaultMultiPv),
+            "deep" => (KazakSettings.DeepDepth, KazakSettings.DeepMoveTimeMs, DefaultMultiPv),
             _ => (DefaultDepth, DefaultMoveTimeMs, DefaultMultiPv)
         };
 
+    private static int ExtractPortFromUrl(string? url)
+    {
+        if (!string.IsNullOrWhiteSpace(url) &&
+            Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
+            uri.Port >= KazakSettings.MinBackendPort &&
+            uri.Port <= KazakSettings.MaxBackendPort)
+        {
+            return uri.Port;
+        }
+
+        return KazakSettings.DefaultBackendPort;
+    }
+
+    private static string ReplacePortInUrl(string? currentUrl, int newPort)
+    {
+        var clampedPort = KazakSettings.NormalizeBackendPort(newPort);
+        if (!string.IsNullOrWhiteSpace(currentUrl) &&
+            Uri.TryCreate(currentUrl.Trim(), UriKind.Absolute, out var uri))
+        {
+            var builder = new UriBuilder(uri) { Port = clampedPort };
+            return RepoLocator.NormalizeBackendUrl(builder.Uri.GetLeftPart(UriPartial.Authority));
+        }
+
+        return $"http://localhost:{clampedPort.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private void RefreshEffectivePolicy()
+    {
+        _effectivePolicy = EffectiveAnalysisPolicy.Resolve(BuildSettingsSnapshot(), BoardInteractionMode.Live);
+        NotifyPolicyInteractivityProperties();
+    }
+
+    private string FormatSuspensionHint(ControlInteractivityState state)
+    {
+        if (!state.IsSuspended)
+            return string.Empty;
+
+        if (state.IsSuspendedByBullet && state.IsSuspendedByArrowsOff)
+            return L["PolicySuspendedBulletAndArrowsOff"];
+
+        return state.SuspensionReasonKey switch
+        {
+            PolicySuspensionReasons.BulletMode => L["PolicySuspendedBulletMode"],
+            PolicySuspensionReasons.ArrowsOff => L["PolicySuspendedArrowsOff"],
+            PolicySuspensionReasons.RetryMistake => L["PolicySuspendedRetryMistake"],
+            PolicySuspensionReasons.SkillProfileLocked => L["PolicySuspendedSkillProfile"],
+            _ => string.Empty
+        };
+    }
+
     private void OnLocalSettingChanged()
     {
-        if (_isApplyingRemoteSettings)
+        if (IsSuppressingLocalSettingsSync)
             return;
 
         var revision = Interlocked.Increment(ref _settingsRevision);
@@ -1840,7 +2715,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ScheduleDebouncedSettingsSave()
     {
-        if (_isApplyingRemoteSettings || _disposed)
+        if (IsSuppressingLocalSettingsSync || _disposed)
             return;
 
         var revision = Interlocked.Increment(ref _settingsRevision);
@@ -1954,10 +2829,61 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         RefreshConnectionStatusProperties();
         NotifyThemeAndLanguageProperties();
         NotifyEngineProperties();
+        NotifyArrowAppearanceProperties();
+        NotifyPolicyInteractivityProperties();
         NotifyUpdaterProperties();
+        RefreshOpeningLocalization();
         ClassificationText = L.FormatClassification(ClassificationKey);
         OnPropertyChanged(nameof(OpeningBookStatusLabel));
         OnPropertyChanged(nameof(EvalAdvantageLabel));
+        OnPropertyChanged(nameof(LaunchBrowserButtonText));
+        OnPropertyChanged(nameof(LiveSyncModeTooltip));
+    }
+
+    private void NotifyPolicyInteractivityProperties()
+    {
+        OnPropertyChanged(nameof(EffectivePolicy));
+        OnPropertyChanged(nameof(IsBrilliantInteractive));
+        OnPropertyChanged(nameof(IsBrilliantSuspended));
+        OnPropertyChanged(nameof(BrilliantSuspensionHint));
+        OnPropertyChanged(nameof(HasBrilliantSuspensionHint));
+        OnPropertyChanged(nameof(IsBestMoveOnlyInteractive));
+        OnPropertyChanged(nameof(IsBestMoveOnlySuspended));
+        OnPropertyChanged(nameof(BestMoveOnlySuspensionHint));
+        OnPropertyChanged(nameof(HasBestMoveOnlySuspensionHint));
+        OnPropertyChanged(nameof(IsThreatArrowInteractive));
+        OnPropertyChanged(nameof(IsThreatArrowSuspended));
+        OnPropertyChanged(nameof(ThreatArrowSuspensionHint));
+        OnPropertyChanged(nameof(HasThreatArrowSuspensionHint));
+        OnPropertyChanged(nameof(IsArrowThemeInteractive));
+        OnPropertyChanged(nameof(IsArrowOpacityInteractive));
+        OnPropertyChanged(nameof(IsArrowsChildSuspended));
+        OnPropertyChanged(nameof(ArrowsChildSuspensionHint));
+        OnPropertyChanged(nameof(HasArrowsChildSuspensionHint));
+        OnPropertyChanged(nameof(IsEnginePresetInteractive));
+        OnPropertyChanged(nameof(IsEngineDepthInteractive));
+        OnPropertyChanged(nameof(IsEngineMoveTimeInteractive));
+        OnPropertyChanged(nameof(IsEngineMultiPvInteractive));
+        OnPropertyChanged(nameof(IsEngineBulletSuspended));
+        OnPropertyChanged(nameof(EngineBulletSuspensionHint));
+        OnPropertyChanged(nameof(HasEngineBulletSuspensionHint));
+        OnPropertyChanged(nameof(IsEngineLimitStrengthInteractive));
+        OnPropertyChanged(nameof(IsEngineUciEloInteractive));
+        OnPropertyChanged(nameof(IsEngineSkillLevelInteractive));
+        OnPropertyChanged(nameof(IsSkillProfileControlsSuspended));
+        OnPropertyChanged(nameof(SkillProfileSuspensionHint));
+        OnPropertyChanged(nameof(HasSkillProfileSuspensionHint));
+        OnPropertyChanged(nameof(ShowThreatMoveBadge));
+        OnPropertyChanged(nameof(ActiveMultiPvText));
+    }
+
+    private void NotifyArrowAppearanceProperties()
+    {
+        OnPropertyChanged(nameof(IsArrowThemeClassic));
+        OnPropertyChanged(nameof(IsArrowThemeHighContrast));
+        OnPropertyChanged(nameof(IsArrowThemeColorblind));
+        OnPropertyChanged(nameof(ArrowOpacityPercent));
+        OnPropertyChanged(nameof(ArrowOpacityDisplayText));
     }
 
     private void NotifyUpdaterProperties()
@@ -2020,6 +2946,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsPresetBalanced));
         OnPropertyChanged(nameof(IsPresetDeep));
         OnPropertyChanged(nameof(IsPresetCustom));
+        OnPropertyChanged(nameof(IsSkillBeginner));
+        OnPropertyChanged(nameof(IsSkillClub));
+        OnPropertyChanged(nameof(IsSkillMaster));
+        OnPropertyChanged(nameof(IsSkillGm));
+        OnPropertyChanged(nameof(IsSkillMax));
+        OnPropertyChanged(nameof(IsSkillCustom));
         OnPropertyChanged(nameof(EngineSummaryText));
         OnPropertyChanged(nameof(EngineThreadsHintText));
         OnPropertyChanged(nameof(ActiveMultiPvText));
@@ -2074,8 +3006,16 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _disposed = true;
         _processManager.StateChanged -= HandleProcessStateChanged;
         _processManager.OutputReceived -= OnProcessOutputReceived;
+        if (_hubClient != null)
+        {
+            _hubClient.AnalysisReceived -= OnHubAnalysisReceived;
+            _hubClient.SettingsReceived -= OnHubSettingsReceived;
+            _hubClient.ReviewSummaryReceived -= OnHubReviewSummaryReceived;
+            _hubClient.ConnectionStateChanged -= OnHubConnectionStateChanged;
+        }
 
         CancelPendingDebounce();
+        WakePollLoop();
 
         try
         {
@@ -2101,6 +3041,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             _pollCts?.Dispose();
             _pollCts = null;
+            lock (_pollWakeGate)
+            {
+                _pollWakeCts?.Dispose();
+                _pollWakeCts = null;
+            }
         }
 
         _settingsSaveLock.Dispose();

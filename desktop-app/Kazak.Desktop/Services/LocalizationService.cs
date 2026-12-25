@@ -160,7 +160,77 @@ public sealed class LocalizationService : ObservableObject
             ["HeroEvalBalanced"] = "Cân bằng",
             ["HeroEvalWhiteEdge"] = "Trắng ưu thế",
             ["HeroEvalBlackEdge"] = "Đen ưu thế",
-            ["FenCopiedFeedback"] = "Đã chép"
+            ["FenCopiedFeedback"] = "Đã chép",
+
+            // v2.0.0 3-Tab App Shell & Workspace Slots
+            ["TabLive"] = "Trực tiếp",
+            ["TabReviewBoard"] = "Bàn cờ & Xem lại",
+            ["TabSavedGames"] = "Lịch sử ván đấu",
+            ["TabLiveTooltip"] = "Phân tích trực tiếp khi chơi cờ (Ctrl+1)",
+            ["TabReviewBoardTooltip"] = "Bàn cờ ảo, xem lại từng nước và thử biến (Ctrl+2)",
+            ["TabSavedGamesTooltip"] = "Kho ván đấu đã lưu và nhập/xuất PGN (Ctrl+3)",
+            ["ReviewBoardPlaceholderTitle"] = "Bàn cờ ảo & Xem lại chuyên sâu",
+            ["ReviewBoardPlaceholderDesc"] = "Chọn một ván đấu từ Lịch sử hoặc hoàn tất ván hiện tại để xem lại từng nước, thử lại sai lầm và phân tích nhánh giả định.",
+            ["ReviewBoardPlaceholderAction"] = "Mở Lịch sử ván đấu",
+            ["SavedGamesPlaceholderTitle"] = "Kho ván đấu cục bộ",
+            ["SavedGamesPlaceholderDesc"] = "Các ván cờ trên Chess.com và Lichess sẽ tự động lưu tại máy để bạn xem lại độ chính xác, nhập hoặc xuất PGN bất cứ lúc nào.",
+            ["SavedGamesPlaceholderAction"] = "Quay lại Trực tiếp",
+
+            // v2.0.0 Live Controls: Bullet Mode, Threat Arrow, Skill Profiles, Chrome Launcher
+            ["LiveRealtimeTooltip"] = "Đang đồng bộ tức thời",
+            ["LivePollingTooltip"] = "Đang đồng bộ định kỳ",
+            ["ToggleBulletMode"] = "Cờ chớp 1'",
+            ["ToggleBulletModeDesc"] = "Phản hồi siêu nhanh cho ván 1 phút; tạm hoãn tìm thiên tài và mũi tên đe dọa",
+            ["BulletModeActiveBadge"] = "Siêu nhanh",
+            ["BtnLaunchKazakBrowser"] = "Mở Chrome kèm kazak sẵn",
+            ["BtnLaunchKazakBrowserLaunching"] = "Đang mở trình duyệt...",
+            ["LaunchKazakBrowserTooltip"] = "Mở hồ sơ trình duyệt riêng đã nạp sẵn tiện ích kazak mà không ảnh hưởng hồ sơ cá nhân",
+            ["BrowserLaunchSuccessNotice"] = "Đã mở trình duyệt kèm tiện ích kazak sẵn.",
+            ["BrowserLaunchFailedNotice"] = "Không thể mở trình duyệt tự động.",
+            ["ExtensionOutdatedBadge"] = "Extension cũ",
+            ["ExtensionOutdatedNotice"] = "Tiện ích trình duyệt đang cũ hơn ứng dụng. Hãy tải lại tiện ích hoặc dùng nút Mở Chrome kèm kazak sẵn.",
+
+            ["SectionSkillProfile"] = "Trình độ gợi ý",
+            ["SkillProfileSubtitle"] = "Chọn mức sức mạnh nước đi phù hợp trình độ mục tiêu",
+            ["SkillProfileBeginner"] = "Người mới",
+            ["SkillProfileBeginnerElo"] = "~1350",
+            ["SkillProfileClub"] = "CLB",
+            ["SkillProfileClubElo"] = "~1800",
+            ["SkillProfileMaster"] = "Kiện tướng",
+            ["SkillProfileMasterElo"] = "~2200",
+            ["SkillProfileGm"] = "Đại kiện tướng",
+            ["SkillProfileGmElo"] = "~2600",
+            ["SkillProfileMax"] = "Tối đa",
+            ["SkillProfileMaxElo"] = "Mạnh nhất",
+            ["SkillProfileCustom"] = "Tùy chỉnh",
+
+            ["ToggleShowThreatArrow"] = "Mũi tên đe dọa của đối thủ",
+            ["ToggleShowThreatArrowDesc"] = "Cảnh báo nước đi nguy hiểm nhất đối thủ đang nhắm tới",
+            ["ThreatMoveBadgeLabel"] = "Đe dọa",
+
+            // Non-destructive parent-child suspension hints
+            ["PolicySuspendedBulletMode"] = "Tạm hoãn khi bật Cờ chớp 1'",
+            ["PolicySuspendedArrowsOff"] = "Tạm hoãn vì đã tắt Mũi tên nước đi",
+            ["PolicySuspendedRetryMistake"] = "Tạm ẩn trong chế độ Thử lại sai lầm",
+            ["PolicySuspendedSkillProfile"] = "Đang dùng mức sức mạnh chọn sẵn — chọn Tùy chỉnh để chỉnh chi tiết",
+            ["PolicySuspendedBulletAndArrowsOff"] = "Tạm hoãn vì bật Cờ chớp 1' và tắt Mũi tên nước đi",
+
+            // Advanced Engine Tuning, Arrow Theme/Opacity & Backend Port
+            ["EngineSkillAdvancedLabel"] = "Tinh chỉnh sức mạnh (UCI_Elo & Skill Level)",
+            ["EngineLimitStrengthToggle"] = "Giới hạn sức mạnh (UCI_LimitStrength)",
+            ["EngineUciEloLabel"] = "Mức Elo mục tiêu (UCI_Elo)",
+            ["EngineSkillLevelLabel"] = "Cấp độ kỹ năng (Skill Level)",
+            ["EngineArrowAppearanceLabel"] = "Giao diện mũi tên trên bàn cờ",
+            ["EngineArrowThemeLabel"] = "Bảng màu mũi tên",
+            ["ArrowThemeClassic"] = "Cổ điển",
+            ["ArrowThemeHighContrast"] = "Tương phản cao",
+            ["ArrowThemeColorblind"] = "Mù màu",
+            ["EngineArrowOpacityLabel"] = "Độ đậm mũi tên",
+            ["AdvancedBackendPortLabel"] = "Cổng kết nối Backend (Port)",
+            ["AdvancedBackendPortHint"] = "1024 – 65535 (mặc định 5000). Áp dụng sẽ kết nối lại API và SignalR.",
+            ["BtnApplyBackendPort"] = "Kết nối lại",
+            ["BackendPortAppliedNotice"] = "Đã chuyển kết nối sang cổng mới.",
+            ["BackendPortInvalidNotice"] = "Cổng hợp lệ phải từ 1024 đến 65535."
         });
 
     private static readonly IReadOnlyDictionary<string, string> EnStrings = new ReadOnlyDictionary<string, string>(
@@ -314,7 +384,77 @@ public sealed class LocalizationService : ObservableObject
             ["HeroEvalBalanced"] = "Equal",
             ["HeroEvalWhiteEdge"] = "White edge",
             ["HeroEvalBlackEdge"] = "Black edge",
-            ["FenCopiedFeedback"] = "Copied"
+            ["FenCopiedFeedback"] = "Copied",
+
+            // v2.0.0 3-Tab App Shell & Workspace Slots
+            ["TabLive"] = "Live",
+            ["TabReviewBoard"] = "Board & Review",
+            ["TabSavedGames"] = "Saved Games",
+            ["TabLiveTooltip"] = "Real-time analysis while playing (Ctrl+1)",
+            ["TabReviewBoardTooltip"] = "Virtual board, move-by-move review & sandbox (Ctrl+2)",
+            ["TabSavedGamesTooltip"] = "Saved games archive & PGN import/export (Ctrl+3)",
+            ["ReviewBoardPlaceholderTitle"] = "Virtual Board & Deep Review",
+            ["ReviewBoardPlaceholderDesc"] = "Pick a game from Saved Games or finish your current game to step through moves, retry mistakes, and explore what-if lines.",
+            ["ReviewBoardPlaceholderAction"] = "Open Saved Games",
+            ["SavedGamesPlaceholderTitle"] = "Local Game Archive",
+            ["SavedGamesPlaceholderDesc"] = "Your Chess.com and Lichess games are archived locally so you can review accuracy and import or export PGN anytime.",
+            ["SavedGamesPlaceholderAction"] = "Back to Live",
+
+            // v2.0.0 Live Controls: Bullet Mode, Threat Arrow, Skill Profiles, Chrome Launcher
+            ["LiveRealtimeTooltip"] = "Instant real-time sync active",
+            ["LivePollingTooltip"] = "Periodic sync active",
+            ["ToggleBulletMode"] = "1-Min Bullet",
+            ["ToggleBulletModeDesc"] = "Ultra-fast response for 1-minute games; pauses brilliant search & threat arrow",
+            ["BulletModeActiveBadge"] = "Turbo",
+            ["BtnLaunchKazakBrowser"] = "Launch Chrome with kazak",
+            ["BtnLaunchKazakBrowserLaunching"] = "Launching browser...",
+            ["LaunchKazakBrowserTooltip"] = "Open an isolated browser profile with the kazak extension preloaded without touching your personal profile",
+            ["BrowserLaunchSuccessNotice"] = "Launched browser with kazak extension preloaded.",
+            ["BrowserLaunchFailedNotice"] = "Could not launch browser automatically.",
+            ["ExtensionOutdatedBadge"] = "Outdated Extension",
+            ["ExtensionOutdatedNotice"] = "Your browser extension version is older than the app. Reload it or use Launch Chrome with kazak.",
+
+            ["SectionSkillProfile"] = "Playing Strength",
+            ["SkillProfileSubtitle"] = "Tune suggestion strength to match your target level",
+            ["SkillProfileBeginner"] = "Beginner",
+            ["SkillProfileBeginnerElo"] = "~1350",
+            ["SkillProfileClub"] = "Club",
+            ["SkillProfileClubElo"] = "~1800",
+            ["SkillProfileMaster"] = "Master",
+            ["SkillProfileMasterElo"] = "~2200",
+            ["SkillProfileGm"] = "Grandmaster",
+            ["SkillProfileGmElo"] = "~2600",
+            ["SkillProfileMax"] = "Maximum",
+            ["SkillProfileMaxElo"] = "Full",
+            ["SkillProfileCustom"] = "Custom",
+
+            ["ToggleShowThreatArrow"] = "Opponent Threat Arrow",
+            ["ToggleShowThreatArrowDesc"] = "Highlight the opponent's most dangerous immediate threat",
+            ["ThreatMoveBadgeLabel"] = "Threat",
+
+            // Non-destructive parent-child suspension hints
+            ["PolicySuspendedBulletMode"] = "Paused while 1-Min Bullet is active",
+            ["PolicySuspendedArrowsOff"] = "Paused while Move Arrows are off",
+            ["PolicySuspendedRetryMistake"] = "Hidden during Retry Mistake mode",
+            ["PolicySuspendedSkillProfile"] = "Controlled by strength tier — select Custom to fine-tune",
+            ["PolicySuspendedBulletAndArrowsOff"] = "Paused by 1-Min Bullet & Move Arrows off",
+
+            // Advanced Engine Tuning, Arrow Theme/Opacity & Backend Port
+            ["EngineSkillAdvancedLabel"] = "Strength Tuning (UCI_Elo & Skill Level)",
+            ["EngineLimitStrengthToggle"] = "Limit Strength (UCI_LimitStrength)",
+            ["EngineUciEloLabel"] = "Target Elo (UCI_Elo)",
+            ["EngineSkillLevelLabel"] = "Skill Level (0 – 20)",
+            ["EngineArrowAppearanceLabel"] = "Board Arrow Appearance",
+            ["EngineArrowThemeLabel"] = "Arrow Palette",
+            ["ArrowThemeClassic"] = "Classic",
+            ["ArrowThemeHighContrast"] = "High Contrast",
+            ["ArrowThemeColorblind"] = "Colorblind-Safe",
+            ["EngineArrowOpacityLabel"] = "Arrow Opacity",
+            ["AdvancedBackendPortLabel"] = "Backend Port",
+            ["AdvancedBackendPortHint"] = "1024 – 65535 (default 5000). Applying reconnects API and SignalR.",
+            ["BtnApplyBackendPort"] = "Reconnect",
+            ["BackendPortAppliedNotice"] = "Switched connection to the new port.",
+            ["BackendPortInvalidNotice"] = "Port must be between 1024 and 65535."
         });
 
     private string _language = "vi";
