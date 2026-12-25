@@ -1,13 +1,55 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using BrainBackend.Hubs;
 using BrainBackend.Models;
 using BrainBackend.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.SignalR;
 
 namespace BrainBackend.Controllers;
+
+/// <summary>
+/// Custom JSON model binder that deserializes POST /api/analyze payloads into
+/// <see cref="AnalysisRequestWithMeta"/> (inheriting <see cref="AnalysisRequest"/>)
+/// so optional <c>gameMeta</c> is preserved while keeping the controller signature
+/// strictly compatible with existing callers passing <see cref="AnalysisRequest"/>.
+/// </summary>
+public sealed class AnalysisRequestWithMetaModelBinder : IModelBinder
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    public async Task BindModelAsync(ModelBindingContext bindingContext)
+    {
+        ArgumentNullException.ThrowIfNull(bindingContext);
+
+        var req = bindingContext.HttpContext.Request;
+        if (req.ContentLength == 0)
+        {
+            bindingContext.Result = ModelBindingResult.Success(null);
+            return;
+        }
+
+        try
+        {
+            var payload = await JsonSerializer.DeserializeAsync<AnalysisRequestWithMeta>(
+                req.Body,
+                JsonOptions,
+                bindingContext.HttpContext.RequestAborted);
+            bindingContext.Result = ModelBindingResult.Success(payload);
+        }
+        catch (JsonException)
+        {
+            bindingContext.ModelState.TryAddModelError(bindingContext.ModelName, "Invalid JSON request body.");
+            bindingContext.Result = ModelBindingResult.Failed();
+        }
+    }
+}
 
 [ApiController]
 [Route("api/analyze")]
@@ -22,6 +64,7 @@ public class AnalysisController : ControllerBase
     private readonly ILogger<AnalysisController> _logger;
     private readonly IOpeningBookService? _openingBook;
     private readonly GameReviewService? _reviewService;
+    private readonly LiveGameArchiveSession? _liveArchiveSession;
 
     public AnalysisController(
         IStockfishService stockfish,
@@ -32,7 +75,8 @@ public class AnalysisController : ControllerBase
         IHubContext<ChessHub> hubContext,
         ILogger<AnalysisController> logger,
         IOpeningBookService? openingBook = null,
-        GameReviewService? reviewService = null)
+        GameReviewService? reviewService = null,
+        LiveGameArchiveSession? liveArchiveSession = null)
     {
         _stockfish = stockfish;
         _cache = cache;
@@ -43,17 +87,20 @@ public class AnalysisController : ControllerBase
         _logger = logger;
         _openingBook = openingBook;
         _reviewService = reviewService;
+        _liveArchiveSession = liveArchiveSession;
     }
 
     /// <summary>
     /// POST /api/analyze
     /// </summary>
     [HttpPost]
-    public async Task<IActionResult> Analyze([FromBody] AnalysisRequest? request)
+    public async Task<IActionResult> Analyze(
+        [ModelBinder(BinderType = typeof(AnalysisRequestWithMetaModelBinder))] AnalysisRequest? request)
     {
         RecordExtensionIfPresent();
         var sw = Stopwatch.StartNew();
         var reqNum = _state.IncrementTotalRequests();
+        var gameMeta = (request as AnalysisRequestWithMeta)?.GameMeta;
 
         if (request == null || !FenValidator.IsValidFen(request.Fen))
         {
@@ -114,6 +161,11 @@ public class AnalysisController : ControllerBase
             if (_reviewService != null && _reviewService.RecordPosition(response))
             {
                 await ChessHub.BroadcastReviewSummaryAsync(_hubContext, _reviewService.GetCurrentSummary());
+            }
+
+            if (_liveArchiveSession != null)
+            {
+                await _liveArchiveSession.RecordLiveAnalysisAsync(response, gameMeta, CancellationToken.None);
             }
 
             return Ok(response);
@@ -201,6 +253,11 @@ public class AnalysisController : ControllerBase
             if (_reviewService != null && _reviewService.RecordPosition(result))
             {
                 await ChessHub.BroadcastReviewSummaryAsync(_hubContext, _reviewService.GetCurrentSummary());
+            }
+
+            if (_liveArchiveSession != null)
+            {
+                await _liveArchiveSession.RecordLiveAnalysisAsync(result, gameMeta, CancellationToken.None);
             }
 
             var okCount = _state.IncrementAnalysisOk();
@@ -362,6 +419,10 @@ public class AnalysisController : ControllerBase
     public async Task<IActionResult> Reset()
     {
         RecordExtensionIfPresent();
+        if (_liveArchiveSession != null)
+        {
+            await _liveArchiveSession.ArchiveAndResetAsync(CancellationToken.None);
+        }
         _reviewService?.ArchiveAndStartNewGame();
         _state.Reset();
         _cache.Clear();

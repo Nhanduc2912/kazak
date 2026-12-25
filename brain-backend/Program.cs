@@ -30,6 +30,10 @@ builder.Services.AddSingleton<AnalysisStateService>();
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<IOpeningBookService, OpeningBookService>();
 builder.Services.AddSingleton<GameReviewService>();
+builder.Services.AddSingleton<IGameArchiveRepository, GameArchiveRepository>();
+builder.Services.AddSingleton<PgnService>();
+builder.Services.AddSingleton<BatchGameReviewService>();
+builder.Services.AddSingleton<LiveGameArchiveSession>();
 builder.Services.AddScoped<EvaluationService>();
 
 // CORS: Restrict both REST API and SignalR to localhost/127.0.0.1, chrome-extension://, and configured extra origins
@@ -132,14 +136,24 @@ app.MapGet("/", () => Results.Ok(new
         "GET  /api/review/current",
         "GET  /api/review/last",
         "POST /api/review/reset",
+        "GET  /api/games",
+        "GET  /api/games/{id}",
+        "POST /api/games/{id}/analyze",
+        "DELETE /api/games/{id}/analyze",
+        "POST /api/games/import-pgn",
+        "GET  /api/games/{id}/pgn",
+        "POST /api/games/sandbox-analyze",
+        "DELETE /api/games/{id}",
         "WS   /chessHub"
     }
 }));
 
-// 4. Graceful shutdown — dispose Stockfish
+// 4. Graceful shutdown — dispose batch review, SQLite pool, and Stockfish
 var lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
 lifetime.ApplicationStopping.Register(() =>
 {
+    app.Services.GetService<BatchGameReviewService>()?.Dispose();
+    app.Services.GetService<IGameArchiveRepository>()?.Dispose();
     var stockfish = app.Services.GetService<StockfishService>();
     stockfish?.Dispose();
 });
