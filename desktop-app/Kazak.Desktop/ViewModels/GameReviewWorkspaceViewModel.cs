@@ -1139,7 +1139,8 @@ public sealed partial class GameReviewWorkspaceViewModel : ObservableObject, IDi
 
             if (result != null)
             {
-                var whiteCp = EvalFormatter.ToWhitePerspective(result.Evaluation, args.FenAfter);
+                // Backend AnalysisResult.Evaluation is already White-perspective, whereas BestMoves[i].Score is active-side.
+                var whiteCp = ToWhiteEval(result.Evaluation, args.FenAfter);
                 EvaluationWhiteCp = whiteCp;
                 EvaluationText = EvalFormatter.FormatScore(whiteCp);
                 TopPvMoves = result.BestMoves ?? [];
@@ -1202,7 +1203,8 @@ public sealed partial class GameReviewWorkspaceViewModel : ObservableObject, IDi
             int retryAfterWhiteCp;
             if (evalResult != null)
             {
-                retryAfterWhiteCp = EvalFormatter.ToWhitePerspective(evalResult.Evaluation, args.FenAfter);
+                // Backend AnalysisResult.Evaluation is already White-perspective.
+                retryAfterWhiteCp = ToWhiteEval(evalResult.Evaluation, args.FenAfter);
                 EvaluationWhiteCp = retryAfterWhiteCp;
                 EvaluationText = EvalFormatter.FormatScore(retryAfterWhiteCp);
             }
@@ -1316,7 +1318,8 @@ public sealed partial class GameReviewWorkspaceViewModel : ObservableObject, IDi
         EvaluationWhiteCp = whiteCp;
         EvaluationText = EvalFormatter.FormatScore(whiteCp);
 
-        UpdateSandboxPvList(TopPvMoves, BoardFen);
+        var pvFen = !string.IsNullOrWhiteSpace(move.FenBefore) ? move.FenBefore : BoardFen;
+        UpdateSandboxPvList(TopPvMoves, pvFen);
         UpdateMoveListSelection(move.Ply);
     }
 

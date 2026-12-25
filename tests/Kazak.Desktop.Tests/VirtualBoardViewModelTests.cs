@@ -251,6 +251,121 @@ public sealed class VirtualBoardViewModelTests
     }
 
     [Fact]
+    public async Task WhatIfSandbox_WhiteMove_DoesNotDoubleNegateWhitePerspectiveEvaluation()
+    {
+        // After a White move, FenAfter has Black to move (" b ").
+        // Backend AnalysisResult.Evaluation is ALREADY White-perspective (+185 cp),
+        // while BestMoves[i].Score is active-side perspective (-185 cp for Black to move).
+        var api = new FakeReviewApiClient
+        {
+            SandboxResult = new AnalysisResult
+            {
+                Evaluation = 185,
+                BestMoves =
+                [
+                    new MoveInfo { Move = "e7e5", San = "e5", Score = -185, Depth = 16 }
+                ]
+            }
+        };
+        var browser = new FakeBrowserLauncher();
+        var loc = new LocalizationService();
+        using var vm = new GameReviewWorkspaceViewModel(api, browser, loc);
+
+        vm.LoadGame(CreateSampleGameDetail());
+        vm.FirstMoveCommand.Execute(null); // Start position, White to move
+
+        var startBoard = DesktopChessBoard.CreateStartingPosition();
+        var whiteOutcome = startBoard.TryMakeMove("d2", "d4")!;
+        Assert.Contains(" b ", whiteOutcome.FenAfter);
+
+        await vm.BoardMovePlayedCommand.ExecuteAsync(new BoardMovePlayedArgs(
+            whiteOutcome.FromSquare, whiteOutcome.ToSquare, '\0', whiteOutcome.Uci, whiteOutcome.San, whiteOutcome.FenAfter));
+
+        Assert.Equal(185, vm.EvaluationWhiteCp);
+        Assert.Equal("+1.85", vm.EvaluationText);
+        Assert.Single(vm.SandboxPvLines);
+        Assert.Equal("+1.85", vm.SandboxPvLines[0].ScoreText);
+    }
+
+    [Fact]
+    public async Task RetryMistake_WhiteMistake_DoesNotDoubleNegateEvaluationOnPassAndFail()
+    {
+        // Build a game where White commits a Blunder on ply 3 (FenAfter has Black to move " b ").
+        var b0 = DesktopChessBoard.CreateStartingPosition();
+        var m1 = b0.TryMakeMove("e2", "e4")!;
+        var m2 = m1.BoardAfter.TryMakeMove("e7", "e5")!;
+        var m3 = m2.BoardAfter.TryMakeMove("f2", "f4")!; // Pretend blunder: +250 -> -300
+
+        var detail = new ArchivedGameDetailDto
+        {
+            Summary = new ArchivedGameSummaryDto { GameId = "white-retry-test", UserColor = "w" },
+            Moves =
+            [
+                new ArchivedGameMoveDto
+                {
+                    Ply = 1, MoveNumber = 1, Color = "w",
+                    FenBefore = b0.ToFen(), FenAfter = m1.FenAfter,
+                    PlayedMoveUci = m1.Uci, PlayedMoveSan = m1.San,
+                    EvalBeforeCp = 20, EvalAfterCp = 30, Classification = "Best"
+                },
+                new ArchivedGameMoveDto
+                {
+                    Ply = 2, MoveNumber = 1, Color = "b",
+                    FenBefore = m1.FenAfter, FenAfter = m2.FenAfter,
+                    PlayedMoveUci = m2.Uci, PlayedMoveSan = m2.San,
+                    EvalBeforeCp = 30, EvalAfterCp = 250, Classification = "Mistake"
+                },
+                new ArchivedGameMoveDto
+                {
+                    Ply = 3, MoveNumber = 2, Color = "w",
+                    FenBefore = m2.FenAfter, FenAfter = m3.FenAfter,
+                    PlayedMoveUci = m3.Uci, PlayedMoveSan = m3.San,
+                    BestMoveUci = "g1f3", BestMoveSan = "Nf3",
+                    EvalBeforeCp = 250, EvalAfterCp = -300, DeltaCp = -550,
+                    Classification = "Blunder"
+                }
+            ]
+        };
+
+        var api = new FakeReviewApiClient();
+        var browser = new FakeBrowserLauncher();
+        var loc = new LocalizationService();
+        using var vm = new GameReviewWorkspaceViewModel(api, browser, loc);
+
+        vm.LoadGame(detail);
+        vm.ToggleRetryMistakeCommand.Execute(null); // Jumps to ply 2 (Black mistake)
+        vm.NextMistakeCommand.Execute(null);        // Advances to ply 3 (White blunder, White to move)
+
+        Assert.True(DesktopChessBoard.TryParseFen(vm.BoardFen, out var retryBoard));
+        Assert.True(retryBoard.WhiteToMove);
+
+        // 1. White plays a terrible blunder -> backend returns -450 (White-perspective).
+        // Must NOT flip to +450; must be Failed!
+        api.SandboxResult = new AnalysisResult { Evaluation = -450 };
+        var blunderOutcome = retryBoard.TryMakeMove("g2", "g4")!;
+        Assert.Contains(" b ", blunderOutcome.FenAfter);
+        await vm.BoardMovePlayedCommand.ExecuteAsync(new BoardMovePlayedArgs(
+            blunderOutcome.FromSquare, blunderOutcome.ToSquare, '\0', blunderOutcome.Uci, blunderOutcome.San, blunderOutcome.FenAfter));
+
+        Assert.Equal(-450, vm.EvaluationWhiteCp);
+        Assert.Equal("-4.50", vm.RetryEvalDeltaText);
+        Assert.Equal(RetryVerdictKind.Failed, vm.RetryVerdict);
+
+        // 2. Reset & play a strong non-exact move -> backend returns +250 (White-perspective).
+        // Must NOT flip to -250; must be Passed!
+        vm.ResetRetryAttemptCommand.Execute(null);
+        api.SandboxResult = new AnalysisResult { Evaluation = 250 };
+        var strongOutcome = retryBoard.TryMakeMove("f1", "c4")!;
+        Assert.Contains(" b ", strongOutcome.FenAfter);
+        await vm.BoardMovePlayedCommand.ExecuteAsync(new BoardMovePlayedArgs(
+            strongOutcome.FromSquare, strongOutcome.ToSquare, '\0', strongOutcome.Uci, strongOutcome.San, strongOutcome.FenAfter));
+
+        Assert.Equal(250, vm.EvaluationWhiteCp);
+        Assert.Equal("+2.50", vm.RetryEvalDeltaText);
+        Assert.Equal(RetryVerdictKind.Passed, vm.RetryVerdict);
+    }
+
+    [Fact]
     public async Task RetryMistake_NonDestructivelySuspendsAndRestoresArrows_AndEvaluatesPassFail()
     {
         var api = new FakeReviewApiClient
