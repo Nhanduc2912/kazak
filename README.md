@@ -53,9 +53,9 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 - Chạy không tương tác / CI: `START_HERE.bat --non-interactive` (hoặc `CI=true`) mặc định vào **Lite** trừ khi truyền thêm `--app`.
 - Linux & macOS (`START_HERE.sh`) giữ luồng terminal-only gọn nhẹ.
 
-### Tính năng nổi bật của ứng dụng Desktop (v1.5.0)
+### Tính năng nổi bật của ứng dụng Desktop (v1.5.1)
 
-- **Cập nhật 1-Click trong ứng dụng (`Reset để cập nhật` / `Reset to update`)**: Nút cập nhật cố định ở góc dưới tự kiểm tra GitHub Releases (`releases/latest`), đối chiếu toàn vẹn **SHA-256** với `SHA256SUMS.txt`, và chạy cài đè không cần gỡ bản cũ (giữ nguyên toàn bộ cài đặt & Stockfish 17 trong `%LOCALAPPDATA%\kazak\`).
+- **Cập nhật 1-Click trong ứng dụng (`Reset để cập nhật` / `Reset to update`)**: Tự kiểm tra bản mới nhất từ GitHub Releases (`releases/latest`) khi mở app; nút cập nhật **chỉ hiển thị ở góc dưới khi có phiên bản mới** (ẩn gọn khi đang ở bản mới nhất), đối chiếu toàn vẹn **SHA-256** với `SHA256SUMS.txt` và cài đè im lặng không mất cấu hình hay Stockfish 17.
 - **Giao diện tối giản & tập trung vào ván cờ**: Khi mọi thành phần đều xanh, trạng thái thu gọn thành một pill **`● Sẵn sàng`** ở header (chỉ tự mở rộng khi có lỗi); toàn bộ chi tiết kỹ thuật (`localhost:5000`, `Backend`, `MultiPV`, độ sâu, tinh chỉnh Stockfish, Debug Log) được xếp gọn trong mục **`Nâng cao`**.
 - **Cài đặt Stockfish 17 tự động ngay lần đầu (C# First-Run Setup)**: Khi mở ứng dụng lần đầu, `Kazak.Desktop` tự phát hiện CPU (AVX2 / non-AVX2) và tải Stockfish 17 chính thức về `%LOCALAPPDATA%\kazak\Engine` mà không cần chạy script `.ps1`/`.bat`, đồng thời tích hợp hướng dẫn nạp Chrome Extension 1-click.
 - **Tinh chỉnh Engine trực tiếp (Engine Settings)**: Chuyển đổi nhanh các preset (`Fast` / `Balanced` / `Deep` / `Custom`) hoặc tùy chỉnh `Threads`, `Hash MB`, `Depth`, `MoveTime ms`, `MultiPV` ngay trong app và đồng bộ trực tiếp tới Stockfish qua UCI `setoption`.

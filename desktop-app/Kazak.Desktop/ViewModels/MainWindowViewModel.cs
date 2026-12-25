@@ -386,6 +386,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public bool CanTriggerResetToUpdate => !IsCheckingForUpdate && !IsDownloadingUpdate && !IsInstallingUpdate;
 
+    public bool ShowUpdateActionButton => IsUpdateAvailable || IsDownloadingUpdate || IsInstallingUpdate || HasUpdateError;
+
     public bool ShowUpdateProgressBar => IsDownloadingUpdate;
 
     public string UpdateButtonText
@@ -1962,6 +1964,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(CurrentAppVersionText));
         OnPropertyChanged(nameof(CanTriggerResetToUpdate));
+        OnPropertyChanged(nameof(ShowUpdateActionButton));
         OnPropertyChanged(nameof(ShowUpdateProgressBar));
         OnPropertyChanged(nameof(UpdateButtonText));
         OnPropertyChanged(nameof(UpdateStatusText));

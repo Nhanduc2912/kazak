@@ -207,11 +207,12 @@
                        ToolTip.Tip="{Binding UpdateStatusText}" />
           </Grid>
 
-          <!-- Bottom-Right Corner: 1-Click "Reset to update" Button -->
+          <!-- Bottom-Right Corner: 1-Click "Reset to update" Button (visible only when an update is available) -->
           <Button Grid.Column="1"
                   Classes="update-btn"
                   Classes.available="{Binding IsUpdateAvailable}"
                   Classes.error="{Binding HasUpdateError}"
+                  IsVisible="{Binding ShowUpdateActionButton}"
                   IsEnabled="{Binding CanTriggerResetToUpdate}"
                   Command="{Binding ResetToUpdateCommand}"
                   ToolTip.Tip="{Binding L[ResetToUpdateTooltip]}"

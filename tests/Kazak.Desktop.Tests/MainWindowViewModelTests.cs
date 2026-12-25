@@ -982,6 +982,44 @@ public sealed class MainWindowViewModelTests
         await silentTask.WaitAsync(TimeSpan.FromSeconds(2));
     }
 
+    [Fact]
+    public async Task ResetToUpdateButton_OnlyVisibleWhenUpdateAvailableOrInProgress()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+
+        var hasNewRelease = false;
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm,
+            appUpdater: new FakeAppUpdaterService(
+                currentVersion: "1.5.1",
+                isWindows: true,
+                checkForUpdate: _ => Task.FromResult(hasNewRelease
+                    ? new UpdateCheckResult(
+                        Success: true,
+                        IsUpdateAvailable: true,
+                        CurrentVersion: "1.5.1",
+                        LatestVersion: "1.6.0",
+                        AssetName: "kazak-Setup-v1.6.0-win-x64.exe",
+                        DownloadUrl: "https://github.com/Nhanduc2912/kazak/releases/download/v1.6.0/kazak-Setup-v1.6.0-win-x64.exe")
+                    : new UpdateCheckResult(true, false, "1.5.1", "1.5.1"))));
+
+        // Hidden by default and when up to date
+        Assert.False(vm.ShowUpdateActionButton);
+        await vm.CheckForUpdatesSilentlyAsync();
+        Assert.False(vm.ShowUpdateActionButton);
+
+        // Visible once a newer release is detected
+        hasNewRelease = true;
+        await vm.CheckForUpdatesSilentlyAsync();
+        Assert.True(vm.IsUpdateAvailable);
+        Assert.True(vm.ShowUpdateActionButton);
+        Assert.Contains("v1.6.0", vm.UpdateButtonText);
+    }
+
     private static FakeHttpMessageHandler CreateMockBackendHandler(
         Func<bool> isOnline,
         Func<KazakSettings> getSettings,

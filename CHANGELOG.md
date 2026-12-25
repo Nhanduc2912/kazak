@@ -5,6 +5,13 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-25
+
+### Changed
+- **Auto-Hide `"Reset to update"` Button Until Update Available (`Kazak.Desktop`)**:
+  - The bottom-right **`Reset để cập nhật` / `Reset to update`** button now stays hidden while running the latest version (`ShowUpdateActionButton == false`) and appears automatically only when a newer GitHub Release (`releases/latest`) is detected (or while downloading/installing/retrying an update).
+  - Synchronized version metadata across backend, desktop app, Chrome extension, Inno Setup installer, website (`site/index.html`), and docs.
+
 ## [1.5.0] - 2026-12-25
 
 ### Added
