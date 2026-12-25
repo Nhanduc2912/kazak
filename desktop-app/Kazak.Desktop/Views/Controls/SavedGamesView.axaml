@@ -1,0 +1,945 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Kazak.Desktop.ViewModels"
+             x:Class="Kazak.Desktop.Views.Controls.SavedGamesView"
+             x:CompileBindings="True"
+             x:DataType="vm:SavedGamesViewModel"
+             Background="{DynamicResource WindowBackgroundBrush}"
+             Foreground="{DynamicResource PrimaryTextBrush}">
+
+  <UserControl.Resources>
+    <!-- Crisp Vector SVG Icon Geometries (zero emojis) -->
+    <StreamGeometry x:Key="IconSearch">M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z</StreamGeometry>
+    <StreamGeometry x:Key="IconTrash">M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z</StreamGeometry>
+    <StreamGeometry x:Key="IconUpload">M5 20h14v-2H5v2zm0-10h4v6h6v-6h4l-7-7-7 7z</StreamGeometry>
+    <StreamGeometry x:Key="IconExternalLink">M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z</StreamGeometry>
+    <StreamGeometry x:Key="IconCheck">M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z</StreamGeometry>
+    <StreamGeometry x:Key="IconFilterOff">M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z</StreamGeometry>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <!-- Virtualized ListBox & Game Card Styling (clean hover, no heavy default selection chrome) -->
+    <Style Selector="ListBox.saved-games-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,4,0,12" />
+    </Style>
+    <Style Selector="ListBox.saved-games-list ListBoxItem">
+      <Setter Property="Padding" Value="14,0,14,9" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox.saved-games-list ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.saved-games-list ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.saved-games-list ListBoxItem:focus-visible Border.saved-game-card">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+    </Style>
+
+    <Style Selector="Border.saved-game-card">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+          <BrushTransition Property="Background" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border.saved-game-card:pointerover">
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongBorderBrush}" />
+    </Style>
+    <Style Selector="Border.saved-game-card.confirm-delete">
+      <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+    </Style>
+
+    <!-- Clickable Player Profile Link Button -->
+    <Style Selector="Button.player-link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="4,2" />
+      <Setter Property="Margin" Value="-4,-2,0,-2" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.player-link:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+    </Style>
+    <Style Selector="Button.player-link:disabled">
+      <Setter Property="Cursor" Value="Arrow" />
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.player-link:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+
+    <!-- Compact Row Action Buttons -->
+    <Style Selector="Button.row-action">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="9,5" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.row-action:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongBorderBrush}" />
+    </Style>
+    <Style Selector="Button.row-action:disabled /template/ ContentPresenter">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+
+    <Style Selector="Button.row-action-primary">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.row-action-primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.row-action-primary:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+    </Style>
+
+    <Style Selector="Button.row-action-danger">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.row-action-danger:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource DangerSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}" />
+    </Style>
+    <Style Selector="Button.row-action-danger:disabled /template/ ContentPresenter">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+
+    <!-- Status Banner -->
+    <Style Selector="Border.status-toast">
+      <Setter Property="Background" Value="{DynamicResource StatusReadyBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusReadyBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="10,7" />
+    </Style>
+    <Style Selector="Border.status-toast.error">
+      <Setter Property="Background" Value="{DynamicResource StatusErrorBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusErrorBorderBrush}" />
+    </Style>
+
+    <!-- Result Pill Colors -->
+    <Style Selector="Border.result-pill">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="Border.result-pill.white-win">
+      <Setter Property="Background" Value="{DynamicResource StatusReadyBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusReadyBorderBrush}" />
+    </Style>
+    <Style Selector="Border.result-pill.black-win">
+      <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}" />
+    </Style>
+
+    <!-- Accessible Focus Ring for Local Buttons -->
+    <Style Selector="Button.player-link:focus-visible /template/ ContentPresenter, Button.row-action:focus-visible /template/ ContentPresenter, Button.row-action-primary:focus-visible /template/ ContentPresenter, Button.row-action-danger:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel LastChildFill="True">
+    <!-- TOP PINNED TOOLBAR: Header + Search + Platform Filter Pills + Collapsible Import PGN -->
+    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="14,12,14,8">
+      <!-- Header & Primary Workspace Actions -->
+      <Border Classes="card" Padding="12,11">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+              <Border Classes="icon-badge" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconHistory}"
+                          Width="14"
+                          Height="14"
+                          Foreground="{DynamicResource AccentTextBrush}" />
+              </Border>
+              <StackPanel Spacing="1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding TitleText}"
+                             FontSize="14"
+                             FontWeight="Bold"
+                             Foreground="{DynamicResource PrimaryTextBrush}"
+                             VerticalAlignment="Center" />
+                  <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                          BorderBrush="{DynamicResource CardBorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="999"
+                          Padding="7,1.5"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding GamesCountBadgeText}"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" />
+                  </Border>
+                </StackPanel>
+                <TextBlock Text="{Binding SubtitleText}"
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Classes="pill"
+                      Classes.active="{Binding IsImportPgnOpen}"
+                      Command="{Binding ToggleImportPgnCommand}"
+                      ToolTip.Tip="{Binding ImportPgnTooltip}"
+                      AutomationProperties.Name="{Binding ImportPgnButtonText}">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <PathIcon Data="{StaticResource IconUpload}"
+                            Width="12"
+                            Height="12"
+                            Foreground="{DynamicResource AccentTextBrush}" />
+                  <TextBlock Text="{Binding ImportPgnButtonText}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Classes="pill"
+                      Command="{Binding RefreshCommand}"
+                      ToolTip.Tip="{Binding RefreshTooltip}"
+                      AutomationProperties.Name="{Binding RefreshButtonText}">
+                <PathIcon Data="{StaticResource IconRefresh}"
+                          Width="13"
+                          Height="13"
+                          Foreground="{DynamicResource SecondaryTextBrush}" />
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <!-- Debounced Search Box (Player, ECO, Opening) -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SubtleSurfaceBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="9"
+                    Padding="9,0,4,0">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
+                <PathIcon Grid.Column="0"
+                          Data="{StaticResource IconSearch}"
+                          Width="13"
+                          Height="13"
+                          Foreground="{DynamicResource MutedTextBrush}"
+                          VerticalAlignment="Center" />
+                <TextBox Grid.Column="1"
+                         Text="{Binding SearchQuery, Mode=TwoWay}"
+                         Watermark="{Binding SearchPlaceholderText}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="0,6"
+                         FontSize="12.5"
+                         VerticalAlignment="Center"
+                         AutomationProperties.Name="{Binding SearchPlaceholderText}" />
+                <Button Grid.Column="2"
+                        IsVisible="{Binding HasSearchQuery}"
+                        Command="{Binding ClearSearchCommand}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="6,4"
+                        CornerRadius="6"
+                        Cursor="Hand"
+                        VerticalAlignment="Center"
+                        ToolTip.Tip="{Binding ClearSearchTooltip}"
+                        AutomationProperties.Name="{Binding ClearSearchTooltip}">
+                  <PathIcon Data="{StaticResource IconClose}"
+                            Width="11"
+                            Height="11"
+                            Foreground="{DynamicResource MutedTextBrush}" />
+                </Button>
+              </Grid>
+            </Border>
+          </Grid>
+
+          <!-- Platform Filter Pills -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <WrapPanel Grid.Column="0" Orientation="Horizontal">
+              <Button Classes="pill"
+                      Classes.active="{Binding IsPlatformAll}"
+                      Margin="0,0,5,0"
+                      Padding="9,4"
+                      MinHeight="26"
+                      FontSize="11.5"
+                      Command="{Binding SelectPlatformCommand}"
+                      CommandParameter=""
+                      Content="{Binding FilterAllText}" />
+              <Button Classes="pill"
+                      Classes.active="{Binding IsPlatformChessCom}"
+                      Margin="0,0,5,0"
+                      Padding="9,4"
+                      MinHeight="26"
+                      FontSize="11.5"
+                      Command="{Binding SelectPlatformCommand}"
+                      CommandParameter="chess.com"
+                      Content="{Binding FilterChessComText}" />
+              <Button Classes="pill"
+                      Classes.active="{Binding IsPlatformLichess}"
+                      Margin="0,0,5,0"
+                      Padding="9,4"
+                      MinHeight="26"
+                      FontSize="11.5"
+                      Command="{Binding SelectPlatformCommand}"
+                      CommandParameter="lichess"
+                      Content="{Binding FilterLichessText}" />
+              <Button Classes="pill"
+                      Classes.active="{Binding IsPlatformPgn}"
+                      Padding="9,4"
+                      MinHeight="26"
+                      FontSize="11.5"
+                      Command="{Binding SelectPlatformCommand}"
+                      CommandParameter="pgn"
+                      Content="{Binding FilterPgnText}" />
+            </WrapPanel>
+
+            <Button Grid.Column="1"
+                    IsVisible="{Binding HasActiveFilters}"
+                    Classes="pill"
+                    Padding="8,4"
+                    MinHeight="26"
+                    FontSize="11"
+                    Command="{Binding ClearFiltersCommand}"
+                    AutomationProperties.Name="{Binding ClearFiltersText}">
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconFilterOff}"
+                          Width="11"
+                          Height="11"
+                          Foreground="{DynamicResource MutedTextBrush}" />
+                <TextBlock Text="{Binding ClearFiltersText}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Collapsible Quick Import PGN Drawer -->
+      <Border Classes="card"
+              IsVisible="{Binding IsImportPgnOpen}"
+              BorderBrush="{DynamicResource AccentBorderBrush}"
+              Padding="12,10">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <PathIcon Data="{StaticResource IconUpload}"
+                        Width="13"
+                        Height="13"
+                        Foreground="{DynamicResource AccentTextBrush}" />
+              <TextBlock Text="{Binding ImportPgnTitleText}"
+                         FontSize="12.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource PrimaryTextBrush}" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="pill"
+                    Padding="6,3"
+                    MinHeight="24"
+                    Command="{Binding CloseImportPgnCommand}"
+                    AutomationProperties.Name="{Binding ImportPgnCancelText}">
+              <PathIcon Data="{StaticResource IconClose}"
+                        Width="11"
+                        Height="11"
+                        Foreground="{DynamicResource MutedTextBrush}" />
+            </Button>
+          </Grid>
+
+          <TextBlock Text="{Binding ImportPgnHintText}"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+
+          <TextBox Text="{Binding ImportPgnText, Mode=TwoWay}"
+                   Watermark="{Binding ImportPgnPlaceholderText}"
+                   AcceptsReturn="True"
+                   TextWrapping="Wrap"
+                   Height="92"
+                   FontSize="11.5"
+                   FontFamily="{StaticResource MonoFontFamily}"
+                   Background="{DynamicResource SubtleSurfaceBrush}"
+                   BorderBrush="{DynamicResource CardBorderBrush}"
+                   CornerRadius="8"
+                   Padding="8"
+                   AutomationProperties.Name="{Binding ImportPgnTitleText}" />
+
+          <TextBlock IsVisible="{Binding HasImportPgnError}"
+                     Text="{Binding ImportPgnErrorMessage}"
+                     FontSize="11.5"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource DangerTextBrush}" />
+
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="7">
+            <Button Grid.Column="1"
+                    Classes="pill"
+                    Command="{Binding CloseImportPgnCommand}"
+                    Content="{Binding ImportPgnCancelText}" />
+            <Button Grid.Column="2"
+                    Classes="primary"
+                    MinHeight="30"
+                    Padding="12,6"
+                    FontSize="12"
+                    IsEnabled="{Binding CanImportPgn}"
+                    Command="{Binding ImportPgnCommand}"
+                    Content="{Binding ImportPgnSubmitText}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Inline Status / Toast Feedback Banner -->
+      <Border Classes="status-toast"
+              Classes.error="{Binding IsStatusError}"
+              IsVisible="{Binding HasStatusMessage}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Grid.Column="0"
+                     Text="{Binding StatusMessage}"
+                     FontSize="11.5"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource PrimaryTextBrush}"
+                     VerticalAlignment="Center" />
+          <Button Grid.Column="1"
+                  Background="Transparent"
+                  BorderThickness="0"
+                  Padding="4"
+                  Cursor="Hand"
+                  Command="{Binding DismissStatusCommand}"
+                  ToolTip.Tip="{Binding DismissStatusTooltip}"
+                  AutomationProperties.Name="{Binding DismissStatusTooltip}">
+            <PathIcon Data="{StaticResource IconClose}"
+                      Width="11"
+                      Height="11"
+                      Foreground="{DynamicResource SecondaryTextBrush}" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <!-- Non-shifting 2px Inline Refresh Bar (when refreshing existing items) -->
+      <ProgressBar IsVisible="{Binding ShowInlineRefreshing}"
+                   IsIndeterminate="True"
+                   Height="2.5"
+                   MinHeight="2.5"
+                   CornerRadius="2"
+                   Foreground="{DynamicResource AccentBrush}"
+                   Background="{DynamicResource SubtleSurfaceBrush}" />
+    </StackPanel>
+
+    <!-- MAIN CONTENT VIEWPORT (ListBox owns its own scrolling so VirtualizingStackPanel stays active!) -->
+    <Grid>
+      <!-- Initial Loading State -->
+      <Border Classes="card"
+              IsVisible="{Binding ShowInitialLoading}"
+              Margin="14,6,14,14"
+              VerticalAlignment="Top">
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Data="{StaticResource IconHistory}"
+                      Width="14"
+                      Height="14"
+                      Foreground="{DynamicResource AccentTextBrush}" />
+            <TextBlock Text="{Binding LoadingText}"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource SecondaryTextBrush}" />
+          </StackPanel>
+          <ProgressBar IsIndeterminate="True"
+                       Height="5"
+                       MinHeight="5"
+                       CornerRadius="3"
+                       Foreground="{DynamicResource AccentBrush}"
+                       Background="{DynamicResource SubtleSurfaceBrush}" />
+        </StackPanel>
+      </Border>
+
+      <!-- Error State with Retry Recovery -->
+      <Border Classes="alert-card error"
+              IsVisible="{Binding HasError}"
+              Margin="14,6,14,14"
+              VerticalAlignment="Top">
+        <StackPanel Spacing="10">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Data="{StaticResource IconThreat}"
+                      Width="15"
+                      Height="15"
+                      Foreground="{DynamicResource StatusOfflineBrush}" />
+            <TextBlock Text="{Binding ErrorTitleText}"
+                       FontSize="13.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource PrimaryTextBrush}" />
+          </StackPanel>
+          <TextBlock Text="{Binding ErrorMessage}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource DangerTextBrush}" />
+          <Button Classes="primary"
+                  HorizontalAlignment="Left"
+                  Command="{Binding RetryCommand}"
+                  Content="{Binding RetryButtonText}" />
+        </StackPanel>
+      </Border>
+
+      <!-- Empty State (distinguishes "No games saved yet" vs "No games match your filter") -->
+      <Border Classes="card"
+              IsVisible="{Binding IsEmpty}"
+              Margin="14,6,14,14"
+              VerticalAlignment="Top"
+              Padding="20,22">
+        <StackPanel Spacing="10" HorizontalAlignment="Center" MaxWidth="360">
+          <Border Classes="icon-badge" Width="40" Height="40" CornerRadius="11" HorizontalAlignment="Center">
+            <PathIcon Data="{StaticResource IconHistory}"
+                      Width="19"
+                      Height="19"
+                      Foreground="{DynamicResource AccentTextBrush}" />
+          </Border>
+          <TextBlock Text="{Binding EmptyStateTitle}"
+                     FontSize="14.5"
+                     FontWeight="Bold"
+                     TextAlignment="Center"
+                     HorizontalAlignment="Center"
+                     Foreground="{DynamicResource PrimaryTextBrush}" />
+          <TextBlock Text="{Binding EmptyStateDescription}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     TextAlignment="Center"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+          <Button IsVisible="{Binding IsFilteredEmpty}"
+                  Classes="pill"
+                  HorizontalAlignment="Center"
+                  Command="{Binding ClearFiltersCommand}"
+                  Content="{Binding ClearFiltersText}" />
+          <Button IsVisible="{Binding IsArchiveEmpty}"
+                  Classes="primary"
+                  HorizontalAlignment="Center"
+                  Command="{Binding ToggleImportPgnCommand}"
+                  Content="{Binding ImportPgnButtonText}" />
+        </StackPanel>
+      </Border>
+
+      <!-- Virtualized Saved Games ListBox (60fps smooth scroll for thousands of archived games) -->
+      <ListBox x:Name="SavedGamesListBox"
+               Classes="saved-games-list"
+               IsVisible="{Binding HasGames}"
+               ItemsSource="{Binding Games}"
+               SelectionMode="Single"
+               ScrollViewer.VerticalScrollBarVisibility="Auto"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:SavedGameRowViewModel">
+            <Border Classes="saved-game-card"
+                    Classes.confirm-delete="{Binding IsConfirmingDelete}">
+              <StackPanel Spacing="8">
+                <!-- Row 1: Platform Badge + TimeControl + Date/Time + Result Badge -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="6,2"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding PlatformBadgeText}"
+                                 FontSize="10.5"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Border>
+
+                    <Border IsVisible="{Binding HasTimeControl}"
+                            Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="6,2"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding TimeControl}"
+                                 FontSize="10.5"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 Foreground="{DynamicResource MutedTextBrush}" />
+                    </Border>
+
+                    <TextBlock Text="{Binding FormattedDateTime}"
+                               FontSize="11"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                  </StackPanel>
+
+                  <!-- Result Badge (1-0, 0-1, 1/2-1/2, *) -->
+                  <Border Grid.Column="1"
+                          Classes="result-pill"
+                          Classes.white-win="{Binding IsWhiteWin}"
+                          Classes.black-win="{Binding IsBlackWin}"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ResultDisplayText}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource PrimaryTextBrush}" />
+                  </Border>
+                </Grid>
+
+                <!-- Row 2: Players (Clickable White & Black Profiles + ELO + Accuracy %) -->
+                <StackPanel Spacing="4">
+                  <!-- White Player -->
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
+                    <Border Grid.Column="0"
+                            Width="10"
+                            Height="10"
+                            CornerRadius="2.5"
+                            Background="{DynamicResource EvalWhiteBrush}"
+                            BorderBrush="{DynamicResource StrongBorderBrush}"
+                            BorderThickness="1"
+                            VerticalAlignment="Center" />
+
+                    <Button Grid.Column="1"
+                            Classes="player-link"
+                            Command="{Binding OpenWhiteProfileCommand}"
+                            IsEnabled="{Binding CanOpenWhiteProfile}"
+                            ToolTip.Tip="{Binding WhiteProfileTooltip}"
+                            AutomationProperties.Name="{Binding WhiteProfileTooltip}">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding WhiteName}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PrimaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <TextBlock IsVisible="{Binding HasWhiteRating}"
+                                   Text="{Binding WhiteRatingText}"
+                                   FontSize="11.5"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Center" />
+                        <PathIcon IsVisible="{Binding CanOpenWhiteProfile}"
+                                  Data="{StaticResource IconExternalLink}"
+                                  Width="10"
+                                  Height="10"
+                                  Foreground="{DynamicResource MutedTextBrush}"
+                                  VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+
+                    <Border Grid.Column="2"
+                            IsVisible="{Binding HasAccuracy}"
+                            Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="6,1.5"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="{Binding WhiteAccuracyTooltip}">
+                      <TextBlock Text="{Binding WhiteAccuracyText}"
+                                 FontSize="11"
+                                 FontWeight="Bold"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 Foreground="{DynamicResource StatusOnlineBrush}" />
+                    </Border>
+                  </Grid>
+
+                  <!-- Black Player -->
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
+                    <Border Grid.Column="0"
+                            Width="10"
+                            Height="10"
+                            CornerRadius="2.5"
+                            Background="{DynamicResource EvalBlackBrush}"
+                            BorderBrush="{DynamicResource StrongBorderBrush}"
+                            BorderThickness="1"
+                            VerticalAlignment="Center" />
+
+                    <Button Grid.Column="1"
+                            Classes="player-link"
+                            Command="{Binding OpenBlackProfileCommand}"
+                            IsEnabled="{Binding CanOpenBlackProfile}"
+                            ToolTip.Tip="{Binding BlackProfileTooltip}"
+                            AutomationProperties.Name="{Binding BlackProfileTooltip}">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding BlackName}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource PrimaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <TextBlock IsVisible="{Binding HasBlackRating}"
+                                   Text="{Binding BlackRatingText}"
+                                   FontSize="11.5"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Center" />
+                        <PathIcon IsVisible="{Binding CanOpenBlackProfile}"
+                                  Data="{StaticResource IconExternalLink}"
+                                  Width="10"
+                                  Height="10"
+                                  Foreground="{DynamicResource MutedTextBrush}"
+                                  VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+
+                    <Border Grid.Column="2"
+                            IsVisible="{Binding HasAccuracy}"
+                            Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="6,1.5"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="{Binding BlackAccuracyTooltip}">
+                      <TextBlock Text="{Binding BlackAccuracyText}"
+                                 FontSize="11"
+                                 FontWeight="Bold"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Border>
+                  </Grid>
+                </StackPanel>
+
+                <!-- Row 3: Localized Opening + Move Count + Key Badges (Brilliant / Blunder / Depth) -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <StackPanel Grid.Column="0"
+                              IsVisible="{Binding HasOpening}"
+                              Orientation="Horizontal"
+                              Spacing="5"
+                              VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconBook}"
+                              Width="11"
+                              Height="11"
+                              Foreground="{DynamicResource MutedTextBrush}"
+                              VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding OpeningDisplayText}"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SecondaryTextBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding OpeningDisplayText}"
+                               VerticalAlignment="Center" />
+                  </StackPanel>
+
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding MovesCountText}"
+                               FontSize="11"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               VerticalAlignment="Center" />
+
+                    <!-- Brilliant Count Badge -->
+                    <Border IsVisible="{Binding HasBrilliantCount}"
+                            Background="{DynamicResource BrilliantSurfaceBrush}"
+                            BorderBrush="{DynamicResource BrilliantAccentBrush}"
+                            BorderThickness="1"
+                            CornerRadius="5"
+                            Padding="5,1"
+                            ToolTip.Tip="{Binding BrilliantTooltip}">
+                      <TextBlock Text="{Binding BrilliantBadgeText}"
+                                 FontSize="10"
+                                 FontWeight="Bold"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 Foreground="{DynamicResource BrilliantTextBrush}" />
+                    </Border>
+
+                    <!-- Blunder Count Badge -->
+                    <Border IsVisible="{Binding HasBlunderCount}"
+                            Background="{DynamicResource DangerSurfaceBrush}"
+                            BorderBrush="{DynamicResource DangerBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="5"
+                            Padding="5,1"
+                            ToolTip.Tip="{Binding BlunderTooltip}">
+                      <TextBlock Text="{Binding BlunderBadgeText}"
+                                 FontSize="10"
+                                 FontWeight="Bold"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 Foreground="{DynamicResource DangerTextBrush}" />
+                    </Border>
+
+                    <!-- Deep Review Depth Stamp -->
+                    <Border IsVisible="{Binding HasReviewDepth}"
+                            Background="{DynamicResource SubtleSurfaceBrush}"
+                            BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="5"
+                            Padding="5,1"
+                            ToolTip.Tip="{Binding DeepReviewedTooltip}">
+                      <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconCheck}"
+                                  Width="9"
+                                  Height="9"
+                                  Foreground="{DynamicResource StatusOnlineBrush}" />
+                        <TextBlock Text="{Binding ReviewDepthBadgeText}"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   Foreground="{DynamicResource MutedTextBrush}" />
+                      </StackPanel>
+                    </Border>
+                  </StackPanel>
+                </Grid>
+
+                <!-- Row 4: Live Deep Review Progress Bar (shown only while analyzing) -->
+                <StackPanel Spacing="4" IsVisible="{Binding IsDeepReviewInFlight}">
+                  <TextBlock Text="{Binding ReviewProgressText}"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource AccentTextBrush}"
+                             TextTrimming="CharacterEllipsis" />
+                  <ProgressBar Minimum="0"
+                               Maximum="100"
+                               Value="{Binding ReviewProgressPercent}"
+                               Height="5"
+                               MinHeight="5"
+                               CornerRadius="3"
+                               Foreground="{DynamicResource AccentBrush}"
+                               Background="{DynamicResource SubtleSurfaceBrush}" />
+                </StackPanel>
+
+                <!-- Row 5A: Normal Action Bar -->
+                <Border IsVisible="{Binding !IsConfirmingDelete}"
+                        BorderBrush="{DynamicResource DividerBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="0,8,0,0">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="6">
+                    <Button Grid.Column="0"
+                            Classes="row-action-primary"
+                            IsEnabled="{Binding CanOpenGame}"
+                            Command="{Binding OpenGameCommand}"
+                            ToolTip.Tip="{Binding OpenBoardTooltip}"
+                            AutomationProperties.Name="{Binding OpenBoardLabel}">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconGridBoard}"
+                                  Width="11"
+                                  Height="11"
+                                  Foreground="#FFFFFF" />
+                        <TextBlock Text="{Binding OpenBoardLabel}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+
+                    <Button Grid.Column="1"
+                            Classes="row-action"
+                            IsEnabled="{Binding CanStartDeepReview}"
+                            Command="{Binding StartDeepReviewCommand}"
+                            ToolTip.Tip="{Binding DeepAnalyzeTooltip}"
+                            AutomationProperties.Name="{Binding DeepAnalyzeLabel}">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconSparkle}"
+                                  Width="11"
+                                  Height="11"
+                                  Foreground="{DynamicResource BrilliantTextBrush}" />
+                        <TextBlock Text="{Binding DeepAnalyzeLabel}" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+
+                    <Button Grid.Column="3"
+                            Classes="row-action"
+                            IsEnabled="{Binding CanExportPgn}"
+                            Command="{Binding ExportPgnCommand}"
+                            ToolTip.Tip="{Binding ExportPgnTooltip}"
+                            AutomationProperties.Name="{Binding ExportPgnLabel}">
+                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconDownload}"
+                                  Width="11"
+                                  Height="11"
+                                  Foreground="{DynamicResource SecondaryTextBrush}" />
+                        <TextBlock Text="PGN" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+
+                    <Button Grid.Column="4"
+                            Classes="row-action-danger"
+                            Command="{Binding RequestDeleteCommand}"
+                            ToolTip.Tip="{Binding DeleteTooltip}"
+                            AutomationProperties.Name="{Binding DeleteLabel}">
+                      <PathIcon Data="{StaticResource IconTrash}"
+                                Width="12"
+                                Height="12" />
+                    </Button>
+                  </Grid>
+                </Border>
+
+                <!-- Row 5B: 2-Step Inline Delete Confirmation Bar (zero accidental 1-click deletion) -->
+                <Border IsVisible="{Binding IsConfirmingDelete}"
+                        Background="{DynamicResource DangerSurfaceBrush}"
+                        BorderBrush="{DynamicResource DangerBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="9"
+                        Padding="9,7">
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="7">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <PathIcon Data="{StaticResource IconThreat}"
+                                Width="13"
+                                Height="13"
+                                Foreground="{DynamicResource DangerTextBrush}" />
+                      <TextBlock Text="{Binding ConfirmDeletePrompt}"
+                                 FontSize="11.5"
+                                 FontWeight="SemiBold"
+                                 Foreground="{DynamicResource DangerTextBrush}"
+                                 TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Button Grid.Column="1"
+                            Classes="row-action"
+                            Command="{Binding CancelDeleteCommand}"
+                            Content="{Binding CancelDeleteLabel}" />
+
+                    <Button Grid.Column="2"
+                            Classes="danger"
+                            MinHeight="28"
+                            Padding="10,5"
+                            FontSize="11.5"
+                            IsEnabled="{Binding CanConfirmDelete}"
+                            Command="{Binding ConfirmDeleteCommand}"
+                            Content="{Binding ConfirmDeleteLabel}" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+  </DockPanel>
+</UserControl>
