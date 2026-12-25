@@ -548,6 +548,200 @@ public sealed class MainWindowViewModelTests
         }
     }
 
+    [Fact]
+    public async Task ConnectionStatusPanel_CollapsesToHeaderReadyWhenAllGreenAndExpandsOnIssue()
+    {
+        var isOnline = true;
+        var isStockfishAlive = true;
+        var isExtensionConnected = true;
+
+        var handler = new FakeHttpMessageHandler((req, _) =>
+        {
+            if (!isOnline)
+                throw new HttpRequestException("Simulated offline");
+
+            if (req.RequestUri!.AbsolutePath == "/api/analyze/status")
+            {
+                return Task.FromResult(JsonResponse(new BackendStatusResponse
+                {
+                    StockfishAlive = isStockfishAlive,
+                    Extension = new ExtensionStatus { Connected = isExtensionConnected, LastSeenUtc = DateTime.UtcNow }
+                }));
+            }
+
+            if (req.RequestUri.AbsolutePath == "/api/settings")
+                return Task.FromResult(JsonResponse(new KazakSettings()));
+
+            if (req.RequestUri.AbsolutePath == "/api/analyze/latest")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm);
+
+        // 1. All green -> collapses to single-line header "Sẵn sàng" / "Ready"
+        await vm.PollOnceAsync();
+        Assert.True(vm.IsAllSystemsReady);
+        Assert.False(vm.HasConnectionIssue);
+        Assert.False(vm.ShowConnectionStatusPanel);
+        Assert.True(vm.IsHeaderStatusReady);
+        Assert.False(vm.IsHeaderStatusWarning);
+        Assert.False(vm.IsHeaderStatusError);
+        Assert.Equal("Sẵn sàng", vm.HeaderStatusText);
+
+        vm.L.Language = "en";
+        Assert.Equal("Ready", vm.HeaderStatusText);
+        vm.L.Language = "vi";
+
+        // 2. Extension disconnected -> warning state & panel expands
+        isExtensionConnected = false;
+        await vm.PollOnceAsync();
+        Assert.False(vm.IsAllSystemsReady);
+        Assert.True(vm.HasConnectionIssue);
+        Assert.True(vm.ShowConnectionStatusPanel);
+        Assert.True(vm.IsHeaderStatusWarning);
+        Assert.False(vm.IsHeaderStatusError);
+
+        // 3. Stockfish dead -> error state & panel remains expanded
+        isExtensionConnected = true;
+        isStockfishAlive = false;
+        await vm.PollOnceAsync();
+        Assert.False(vm.IsAllSystemsReady);
+        Assert.True(vm.ShowConnectionStatusPanel);
+        Assert.True(vm.IsHeaderStatusError);
+
+        // 4. Backend offline -> error state & panel remains expanded
+        isOnline = false;
+        await vm.PollOnceAsync();
+        Assert.False(vm.IsAllSystemsReady);
+        Assert.True(vm.ShowConnectionStatusPanel);
+        Assert.True(vm.IsHeaderStatusError);
+
+        // 5. All recovered -> collapses back automatically
+        isOnline = true;
+        isStockfishAlive = true;
+        isExtensionConnected = true;
+        await vm.PollOnceAsync();
+        Assert.True(vm.IsAllSystemsReady);
+        Assert.False(vm.ShowConnectionStatusPanel);
+        Assert.True(vm.IsHeaderStatusReady);
+    }
+
+    [Fact]
+    public void AdvancedSection_DefaultsCollapsedAndExposesTechnicalTelemetry()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm);
+
+        Assert.False(vm.IsAdvancedExpanded);
+        Assert.Equal("▸", vm.AdvancedExpandChevron);
+        Assert.Equal("—", vm.CurrentDepthBadgeText);
+        Assert.Equal("MultiPV 3", vm.ActiveMultiPvText);
+
+        vm.ToggleAdvancedCommand.Execute(null);
+        Assert.True(vm.IsAdvancedExpanded);
+        Assert.Equal("▾", vm.AdvancedExpandChevron);
+
+        vm.ApplyAnalysis(new AnalysisResult
+        {
+            Fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            Evaluation = 20,
+            Classification = "Best",
+            BestMoves = [new MoveInfo { Move = "e7e5", San = "e5", Score = -20, Depth = 16 }]
+        });
+        Assert.Equal("d16", vm.CurrentDepthBadgeText);
+
+        vm.BrilliantMode = true;
+        Assert.Equal("MultiPV 5", vm.ActiveMultiPvText);
+    }
+
+    [Fact]
+    public void MainScreenCopy_NeverLeaksTechnicalJargonOutsideAdvanced()
+    {
+        string[] primaryVisibleKeys =
+        [
+            "HeaderStatusReady",
+            "HeaderStatusStarting",
+            "HeaderStatusWaitingExtension",
+            "HeaderStatusOffline",
+            "HeaderStatusError",
+            "StatusServiceLabel",
+            "BtnStartService",
+            "ConnectionIssueTitle",
+            "ConnectionIssueStartingDesc",
+            "ConnectionIssueOfflineDesc",
+            "ConnectionIssueEngineDesc",
+            "ConnectionIssueExtensionDesc",
+            "SectionEval",
+            "SectionSettings",
+            "ToggleShowArrows",
+            "ToggleShowArrowsDesc",
+            "ToggleBestMoveOnly",
+            "ToggleBestMoveOnlyDesc",
+            "ToggleCompactHint",
+            "ToggleCompactHintDesc",
+            "ToggleBrilliantMode",
+            "ToggleBrilliantModeDesc",
+            "SettingsSyncOffline",
+            "SettingsSyncError",
+            "SectionAdvanced",
+            "AdvancedSubtitle"
+        ];
+
+        string[] forbiddenTerms = ["localhost", "backend", "multipv", "d16"];
+
+        foreach (var dict in new[] { LocalizationService.Vietnamese, LocalizationService.English })
+        {
+            foreach (var key in primaryVisibleKeys)
+            {
+                Assert.True(dict.TryGetValue(key, out var text), $"Missing key '{key}'");
+                foreach (var term in forbiddenTerms)
+                {
+                    Assert.DoesNotContain(term, text!, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void ConnectionIssuePanel_ShowsStartingCopyAndAvoidsDuplicateProvisioningErrorBanner()
+    {
+        var handler = CreateMockBackendHandler(() => false, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.Starting);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm);
+
+        Assert.True(vm.IsHeaderStatusWarning);
+        Assert.False(vm.IsHeaderStatusError);
+        Assert.Equal(vm.L["ConnectionIssueStartingDesc"], vm.ConnectionIssueSummaryText);
+        Assert.True(vm.ShowConnectionStatusPanel);
+
+        // When Stockfish provisioning fails, ShowProvisioningBanner handles error recovery without stacking a duplicate alert card
+        vm.HasProvisioningError = true;
+        Assert.True(vm.ShowProvisioningBanner);
+        Assert.False(vm.ShowConnectionStatusPanel);
+        Assert.True(vm.IsHeaderStatusError);
+
+        // Clearing provisioning error restores connection issue visibility if still offline
+        vm.HasProvisioningError = false;
+        Assert.False(vm.ShowProvisioningBanner);
+        Assert.True(vm.ShowConnectionStatusPanel);
+    }
+
     private static FakeHttpMessageHandler CreateMockBackendHandler(
         Func<bool> isOnline,
         Func<KazakSettings> getSettings,

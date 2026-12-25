@@ -55,13 +55,14 @@ public partial class GameReviewPanel : UserControl
 
 public sealed class ReviewClassificationBrushConverter : IValueConverter
 {
-    private static readonly IBrush BrilliantBrush = new SolidColorBrush(Color.Parse("#A855F7"));
-    private static readonly IBrush BestBrush = new SolidColorBrush(Color.Parse("#22C55E"));
-    private static readonly IBrush GoodBrush = new SolidColorBrush(Color.Parse("#84CC16"));
-    private static readonly IBrush InaccuracyBrush = new SolidColorBrush(Color.Parse("#EAB308"));
-    private static readonly IBrush MistakeBrush = new SolidColorBrush(Color.Parse("#F97316"));
-    private static readonly IBrush BlunderBrush = new SolidColorBrush(Color.Parse("#EF4444"));
-    private static readonly IBrush FallbackBrush = new SolidColorBrush(Color.Parse("#6B7280"));
+    // WCAG AA badge fills paired with #FFFFFF badge text
+    private static readonly IBrush BrilliantBrush = new SolidColorBrush(Color.Parse("#7E22CE"));
+    private static readonly IBrush BestBrush = new SolidColorBrush(Color.Parse("#15803D"));
+    private static readonly IBrush GoodBrush = new SolidColorBrush(Color.Parse("#4D7C0F"));
+    private static readonly IBrush InaccuracyBrush = new SolidColorBrush(Color.Parse("#A16207"));
+    private static readonly IBrush MistakeBrush = new SolidColorBrush(Color.Parse("#C2410C"));
+    private static readonly IBrush BlunderBrush = new SolidColorBrush(Color.Parse("#DC2626"));
+    private static readonly IBrush FallbackBrush = new SolidColorBrush(Color.Parse("#4B5563"));
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {

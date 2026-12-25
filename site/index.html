@@ -4,34 +4,55 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>kazak — Trợ lý phân tích cờ vua Stockfish 17 cục bộ</title>
-  <meta name="description" content="Tải kazak — Trợ lý phân tích cờ vua thời gian thực chạy 100% cục bộ bằng Stockfish 17, ứng dụng Desktop Avalonia (.NET 9) và Chrome Extension cho Chess.com & Lichess." />
-  <meta name="theme-color" content="#0f141b" />
+  <meta name="description" content="Tải kazak — Trợ lý phân tích cờ vua thời gian thực chạy 100% cục bộ bằng Stockfish 17, ứng dụng Desktop Avalonia (.NET 9) và Chrome Extension cho Chess.com &amp; Lichess." />
+  <meta name="theme-color" content="#07080c" />
   <link rel="icon" type="image/svg+xml" href="./logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:wght@700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" />
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+    }
+  }
+  </script>
+
   <style>
     :root {
-      --bg: #0f141b;
-      --bg-elevated: #151c26;
-      --bg-card: #18202c;
-      --bg-card-hover: #1d2736;
-      --border: #253142;
-      --border-strong: #33445c;
-      --text: #f1f5f9;
-      --text-muted: #94a3b8;
-      --text-subtle: #64748b;
+      color-scheme: dark;
+      --bg-void: #07080c;
+      --bg-glass: rgba(13, 15, 22, 0.72);
+      --bg-glass-strong: rgba(13, 15, 22, 0.88);
+      --bg-elevated: rgba(22, 25, 36, 0.78);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink: #f6f6f2;
+      --ink-muted: #b8bfce;
+      --ink-subtle: #8b93a7;
       --crimson: #e11d48;
-      --crimson-bright: #f43f5e;
       --crimson-deep: #be123c;
-      --crimson-glow: rgba(225, 29, 72, 0.24);
+      --crimson-soft: #fb7185;
+      --crimson-glow: rgba(225, 29, 72, 0.36);
       --brilliant: #a855f7;
-      --brilliant-soft: rgba(168, 85, 247, 0.16);
-      --emerald: #10b981;
-      --emerald-soft: rgba(16, 185, 129, 0.14);
-      --radius-lg: 18px;
-      --radius-md: 12px;
-      --radius-sm: 8px;
-      --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.34);
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --brilliant-soft: #d8b4fe;
+      --brilliant-bg: rgba(168, 85, 247, 0.16);
+      --ready: #22c55e;
+      --ready-soft: #86efac;
+      --ready-bg: rgba(34, 197, 94, 0.14);
+      --font-display: "Bricolage Grotesque", "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-body: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --radius-xl: 20px;
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 7px;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    [hidden] {
+      display: none !important;
     }
 
     *, *::before, *::after {
@@ -40,18 +61,26 @@
 
     html {
       scroll-behavior: smooth;
+      scrollbar-color: rgba(225, 29, 72, 0.45) var(--bg-void);
+      accent-color: var(--crimson);
+      background-color: var(--bg-void);
     }
 
     body {
       margin: 0;
-      font-family: var(--font-sans);
-      background-color: var(--bg);
-      background-image:
-        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(225, 29, 72, 0.18), transparent 65%),
-        radial-gradient(ellipse 50% 35% at 88% 18%, rgba(168, 85, 247, 0.08), transparent 60%);
-      color: var(--text);
+      min-height: 100vh;
+      font-family: var(--font-body);
+      font-size: 1rem;
       line-height: 1.6;
+      color: var(--ink);
+      background-color: var(--bg-void);
+      overflow-x: clip;
       -webkit-font-smoothing: antialiased;
+    }
+
+    ::selection {
+      background: rgba(225, 29, 72, 0.42);
+      color: #ffffff;
     }
 
     a {
@@ -59,304 +88,989 @@
       text-decoration: none;
     }
 
+    a:focus-visible,
+    button:focus-visible {
+      outline: 2px solid var(--crimson-soft);
+      outline-offset: 2px;
+    }
+
     code {
       font-family: var(--font-mono);
-      font-size: 0.9em;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      padding: 0.12em 0.42em;
-      border-radius: 6px;
-      color: #fecdd3;
+      font-size: 0.87em;
+      padding: 0.12em 0.44em;
+      border-radius: 5px;
+      background: rgba(225, 29, 72, 0.13);
+      border: 1px solid rgba(225, 29, 72, 0.28);
+      color: var(--crimson-soft);
+      overflow-wrap: break-word;
     }
 
-    .container {
+    .tabular {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .skip-link {
+      position: fixed;
+      inset-inline-start: -9999px;
+      top: 0.75rem;
+      z-index: 200;
+      background: var(--crimson);
+      color: #ffffff;
+      padding: 0.65rem 1.1rem;
+      border-radius: var(--radius-sm);
+      font-weight: 700;
+    }
+
+    .skip-link:focus {
+      inset-inline-start: 1rem;
+    }
+
+    /* ============================================================
+       PERSISTENT FULL-VIEWPORT 3D WEBGL STAGE
+       ============================================================ */
+    #webgl-stage {
+      position: fixed;
+      inset: 0;
       width: 100%;
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 0 20px;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+      display: block;
     }
 
-    /* Header */
-    .site-header {
-      position: sticky;
+    .stage-vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 80% 65% at 68% 42%, transparent 0%, rgba(7, 8, 12, 0.36) 58%, rgba(7, 8, 12, 0.82) 100%),
+        linear-gradient(180deg, rgba(7, 8, 12, 0.55) 0%, transparent 18%, transparent 80%, rgba(7, 8, 12, 0.86) 100%);
+    }
+
+    /* Scroll progress hairline */
+    .scroll-progress-track {
+      position: fixed;
       top: 0;
-      z-index: 40;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      background: rgba(15, 20, 27, 0.82);
-      border-bottom: 1px solid rgba(37, 49, 66, 0.7);
+      left: 0;
+      right: 0;
+      height: 3px;
+      z-index: 120;
+      background: rgba(255, 255, 255, 0.05);
+      pointer-events: none;
     }
 
-    .header-inner {
+    .scroll-progress-fill {
+      height: 100%;
+      width: 100%;
+      transform-origin: 0 50%;
+      transform: scaleX(0);
+      background: linear-gradient(90deg, var(--crimson) 0%, var(--brilliant) 62%, var(--ready) 100%);
+      will-change: transform;
+    }
+
+    /* Right-edge 3D Chapter Rail */
+    .chapter-rail {
+      position: fixed;
+      right: 1.25rem;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      padding: 0.55rem 0.45rem;
+      border-radius: 999px;
+      background: rgba(13, 15, 22, 0.62);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+    }
+
+    .chapter-dot {
+      position: relative;
+      width: 10px;
+      height: 10px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24);
+      cursor: pointer;
+      transition: transform 0.25s var(--ease-out), background-color 0.25s ease;
+    }
+
+    .chapter-dot::after {
+      content: attr(data-label);
+      position: absolute;
+      right: 22px;
+      top: 50%;
+      transform: translateY(-50%) translateX(6px);
+      white-space: nowrap;
+      font-size: 0.72rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+      color: var(--ink);
+      background: var(--bg-glass-strong);
+      border: 1px solid var(--border-strong);
+      padding: 0.24rem 0.55rem;
+      border-radius: 6px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s var(--ease-out);
+    }
+
+    .chapter-dot:hover::after,
+    .chapter-dot:focus-visible::after {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+
+    .chapter-dot[aria-current="true"] {
+      background: var(--crimson);
+      transform: scale(1.38);
+      box-shadow: 0 0 12px var(--crimson-glow);
+    }
+
+    /* ============================================================
+       NAVIGATION HEADER
+       ============================================================ */
+    .site-header {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      backdrop-filter: blur(18px);
+      background: rgba(7, 8, 12, 0.7);
+      border-bottom: 1px solid var(--border);
+      transition: background-color 0.25s ease, border-color 0.25s ease;
+    }
+
+    .site-header.scrolled {
+      background: rgba(7, 8, 12, 0.88);
+      border-bottom-color: var(--border-strong);
+    }
+
+    .nav-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0.72rem 1.5rem;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      min-height: 68px;
+      gap: 1rem;
     }
 
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 12px;
+      gap: 0.65rem;
+      font-family: var(--font-display);
       font-weight: 800;
       font-size: 1.25rem;
       letter-spacing: -0.02em;
     }
 
     .brand img {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       display: block;
-      filter: drop-shadow(0 0 10px rgba(225, 29, 72, 0.35));
     }
 
-    .nav-group {
-      display: flex;
-      align-items: center;
-      gap: 20px;
+    .version-chip {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--crimson-soft);
+      background: rgba(225, 29, 72, 0.14);
+      border: 1px solid rgba(225, 29, 72, 0.36);
+      padding: 0.16rem 0.5rem;
+      border-radius: 999px;
     }
 
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 18px;
-      font-size: 0.94rem;
-      color: var(--text-muted);
+      gap: 1.4rem;
+      font-size: 0.9rem;
+      color: var(--ink-muted);
+    }
+
+    .nav-links a {
+      transition: color 0.18s ease;
     }
 
     .nav-links a:hover {
-      color: var(--text);
+      color: var(--ink);
     }
 
-    .lang-toggle {
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .icon-btn {
+      min-height: 36px;
+      padding: 0 0.72rem;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
       display: inline-flex;
       align-items: center;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
-      border-radius: 999px;
+      gap: 0.4rem;
+      transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .icon-btn:hover {
+      color: var(--ink);
+      border-color: rgba(255, 255, 255, 0.34);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .lang-group {
+      display: inline-flex;
       padding: 3px;
-      gap: 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
     }
 
     .lang-btn {
+      min-width: 36px;
+      min-height: 30px;
+      padding: 0 0.55rem;
       border: 0;
+      border-radius: 999px;
       background: transparent;
-      color: var(--text-muted);
-      font-family: inherit;
-      font-size: 0.8rem;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
       font-weight: 700;
-      padding: 5px 11px;
-      border-radius: 999px;
       cursor: pointer;
-      transition: background 0.18s ease, color 0.18s ease;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
 
-    .lang-btn.active {
+    .lang-btn[aria-pressed="true"] {
       background: var(--crimson);
-      color: #fff;
+      color: #ffffff;
     }
 
-    .lang-btn:focus-visible,
-    .btn:focus-visible,
-    .dl-btn:focus-visible {
-      outline: 2px solid var(--crimson-bright);
-      outline-offset: 2px;
+    /* ============================================================
+       MAIN CONTENT OVER 3D STAGE
+       ============================================================ */
+    main {
+      position: relative;
+      z-index: 10;
     }
 
-    /* Hero */
-    .hero {
-      padding: 72px 0 56px;
-      text-align: center;
+    .container {
+      width: 100%;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 1.5rem;
     }
 
-    .hero-logo {
-      width: 92px;
-      height: 92px;
-      margin: 0 auto 20px;
-      display: block;
-      filter: drop-shadow(0 10px 28px rgba(225, 29, 72, 0.38));
+    .chapter {
+      position: relative;
+      padding: 6.5rem 0;
     }
 
-    .badges {
-      display: inline-flex;
-      flex-wrap: wrap;
-      justify-content: center;
+    .chapter-hero {
+      min-height: 100vh;
+      display: flex;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 20px;
+      padding-top: 6.5rem;
+      padding-bottom: 4.5rem;
     }
 
-    .pill {
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+      gap: 2.5rem;
+      align-items: center;
+    }
+
+    .eyebrow {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      padding: 6px 13px;
-      border-radius: 999px;
-      font-size: 0.84rem;
+      gap: 0.55rem;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
       font-weight: 600;
-      border: 1px solid var(--border);
-      background: rgba(24, 32, 44, 0.85);
-      color: var(--text-muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--crimson-soft);
+      padding: 0.34rem 0.8rem;
+      border-radius: 999px;
+      background: rgba(225, 29, 72, 0.14);
+      border: 1px solid rgba(225, 29, 72, 0.36);
+      margin-bottom: 1.2rem;
     }
 
-    .pill-version {
-      border-color: rgba(225, 29, 72, 0.45);
-      background: rgba(225, 29, 72, 0.12);
-      color: #fda4af;
-    }
-
-    .pill-local {
-      border-color: rgba(16, 185, 129, 0.35);
-      background: var(--emerald-soft);
-      color: #6ee7b7;
-    }
-
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--crimson-bright);
-      box-shadow: 0 0 8px var(--crimson-bright);
-    }
-
-    .dot-green {
-      background: var(--emerald);
-      box-shadow: 0 0 8px var(--emerald);
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--crimson);
+      box-shadow: 0 0 10px var(--crimson);
     }
 
     h1 {
-      margin: 0 auto 16px;
-      max-width: 780px;
-      font-size: clamp(2.1rem, 4.6vw, 3.35rem);
-      line-height: 1.14;
-      letter-spacing: -0.03em;
-      font-weight: 850;
+      margin: 0 0 1.15rem;
+      font-family: var(--font-display);
+      font-size: clamp(2.45rem, 4.9vw, 4.15rem);
+      font-weight: 800;
+      line-height: 1.06;
+      letter-spacing: -0.035em;
+      text-wrap: balance;
     }
 
-    .accent-text {
-      background: linear-gradient(135deg, #ff525e 0%, #e11d48 60%, #fb7185 100%);
+    .headline-accent {
+      background: linear-gradient(115deg, #ff5b7f 0%, #e11d48 45%, #c084fc 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
     }
 
-    .hero-sub {
-      margin: 0 auto 32px;
-      max-width: 680px;
+    .hero-lead {
+      margin: 0 0 1.75rem;
+      max-width: 56ch;
       font-size: 1.08rem;
-      color: var(--text-muted);
-    }
-
-    .hero-cta-wrap {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 14px;
+      color: var(--ink-muted);
     }
 
     .cta-row {
       display: flex;
       flex-wrap: wrap;
-      justify-content: center;
-      gap: 12px;
+      gap: 0.85rem;
+      align-items: center;
+      margin-bottom: 1.5rem;
     }
 
-    .btn {
+    .btn-primary,
+    .btn-secondary {
+      min-height: 48px;
+      padding: 0.78rem 1.4rem;
+      border-radius: var(--radius-md);
+      font-weight: 700;
+      font-size: 0.96rem;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 10px;
-      padding: 15px 26px;
-      border-radius: var(--radius-md);
-      font-weight: 700;
-      font-size: 1rem;
-      transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.18s ease, border-color 0.18s ease;
+      gap: 0.6rem;
       cursor: pointer;
-    }
-
-    .btn:hover {
-      transform: translateY(-1px);
+      border: 1px solid transparent;
+      transition: transform 0.2s var(--ease-out), background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease;
     }
 
     .btn-primary {
-      background: linear-gradient(135deg, #f43f5e 0%, #e11d48 55%, #be123c 100%);
-      color: #fff;
-      box-shadow: 0 10px 28px var(--crimson-glow);
-      border: 1px solid rgba(255, 160, 168, 0.25);
+      background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+      color: #ffffff;
+      box-shadow: 0 12px 32px rgba(225, 29, 72, 0.32);
     }
 
     .btn-primary:hover {
-      box-shadow: 0 14px 36px rgba(225, 29, 72, 0.42);
+      background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+      transform: translateY(-2px);
+      box-shadow: 0 16px 38px rgba(225, 29, 72, 0.45);
     }
 
     .btn-secondary {
-      background: var(--bg-card);
-      color: var(--text);
-      border: 1px solid var(--border-strong);
+      background: var(--bg-glass);
+      border-color: var(--border-strong);
+      color: var(--ink);
+      backdrop-filter: blur(12px);
     }
 
     .btn-secondary:hover {
-      background: var(--bg-card-hover);
-      border-color: #475d7c;
+      background: var(--bg-elevated);
+      border-color: rgba(255, 255, 255, 0.34);
+      transform: translateY(-2px);
     }
 
-    .cta-meta {
-      font-size: 0.86rem;
-      color: var(--text-subtle);
+    .btn-meta {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      opacity: 0.9;
+    }
+
+    .hero-specs {
       display: flex;
       flex-wrap: wrap;
-      justify-content: center;
-      gap: 8px 16px;
+      gap: 0.6rem 1.25rem;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--ink-subtle);
     }
 
-    .cta-meta a {
-      color: #fda4af;
-      text-decoration: underline;
-      text-underline-offset: 3px;
+    .hero-specs span {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
     }
 
-    /* Sections */
-    section {
-      padding: 44px 0;
+    .spec-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--ready);
     }
 
-    .section-head {
-      text-align: center;
-      margin-bottom: 30px;
+    /* Interactive Telemetry HUD Card over 3D Stage */
+    .glass-panel {
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      backdrop-filter: blur(20px);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
 
-    .section-head h2 {
-      margin: 0 0 8px;
-      font-size: clamp(1.5rem, 2.8vw, 2rem);
+    .hud-card {
+      padding: 1.25rem;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hud-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at 85% 15%, rgba(225, 29, 72, 0.14), transparent 55%);
+    }
+
+    .hud-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      position: relative;
+    }
+
+    .hud-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1rem;
+    }
+
+    .hud-brand img {
+      width: 22px;
+      height: 22px;
+    }
+
+    .ready-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.42rem;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--ready-soft);
+      background: var(--ready-bg);
+      border: 1px solid rgba(34, 197, 94, 0.34);
+      padding: 0.22rem 0.62rem;
+      border-radius: 999px;
+    }
+
+    .ready-pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--ready);
+    }
+
+    .scene-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.45rem;
+      margin-bottom: 1rem;
+      position: relative;
+    }
+
+    .scene-tab {
+      min-height: 36px;
+      padding: 0.42rem 0.6rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--ink-muted);
+      font-family: var(--font-body);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .scene-tab:hover {
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+
+    .scene-tab[aria-selected="true"] {
+      color: #ffffff;
+      background: rgba(225, 29, 72, 0.22);
+      border-color: rgba(225, 29, 72, 0.56);
+    }
+
+    .scene-tab[data-scene="brilliant"][aria-selected="true"] {
+      background: rgba(168, 85, 247, 0.24);
+      border-color: rgba(168, 85, 247, 0.62);
+    }
+
+    .eval-strip {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 0.85rem;
+      align-items: center;
+      margin-bottom: 0.9rem;
+    }
+
+    .eval-bar {
+      height: 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .eval-bar-fill {
+      height: 100%;
+      width: 82%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #f8fafc 0%, #e2e8f0 100%);
+      transition: width 0.55s var(--ease-out);
+    }
+
+    .eval-score {
+      font-family: var(--font-mono);
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--ink);
+      min-width: 64px;
+      text-align: right;
+    }
+
+    .opening-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      padding: 0.5rem 0.72rem;
+      border-radius: var(--radius-sm);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      margin-bottom: 0.9rem;
+      font-size: 0.82rem;
+    }
+
+    .eco-code {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--crimson-soft);
+      background: rgba(225, 29, 72, 0.16);
+      border: 1px solid rgba(225, 29, 72, 0.34);
+      padding: 0.1rem 0.45rem;
+      border-radius: 5px;
+      margin-right: 0.45rem;
+    }
+
+    .hero-move-box {
+      padding: 0.9rem 1rem;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-strong);
+      margin-bottom: 0.85rem;
+      transition: border-color 0.35s ease, background-color 0.35s ease;
+    }
+
+    .hero-move-box.is-brilliant {
+      background: var(--brilliant-bg);
+      border-color: rgba(168, 85, 247, 0.58);
+    }
+
+    .move-box-head {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+      margin-bottom: 0.35rem;
+    }
+
+    .brilliant-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.12rem 0.48rem;
+      border-radius: 5px;
+      background: var(--brilliant);
+      color: #ffffff;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .move-main {
+      display: flex;
+      align-items: baseline;
+      gap: 0.7rem;
+      font-family: var(--font-mono);
+    }
+
+    .move-uci {
+      font-size: 1.55rem;
+      font-weight: 700;
       letter-spacing: -0.02em;
     }
 
-    .section-head p {
-      margin: 0 auto;
-      max-width: 640px;
-      color: var(--text-muted);
-      font-size: 0.98rem;
+    .move-san {
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: var(--crimson-soft);
     }
 
-    /* Downloads Grid */
-    .downloads-grid {
+    .hero-move-box.is-brilliant .move-san {
+      color: var(--brilliant-soft);
+    }
+
+    .pv-list {
+      display: grid;
+      gap: 0.45rem;
+    }
+
+    .pv-item {
+      display: grid;
+      grid-template-columns: 28px 1fr auto;
+      gap: 0.5rem;
+      align-items: center;
+      padding: 0.52rem 0.72rem;
+      border-radius: var(--radius-sm);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+    }
+
+    .pv-item.first {
+      border-color: rgba(225, 29, 72, 0.42);
+      background: rgba(225, 29, 72, 0.09);
+    }
+
+    .hero-move-box.is-brilliant ~ .pv-list .pv-item.first {
+      border-color: rgba(168, 85, 247, 0.52);
+      background: rgba(168, 85, 247, 0.12);
+    }
+
+    .pv-rank {
+      color: var(--ink-subtle);
+      font-weight: 700;
+    }
+
+    .pv-score {
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .scroll-cue {
+      margin-top: 2.2rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--ink-subtle);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .scroll-cue-line {
+      width: 34px;
+      height: 1px;
+      background: linear-gradient(90deg, var(--crimson), transparent);
+    }
+
+    /* ============================================================
+       SCROLL-DRIVEN STORY CHAPTERS
+       ============================================================ */
+    .section-head {
+      max-width: 680px;
+      margin-bottom: 2.6rem;
+    }
+
+    .section-kicker {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--crimson-soft);
+      margin-bottom: 0.65rem;
+    }
+
+    .section-kicker.violet {
+      color: var(--brilliant-soft);
+    }
+
+    .section-kicker.emerald {
+      color: var(--ready-soft);
+    }
+
+    h2 {
+      margin: 0 0 0.85rem;
+      font-family: var(--font-display);
+      font-size: clamp(1.85rem, 3.6vw, 2.9rem);
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      text-wrap: balance;
+    }
+
+    .section-desc {
+      margin: 0;
+      font-size: 1.02rem;
+      color: var(--ink-muted);
+    }
+
+    /* Asymmetric split layout so the 3D scene breathes visibly on alternating sides */
+    .story-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 2.5rem;
+      align-items: center;
+    }
+
+    .story-split.flip .story-spacer {
+      order: -1;
+    }
+
+    .story-spacer {
+      min-height: 280px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      pointer-events: none;
+    }
+
+    .telemetry-tag {
+      pointer-events: auto;
+      padding: 0.7rem 0.95rem;
+      border-radius: var(--radius-md);
+      background: rgba(13, 15, 22, 0.76);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(14px);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--ink-muted);
+      display: grid;
+      gap: 0.25rem;
+    }
+
+    .telemetry-tag strong {
+      color: var(--ink);
+      font-size: 0.84rem;
+    }
+
+    .cards-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
+      gap: 1.15rem;
+    }
+
+    .cards-grid.three {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .feature-card {
+      padding: 1.35rem;
+      border-radius: var(--radius-lg);
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      transition: border-color 0.25s ease, transform 0.28s var(--ease-out), background-color 0.25s ease;
+    }
+
+    .feature-card:hover {
+      border-color: rgba(225, 29, 72, 0.45);
+      background: var(--bg-glass-strong);
+      transform: translateY(-4px);
+    }
+
+    .feature-card.violet:hover {
+      border-color: rgba(168, 85, 247, 0.55);
+    }
+
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(225, 29, 72, 0.14);
+      border: 1px solid rgba(225, 29, 72, 0.34);
+      color: var(--crimson-soft);
+      margin-bottom: 0.9rem;
+    }
+
+    .feature-card.violet .card-icon {
+      background: var(--brilliant-bg);
+      border-color: rgba(168, 85, 247, 0.42);
+      color: var(--brilliant-soft);
+    }
+
+    .feature-card.emerald .card-icon {
+      background: var(--ready-bg);
+      border-color: rgba(34, 197, 94, 0.38);
+      color: var(--ready-soft);
+    }
+
+    .feature-card h3 {
+      margin: 0 0 0.45rem;
+      font-family: var(--font-display);
+      font-size: 1.14rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .feature-card p {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--ink-muted);
+    }
+
+    .metric-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1rem;
+      margin-top: 2rem;
+    }
+
+    .metric-tile {
+      padding: 1.15rem 1.25rem;
+      border-radius: var(--radius-lg);
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+    }
+
+    .metric-num {
+      font-family: var(--font-display);
+      font-size: 1.85rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      line-height: 1.1;
+      margin-bottom: 0.25rem;
+    }
+
+    .metric-num.crimson { color: var(--crimson-soft); }
+    .metric-num.violet { color: var(--brilliant-soft); }
+    .metric-num.emerald { color: var(--ready-soft); }
+
+    .metric-label {
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+    }
+
+    /* 3-Step Install Pipeline */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1.25rem;
+    }
+
+    .step-card {
+      padding: 1.5rem;
+      border-radius: var(--radius-lg);
+      background: var(--bg-glass);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      position: relative;
+    }
+
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--ready-soft);
+      background: var(--ready-bg);
+      border: 1px solid rgba(34, 197, 94, 0.34);
+      padding: 0.2rem 0.58rem;
+      border-radius: 999px;
+      display: inline-block;
+      margin-bottom: 0.9rem;
+    }
+
+    .step-card h3 {
+      margin: 0 0 0.5rem;
+      font-family: var(--font-display);
+      font-size: 1.18rem;
+    }
+
+    .step-card p {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--ink-muted);
+    }
+
+    /* Download Hub */
+    .download-shell {
+      padding: 2rem;
+      border-radius: var(--radius-xl);
+      background: var(--bg-glass-strong);
+      border: 1px solid rgba(225, 29, 72, 0.34);
+      backdrop-filter: blur(22px);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.56);
+    }
+
+    .download-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 1.4rem;
+      margin-bottom: 1.4rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .release-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+    }
+
+    .download-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
     }
 
     .dl-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
+      padding: 1.25rem;
       border-radius: var(--radius-lg);
-      padding: 22px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 16px;
-      box-shadow: var(--shadow-card);
-      transition: border-color 0.18s ease, transform 0.15s ease;
+      gap: 1rem;
+      transition: border-color 0.2s ease, transform 0.22s var(--ease-out);
     }
 
     .dl-card:hover {
@@ -364,208 +1078,107 @@
       transform: translateY(-2px);
     }
 
-    .dl-card.recommended {
-      border-color: rgba(225, 29, 72, 0.55);
-      background: linear-gradient(180deg, rgba(225, 29, 72, 0.08) 0%, var(--bg-card) 48%);
-    }
-
-    .dl-top {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
+    .dl-card.featured {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, rgba(225, 29, 72, 0.16) 0%, rgba(13, 15, 22, 0.85) 60%);
+      border-color: rgba(225, 29, 72, 0.52);
+      flex-direction: row;
+      align-items: center;
     }
 
     .dl-title {
-      margin: 0 0 4px;
-      font-size: 1.12rem;
-      font-weight: 750;
+      margin: 0 0 0.35rem;
+      font-family: var(--font-display);
+      font-size: 1.18rem;
+      font-weight: 700;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem;
     }
 
-    .dl-tag {
-      font-size: 0.74rem;
+    .dl-badge {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
-      padding: 4px 9px;
+      padding: 0.16rem 0.5rem;
       border-radius: 999px;
-      white-space: nowrap;
-      border: 1px solid var(--border-strong);
-      color: var(--text-muted);
-      background: rgba(255, 255, 255, 0.03);
-    }
-
-    .dl-tag.hot {
-      background: rgba(225, 29, 72, 0.18);
-      border-color: rgba(225, 29, 72, 0.5);
-      color: #fda4af;
+      background: var(--crimson);
+      color: #ffffff;
     }
 
     .dl-desc {
       margin: 0;
-      font-size: 0.92rem;
-      color: var(--text-muted);
+      font-size: 0.9rem;
+      color: var(--ink-muted);
     }
 
-    .dl-file {
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      color: var(--text-subtle);
-      word-break: break-all;
-    }
-
-    .dl-actions {
+    .dl-checklist {
+      margin: 0.75rem 0 0;
+      padding: 0;
+      list-style: none;
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 0.5rem 1.15rem;
+      font-size: 0.84rem;
+      color: var(--ink-muted);
     }
 
-    .dl-btn {
+    .dl-checklist li {
       display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 10px 16px;
-      border-radius: var(--radius-sm);
-      font-weight: 700;
-      font-size: 0.9rem;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-strong);
-      color: var(--text);
-      transition: background 0.16s ease, border-color 0.16s ease;
-    }
-
-    .dl-btn:hover {
-      background: #233043;
-      border-color: #546d91;
-    }
-
-    .dl-btn.primary {
-      background: var(--crimson);
-      border-color: rgba(255, 160, 168, 0.3);
-      color: #fff;
-    }
-
-    .dl-btn.primary:hover {
-      background: var(--crimson-bright);
-    }
-
-    /* 3-Step Guide */
-    .steps-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px;
-    }
-
-    .step-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 24px 22px;
-      position: relative;
-    }
-
-    .step-num {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 1rem;
-      background: rgba(225, 29, 72, 0.16);
-      border: 1px solid rgba(225, 29, 72, 0.45);
-      color: #fda4af;
-      margin-bottom: 14px;
-    }
-
-    .step-card h3 {
-      margin: 0 0 8px;
-      font-size: 1.06rem;
-    }
-
-    .step-card p {
-      margin: 0;
-      font-size: 0.92rem;
-      color: var(--text-muted);
-    }
-
-    /* Features Grid */
-    .features-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-    }
-
-    .feat-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 20px;
-    }
-
-    .feat-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      padding: 3px 10px;
-      border-radius: 999px;
-      margin-bottom: 12px;
-      background: rgba(225, 29, 72, 0.14);
-      color: #fda4af;
-      border: 1px solid rgba(225, 29, 72, 0.32);
-    }
-
-    .feat-badge.brilliant {
-      background: var(--brilliant-soft);
-      color: #d8b4fe;
-      border-color: rgba(168, 85, 247, 0.45);
-    }
-
-    .feat-badge.safe {
-      background: var(--emerald-soft);
-      color: #6ee7b7;
-      border-color: rgba(16, 185, 129, 0.35);
-    }
-
-    .feat-card h3 {
-      margin: 0 0 8px;
-      font-size: 1.02rem;
-    }
-
-    .feat-card p {
-      margin: 0;
-      font-size: 0.9rem;
-      color: var(--text-muted);
-    }
-
-    /* Safety Notice */
-    .notice-box {
-      margin-top: 22px;
-      background: rgba(16, 185, 129, 0.07);
-      border: 1px solid rgba(16, 185, 129, 0.28);
-      border-radius: var(--radius-md);
-      padding: 16px 20px;
-      display: flex;
       align-items: flex-start;
-      gap: 12px;
-      font-size: 0.92rem;
-      color: #cbd5e1;
+      gap: 0.42rem;
     }
 
-    .notice-box strong {
-      color: #6ee7b7;
+    .dl-checklist svg {
+      flex-shrink: 0;
+      margin-top: 3px;
+      color: var(--ready);
+    }
+
+    .dl-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .dl-size {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--ink-subtle);
+    }
+
+    .dl-link {
+      min-height: 40px;
+      padding: 0.5rem 1rem;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: rgba(255, 255, 255, 0.05);
+      font-weight: 700;
+      font-size: 0.86rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .dl-link:hover {
+      background: rgba(225, 29, 72, 0.2);
+      border-color: rgba(225, 29, 72, 0.52);
     }
 
     /* Footer */
     footer {
-      margin-top: 40px;
+      position: relative;
+      z-index: 10;
       border-top: 1px solid var(--border);
-      padding: 28px 0 40px;
-      color: var(--text-subtle);
+      background: rgba(7, 8, 12, 0.85);
+      backdrop-filter: blur(14px);
+      padding: 2.2rem 0;
+      color: var(--ink-subtle);
       font-size: 0.88rem;
     }
 
@@ -574,252 +1187,501 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 1rem;
     }
 
     .footer-links {
       display: flex;
       flex-wrap: wrap;
-      gap: 18px;
+      gap: 1.25rem;
     }
 
     .footer-links a:hover {
-      color: var(--text);
+      color: var(--ink);
     }
 
-    @media (max-width: 860px) {
-      .downloads-grid,
-      .steps-grid,
-      .features-grid {
+    /* ============================================================
+       RESPONSIVE BREAKPOINTS
+       ============================================================ */
+    @media (max-width: 1024px) {
+      .hero-grid,
+      .story-split {
         grid-template-columns: 1fr;
       }
 
+      .story-spacer {
+        min-height: 0;
+        justify-content: flex-start;
+      }
+
+      .story-split.flip .story-spacer {
+        order: 0;
+      }
+
+      .metric-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .cards-grid.three,
+      .steps-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .chapter-rail {
+        display: none;
+      }
+    }
+
+    @media (max-width: 720px) {
       .nav-links {
         display: none;
       }
 
-      .hero {
-        padding: 48px 0 36px;
+      .nav-inner {
+        padding: 0.65rem 1rem;
+      }
+
+      .container {
+        padding: 0 1rem;
+      }
+
+      .chapter {
+        padding: 4.5rem 0;
+      }
+
+      .cards-grid,
+      .download-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .dl-card.featured {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+
+      .download-shell {
+        padding: 1.35rem;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      .btn-primary,
+      .btn-secondary,
+      .feature-card,
+      .dl-card,
+      .eval-bar-fill {
+        transition: none !important;
       }
     }
   </style>
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand" href="#top" aria-label="kazak home">
-        <img src="./logo.svg" alt="kazak logo" width="34" height="34" />
+  <a class="skip-link" href="#main" data-i18n="skip">Chuyển đến nội dung chính</a>
+
+  <!-- Real WebGL 3D Canvas (Three.js + GSAP ScrollTrigger continuous scrub) -->
+  <canvas id="webgl-stage" aria-hidden="true"></canvas>
+  <div class="stage-vignette" aria-hidden="true"></div>
+
+  <!-- Top Scroll Progress Bar -->
+  <div class="scroll-progress-track" aria-hidden="true">
+    <div class="scroll-progress-fill" id="scroll-progress"></div>
+  </div>
+
+  <!-- Right-edge 3D Story Chapter Rail -->
+  <nav class="chapter-rail" aria-label="3D Story Chapters">
+    <button type="button" class="chapter-dot" data-target="#hero" data-label="01 · Core" aria-label="Chapter 1: Hero" aria-current="true"></button>
+    <button type="button" class="chapter-dot" data-target="#engine" data-label="02 · Engine" aria-label="Chapter 2: Stockfish 17 Engine"></button>
+    <button type="button" class="chapter-dot" data-target="#intelligence" data-label="03 · Brilliant" aria-label="Chapter 3: Brilliant & ECO"></button>
+    <button type="button" class="chapter-dot" data-target="#install" data-label="04 · Install" aria-label="Chapter 4: 3-Step Install"></button>
+    <button type="button" class="chapter-dot" data-target="#download" data-label="05 · Download" aria-label="Chapter 5: Download"></button>
+  </nav>
+
+  <!-- Navigation Header -->
+  <header class="site-header" id="site-header">
+    <div class="nav-inner">
+      <a class="brand" href="#hero">
+        <img src="./logo.svg" alt="kazak" width="32" height="32" />
         <span>kazak</span>
+        <span class="version-chip tabular" id="nav-version">v1.4.0</span>
       </a>
-      <div class="nav-group">
-        <nav class="nav-links" aria-label="Primary navigation">
-          <a href="#downloads" data-i18n="navDownloads">Tải xuống</a>
-          <a href="#install" data-i18n="navInstall">Cài đặt 3 bước</a>
-          <a href="#features" data-i18n="navFeatures">Tính năng</a>
-          <a href="https://github.com/Nhanduc2912/kazak" target="_blank" rel="noopener noreferrer">GitHub</a>
-        </nav>
-        <div class="lang-toggle" role="group" aria-label="Language switcher">
-          <button type="button" class="lang-btn active" id="btn-vi" data-lang="vi">VI</button>
-          <button type="button" class="lang-btn" id="btn-en" data-lang="en">EN</button>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#engine" data-i18n="nav_engine">Động cơ</a>
+        <a href="#intelligence" data-i18n="nav_features">Tính năng</a>
+        <a href="#install" data-i18n="nav_install">Cài đặt</a>
+        <a href="#download" data-i18n="nav_download">Tải xuống</a>
+        <a href="https://github.com/Nhanduc2912/kazak" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="icon-btn" id="motion-toggle" title="Tạm dừng / Phát chuyển động 3D">
+          <span id="motion-toggle-label">3D: ON</span>
+        </button>
+        <div class="lang-group" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" id="btn-vi" aria-pressed="true">VI</button>
+          <button type="button" class="lang-btn" id="btn-en" aria-pressed="false">EN</button>
         </div>
       </div>
     </div>
   </header>
 
-  <main id="top">
-    <section class="hero">
+  <main id="main">
+    <!-- CHAPTER 1: HERO -->
+    <section class="chapter chapter-hero" id="hero" data-chapter="0">
       <div class="container">
-        <img class="hero-logo" src="./logo.svg" alt="kazak geometric emblem" width="92" height="92" />
+        <div class="hero-grid">
+          <div class="hero-copy reveal-block">
+            <div class="eyebrow">
+              <span class="eyebrow-dot" aria-hidden="true"></span>
+              <span data-i18n="hero_eyebrow">STOCKFISH 17 • 100% CỤC BỘ • PHÂN TÍCH THỤ ĐỘNG</span>
+            </div>
 
-        <div class="badges">
-          <span class="pill pill-version">
-            <span class="dot" aria-hidden="true"></span>
-            <span id="version-badge">v1.3.0</span>
-          </span>
-          <span class="pill pill-local">
-            <span class="dot dot-green" aria-hidden="true"></span>
-            <span data-i18n="badgeLocal">100% Cục bộ · Chỉ phân tích</span>
-          </span>
-          <span class="pill">Stockfish 17 · .NET 9 · MIT</span>
-        </div>
+            <h1>
+              <span data-i18n="hero_h1_a">Phân tích cờ vua</span>
+              <span class="headline-accent" data-i18n="hero_h1_b">thời gian thực</span>
+              <span data-i18n="hero_h1_c">với chiều sâu chiến thuật.</span>
+            </h1>
 
-        <h1 data-i18n-html="heroTitle">Trợ lý phân tích cờ vua <span class="accent-text">Stockfish 17</span> siêu gọn nhẹ</h1>
-        <p class="hero-sub" data-i18n="heroSub">
-          Ứng dụng Desktop (.NET 9 Avalonia) kết hợp Chrome Extension cho Chess.com &amp; Lichess. Cài đặt 1 chạm trên Windows — không cần .NET SDK, không cần chạy script, hoàn toàn ngoại tuyến &amp; mã nguồn mở.
-        </p>
+            <p class="hero-lead" data-i18n="hero_lead">
+              Trợ lý phân tích mã nguồn mở chạy hoàn toàn trên máy bạn với Stockfish 17, ứng dụng Desktop Avalonia (.NET 9) và Chrome Extension cho Chess.com &amp; Lichess. Cài đặt 1 click — không cần PowerShell, không cần .NET SDK.
+            </p>
 
-        <div class="hero-cta-wrap">
-          <div class="cta-row">
-            <a id="cta-primary" class="btn btn-primary" href="https://github.com/Nhanduc2912/kazak/releases/latest">
-              <span aria-hidden="true">&#11015;</span>
-              <span data-i18n="ctaPrimary">Tải bộ cài Windows (.exe) — Không cần cài .NET hay chạy script</span>
-            </a>
-            <a class="btn btn-secondary" href="https://github.com/Nhanduc2912/kazak/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="ctaAllReleases">
-              Tất cả bản phát hành
-            </a>
+            <div class="cta-row">
+              <a class="btn-primary" id="hero-download-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span data-i18n="hero_cta">Tải kazak cho Windows</span>
+                <span class="btn-meta tabular" id="hero-exe-meta">.exe</span>
+              </a>
+              <a class="btn-secondary" href="#download" data-i18n="hero_cta_all">Tất cả bản tải</a>
+            </div>
+
+            <div class="hero-specs tabular">
+              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_local">100% Cục bộ</span></span>
+              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_eco">1.101 khai cuộc ECO</span></span>
+              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_nouac">Không cần quyền Admin</span></span>
+              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_mit">MIT Open Source</span></span>
+            </div>
+
+            <div class="scroll-cue">
+              <span class="scroll-cue-line" aria-hidden="true"></span>
+              <span data-i18n="scroll_cue">Cuộn xuống để kích hoạt không gian 3D</span>
+            </div>
           </div>
-          <div class="cta-meta">
-            <span id="release-status" data-i18n="releaseLoading">Đang tải thông tin bản phát hành mới nhất từ GitHub…</span>
-            <a id="checksums-link" href="https://github.com/Nhanduc2912/kazak/releases/latest" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
+
+          <!-- Interactive Live Preview HUD -->
+          <div class="glass-panel hud-card reveal-block" aria-label="Interactive kazak Preview">
+            <div class="hud-top">
+              <div class="hud-brand">
+                <img src="./logo.svg" alt="" width="22" height="22" aria-hidden="true" />
+                <span>kazak</span>
+              </div>
+              <span class="ready-pill">
+                <span class="ready-pill-dot" aria-hidden="true"></span>
+                <span data-i18n="hud_ready">Sẵn sàng</span>
+              </span>
+            </div>
+
+            <div class="scene-tabs" role="tablist" aria-label="Demo scenarios">
+              <button type="button" class="scene-tab" role="tab" id="tab-brilliant" data-scene="brilliant" aria-selected="true" aria-controls="hud-panel" data-i18n="tab_brilliant">Thiên tài !!</button>
+              <button type="button" class="scene-tab" role="tab" id="tab-opening" data-scene="opening" aria-selected="false" aria-controls="hud-panel" data-i18n="tab_opening">Khai cuộc C50</button>
+              <button type="button" class="scene-tab" role="tab" id="tab-endgame" data-scene="endgame" aria-selected="false" aria-controls="hud-panel" data-i18n="tab_endgame">Tàn cuộc</button>
+            </div>
+
+            <div id="hud-panel" role="tabpanel" aria-labelledby="tab-brilliant">
+              <div class="opening-row">
+                <div>
+                  <span class="eco-code" id="demo-eco">C50</span>
+                  <span id="demo-opening">Italian Game · Fried Liver</span>
+                </div>
+                <span class="tabular" style="color: var(--ink-subtle); font-family: var(--font-mono); font-size: 0.74rem;" id="demo-book-state">Trong sách</span>
+              </div>
+
+              <div class="eval-strip">
+                <div class="eval-bar" aria-hidden="true">
+                  <div class="eval-bar-fill" id="demo-eval-bar"></div>
+                </div>
+                <div class="eval-score tabular" id="demo-eval-score">+5.42</div>
+              </div>
+
+              <div class="hero-move-box is-brilliant" id="demo-move-box">
+                <div class="move-box-head">
+                  <span data-i18n="hud_best_move">Nước đi tốt nhất</span>
+                  <span class="brilliant-pill" id="demo-brilliant-badge" data-i18n="hud_brilliant_badge">!! THIÊN TÀI</span>
+                </div>
+                <div class="move-main">
+                  <span class="move-uci" id="demo-uci">g5 → f7</span>
+                  <span class="move-san" id="demo-san">Nxf7</span>
+                </div>
+              </div>
+
+              <div class="pv-list tabular" id="demo-pv-list">
+                <div class="pv-item first"><span class="pv-rank">#1</span><span>g5 → f7 · Nxf7</span><span class="pv-score">+5.42</span></div>
+                <div class="pv-item"><span class="pv-rank">#2</span><span>d2 → d4 · d4</span><span class="pv-score">+1.85</span></div>
+                <div class="pv-item"><span class="pv-rank">#3</span><span>e1 → g1 · O-O</span><span class="pv-score">+1.12</span></div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="downloads">
+    <!-- CHAPTER 2: EXPLODED 3D ENGINE ANATOMY -->
+    <section class="chapter" id="engine" data-chapter="1">
       <div class="container">
-        <div class="section-head">
-          <h2 data-i18n="dlHeading">Chọn gói tải phù hợp</h2>
-          <p data-i18n="dlSub">Tự động liên kết tới bản phát hành mới nhất trên GitHub Releases. Mọi gói đều tự chứa (self-contained), không yêu cầu cài đặt sẵn .NET Runtime.</p>
+        <div class="story-split">
+          <div class="reveal-block">
+            <div class="section-head">
+              <span class="section-kicker" data-i18n="ch2_kicker">02 · KIẾN TRÚC LÕI STOCKFISH 17</span>
+              <h2 data-i18n="ch2_title">Mọi phép tính chạy ngay trên CPU của bạn — không máy chủ, không độ trễ.</h2>
+              <p class="section-desc" data-i18n="ch2_desc">
+                Cuộn trang để quan sát lõi lăng kính 3D tách lớp: ASP.NET Core 9 quản lý tiến trình Stockfish 17 với bộ đệm FEN LRU, hủy tức thì nhánh cũ khi thế cờ đổi và truyền SignalR theo thời gian thực.
+              </p>
+            </div>
+
+            <div class="cards-grid">
+              <article class="feature-card">
+                <div class="card-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                </div>
+                <h3 data-i18n="f_uci_title">Tinh chỉnh UCI trực tiếp</h3>
+                <p data-i18n="f_uci_desc">Chọn nhanh Preset Nhanh / Cân bằng / Sâu hoặc chỉnh tay Luồng CPU, Hash MB và Độ sâu — áp dụng ngay lập tức không cần khởi động lại.</p>
+              </article>
+
+              <article class="feature-card">
+                <div class="card-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                </div>
+                <h3 data-i18n="f_compact_title">Giao diện tinh gọn &amp; Cửa sổ nổi</h3>
+                <p data-i18n="f_compact_desc">Trạng thái xanh thu gọn thành một dòng "● Sẵn sàng" ở header; toàn bộ thông số kỹ thuật xếp gọn trong mục Nâng cao, hỗ trợ cửa sổ mini luôn nổi.</p>
+              </article>
+            </div>
+          </div>
+
+          <div class="story-spacer">
+            <div class="telemetry-tag tabular">
+              <span data-i18n="tel_scene_label">3D STAGE · EXPLODED VIEW</span>
+              <strong id="tel-3d-readout">SHARDS: 4 · RAYS: 24 · 60 FPS</strong>
+              <span data-i18n="tel_scene_sub">Tự động nhận diện AVX2 &amp; fallback non-AVX2</span>
+            </div>
+          </div>
         </div>
 
-        <div class="downloads-grid">
-          <article class="dl-card recommended">
-            <div>
-              <div class="dl-top">
-                <h3 class="dl-title" data-i18n="cardWinExeTitle">Windows Installer (.exe)</h3>
-                <span class="dl-tag hot" data-i18n="tagRecommended">Khuyên dùng</span>
-              </div>
-              <p class="dl-desc" data-i18n="cardWinExeDesc">Bộ cài đặt chuẩn Windows (x64, không cần quyền Admin). Tự tạo lối tắt Desktop &amp; Start Menu, mở app lên là tự tải Stockfish 17.</p>
+        <div class="metric-strip tabular reveal-block">
+          <div class="metric-tile">
+            <div class="metric-num crimson">SF 17</div>
+            <div class="metric-label" data-i18n="m_sf">Động cơ Stockfish 17 cục bộ</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-num violet">1.101</div>
+            <div class="metric-label" data-i18n="m_eco">Thế cờ khai cuộc ECO nhúng sẵn</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-num emerald">0 ms</div>
+            <div class="metric-label" data-i18n="m_cloud">Không gửi dữ liệu ra đám mây</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-num">327+</div>
+            <div class="metric-label" data-i18n="m_tests">Bài kiểm thử tự động vượt qua</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 3: BRILLIANT SEARCH, ECO & POST-GAME REVIEW -->
+    <section class="chapter" id="intelligence" data-chapter="2">
+      <div class="container">
+        <div class="story-split flip">
+          <div class="reveal-block">
+            <div class="section-head">
+              <span class="section-kicker violet" data-i18n="ch3_kicker">03 · PHÂN TÍCH CHIẾN THUẬT &amp; TỔNG KẾT</span>
+              <h2 data-i18n="ch3_title">Nhận diện nước Thiên tài tím <span style="color: var(--brilliant-soft);">!!</span>, khai cuộc ECO và báo cáo sau ván.</h2>
+              <p class="section-desc" data-i18n="ch3_desc">
+                Khi cuộn vào chương này, không gian 3D chuyển sắc sang tím Brilliant — tái hiện chế độ tìm kiếm sâu phát hiện đòn hy sinh quân vẫn giữ ưu thế áp đảo.
+              </p>
             </div>
-            <div>
-              <div class="dl-file" id="file-win-exe">kazak-Setup-v*-win-x64.exe</div>
+
+            <div class="cards-grid">
+              <article class="feature-card violet">
+                <div class="card-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z"/></svg>
+                </div>
+                <h3 data-i18n="f_brilliant_title">Chế độ Thiên tài (Brilliant)</h3>
+                <p data-i18n="f_brilliant_desc">Kết hợp tìm kiếm sâu và thuật toán SEE phát hiện nước thí quân sắc bén, làm nổi bật bằng màu tím #A855F7 đồng bộ trên cả App và Extension.</p>
+              </article>
+
+              <article class="feature-card violet">
+                <div class="card-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                </div>
+                <h3 data-i18n="f_eco_title">Sách khai cuộc ECO tức thì</h3>
+                <p data-i18n="f_eco_desc">Nhận diện 1.101 thế cờ A00–E99 ngoại tuyến trong chưa đầy 10 ms, giữ tên khai cuộc khi bước vào trung cuộc và tự làm mới ở ván kế tiếp.</p>
+              </article>
+
+              <article class="feature-card">
+                <div class="card-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+                </div>
+                <h3 data-i18n="f_review_title">Tổng kết sau ván (Accuracy)</h3>
+                <p data-i18n="f_review_desc">Tự động thống kê Độ chính xác %, ACPL, phân loại 6 cấp độ nước đi (Thiên tài → Sai lầm nghiêm trọng) và trích xuất 5 khoảnh khắc then chốt.</p>
+              </article>
+
+              <article class="feature-card emerald">
+                <div class="card-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                </div>
+                <h3 data-i18n="f_passive_title">100% Thụ động &amp; Minh bạch</h3>
+                <p data-i18n="f_passive_desc">Chỉ đọc thế cờ và hiển thị gợi ý trực quan (mũi tên hoặc khung chữ ngoài bàn cờ). Tuyệt đối không có auto-play hay giả lập thao tác chuột.</p>
+              </article>
             </div>
-            <div class="dl-actions">
-              <a id="dl-win-exe" class="dl-btn primary" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="btnDownloadExe">Tải bộ cài .exe</a>
+          </div>
+
+          <div class="story-spacer">
+            <div class="telemetry-tag tabular">
+              <span data-i18n="tel_brilliant_label">3D STAGE · BRILLIANT VORTEX</span>
+              <strong>SEE SACRIFICE · #A855F7</strong>
+              <span data-i18n="tel_brilliant_sub">Chuyển sắc động theo quỹ đạo cuộn</span>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 4: 3-STEP ZERO-SCRIPT INSTALL -->
+    <section class="chapter" id="install" data-chapter="3">
+      <div class="container">
+        <div class="section-head reveal-block">
+          <span class="section-kicker emerald" data-i18n="ch4_kicker">04 · CÀI ĐẶT KHÔNG CẦN SCRIPT</span>
+          <h2 data-i18n="ch4_title">3 bước là sẵn sàng — nói không với lỗi PowerShell hay file .bat.</h2>
+          <p class="section-desc" data-i18n="ch4_desc">
+            Bộ cài Windows gốc đóng gói sẵn .NET 9 runtime và giao diện hướng dẫn trực quan ngay trong ứng dụng.
+          </p>
+        </div>
+
+        <div class="steps-grid reveal-block">
+          <article class="step-card">
+            <span class="step-num">STEP 01</span>
+            <h3 data-i18n="s1_title">Chạy kazak-Setup.exe</h3>
+            <p data-i18n="s1_desc">Bấm đúp bộ cài chuẩn Windows. Cài đặt theo tài khoản người dùng vào AppData, không yêu cầu quyền Admin (UAC) và tự tạo shortcut.</p>
           </article>
 
-          <article class="dl-card">
-            <div>
-              <div class="dl-top">
-                <h3 class="dl-title" data-i18n="cardWinZipTitle">Windows Portable (.zip)</h3>
-                <span class="dl-tag">Win x64</span>
-              </div>
-              <p class="dl-desc" data-i18n="cardWinZipDesc">Bản giải nén chạy ngay không cần cài đặt (bao gồm Kazak.Desktop, BrainBackend và thư mục Chrome Extension).</p>
-            </div>
-            <div>
-              <div class="dl-file" id="file-win-zip">kazak-v*-win-x64.zip</div>
-            </div>
-            <div class="dl-actions">
-              <a id="dl-win-zip" class="dl-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="btnDownloadZip">Tải bản Portable .zip</a>
-            </div>
+          <article class="step-card">
+            <span class="step-num">STEP 02</span>
+            <h3 data-i18n="s2_title">App tự tải Stockfish 17</h3>
+            <p data-i18n="s2_desc">Ở lần mở đầu tiên, kazak tự tải đúng bản Stockfish 17 AVX2 hoặc non-AVX2 bằng C# thuần, kiểm tra phản hồi và tự khởi động dịch vụ phân tích.</p>
           </article>
 
-          <article class="dl-card">
-            <div>
-              <div class="dl-top">
-                <h3 class="dl-title" data-i18n="cardExtTitle">Chrome Extension (.zip)</h3>
-                <span class="dl-tag">Manifest V3</span>
-              </div>
-              <p class="dl-desc" data-i18n="cardExtDesc">Tiện ích mở rộng riêng cho Chrome / Edge / Brave hỗ trợ Chess.com &amp; Lichess (đã đi kèm sẵn trong gói Windows).</p>
-            </div>
-            <div>
-              <div class="dl-file" id="file-ext-zip">kazak-v*-chrome-extension.zip</div>
-            </div>
-            <div class="dl-actions">
-              <a id="dl-ext-zip" class="dl-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="btnDownloadExt">Tải Extension .zip</a>
-            </div>
-          </article>
-
-          <article class="dl-card">
-            <div>
-              <div class="dl-top">
-                <h3 class="dl-title" data-i18n="cardUnixTitle">Linux &amp; macOS (.tar.gz)</h3>
-                <span class="dl-tag">x64 / ARM64</span>
-              </div>
-              <p class="dl-desc" data-i18n="cardUnixDesc">Gói tự chứa cho Linux (x64) và macOS Apple Silicon (ARM64) kèm Desktop App, Backend và script khởi chạy gọn nhẹ.</p>
-            </div>
-            <div>
-              <div class="dl-file" id="file-unix">kazak-v*-linux-x64.tar.gz · kazak-v*-osx-arm64.tar.gz</div>
-            </div>
-            <div class="dl-actions">
-              <a id="dl-linux" class="dl-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest">Linux x64 (.tar.gz)</a>
-              <a id="dl-macos" class="dl-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest">macOS ARM64 (.tar.gz)</a>
-            </div>
+          <article class="step-card">
+            <span class="step-num">STEP 03</span>
+            <h3 data-i18n="s3_title">Nạp Chrome Extension 1-Click</h3>
+            <p data-i18n="s3_desc">Bấm nút "Mở thư mục Extension" ngay trong app, bật Developer mode tại <code>chrome://extensions/</code> và chọn Load unpacked. Xong!</p>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="install">
+    <!-- CHAPTER 5: DOWNLOAD HUB -->
+    <section class="chapter" id="download" data-chapter="4">
       <div class="container">
-        <div class="section-head">
-          <h2 data-i18n="installHeading">Cài đặt &amp; sử dụng trong 3 bước</h2>
-          <p data-i18n="installSub">Không còn phải mở PowerShell hay tự cài .NET SDK. Chỉ cần chạy bộ cài và mở ứng dụng.</p>
-        </div>
+        <div class="download-shell reveal-block">
+          <div class="download-top">
+            <div>
+              <span class="section-kicker" data-i18n="dl_kicker">05 · TẢI XUỐNG CHÍNH THỨC</span>
+              <h2 style="margin-bottom: 0.35rem;" data-i18n="dl_title">Chọn phiên bản phù hợp máy bạn</h2>
+            </div>
+            <div class="release-meta tabular">
+              <span class="version-chip" id="release-tag-badge">v1.4.0</span>
+              <span id="release-date-text">GitHub Releases</span>
+              <a id="sha256-link" href="https://github.com/Nhanduc2912/kazak/releases/latest" target="_blank" rel="noopener noreferrer" style="color: var(--crimson-soft); text-decoration: underline;">SHA256SUMS.txt</a>
+            </div>
+          </div>
 
-        <div class="steps-grid">
-          <article class="step-card">
-            <div class="step-num">1</div>
-            <h3 data-i18n="step1Title">Chạy kazak-Setup.exe</h3>
-            <p data-i18n-html="step1Desc">Tải và chạy <code>kazak-Setup.exe</code>, bấm Next để cài đặt vào thư mục người dùng (không cần quyền Administrator).</p>
-          </article>
+          <div class="download-grid">
+            <!-- Featured Windows Installer -->
+            <div class="dl-card featured">
+              <div>
+                <h3 class="dl-title">
+                  <span data-i18n="dl_win_setup_title">Windows Installer (.exe)</span>
+                  <span class="dl-badge" data-i18n="dl_recommended">Khuyên dùng</span>
+                </h3>
+                <p class="dl-desc" data-i18n="dl_win_setup_desc">Bộ cài Inno Setup tự động — bao gồm Avalonia Desktop App, lõi phân tích .NET 9 và Chrome Extension.</p>
+                <ul class="dl-checklist">
+                  <li>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span data-i18n="dl_chk_1">Không cần .bat / .ps1 hay .NET SDK</span>
+                  </li>
+                  <li>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span data-i18n="dl_chk_2">Không cần quyền Admin (UAC)</span>
+                  </li>
+                  <li>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span data-i18n="dl_chk_3">Tự tải Stockfish 17 khi mở app</span>
+                  </li>
+                </ul>
+              </div>
+              <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.45rem; flex-shrink: 0;">
+                <a class="btn-primary" id="dl-win-installer" href="https://github.com/Nhanduc2912/kazak/releases/latest">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span data-i18n="dl_btn_installer">Tải Setup .exe</span>
+                </a>
+                <span class="dl-size tabular" id="size-win-installer">Windows 10/11 (x64)</span>
+              </div>
+            </div>
 
-          <article class="step-card">
-            <div class="step-num">2</div>
-            <h3 data-i18n="step2Title">Mở app kazak tự tải Stockfish 17</h3>
-            <p data-i18n="step2Desc">Ở lần chạy đầu tiên, kazak tự nhận diện CPU (AVX2 / non-AVX2) và tự động tải đúng bản Stockfish 17 chính thức ngay trong giao diện ứng dụng.</p>
-          </article>
+            <!-- Windows Portable -->
+            <div class="dl-card">
+              <div>
+                <h3 class="dl-title" data-i18n="dl_win_portable_title">Windows Portable (.zip)</h3>
+                <p class="dl-desc" data-i18n="dl_win_portable_desc">Giải nén và bấm chạy thẳng <code>Kazak.Desktop.exe</code>, không cần cài vào hệ thống.</p>
+              </div>
+              <div class="dl-foot">
+                <span class="dl-size tabular" id="size-win-portable">win-x64 .zip</span>
+                <a class="dl-link" id="dl-win-portable" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="dl_btn_zip">Tải .zip</a>
+              </div>
+            </div>
 
-          <article class="step-card">
-            <div class="step-num">3</div>
-            <h3 data-i18n="step3Title">Nạp Chrome Extension 1-click</h3>
-            <p data-i18n-html="step3Desc">Bấm nút mở thư mục Extension trong app, vào <code>chrome://extensions</code>, bật Developer mode rồi kéo thả hoặc Load unpacked để kết nối Chess.com / Lichess.</p>
-          </article>
-        </div>
-      </div>
-    </section>
+            <!-- Chrome Extension -->
+            <div class="dl-card">
+              <div>
+                <h3 class="dl-title" data-i18n="dl_ext_title">Chrome Extension (.zip)</h3>
+                <p class="dl-desc" data-i18n="dl_ext_desc">Gói Manifest V3 sạch riêng lẻ cho Chess.com &amp; Lichess (nếu bạn chỉ cần cập nhật extension).</p>
+              </div>
+              <div class="dl-foot">
+                <span class="dl-size tabular" id="size-ext">Manifest V3 .zip</span>
+                <a class="dl-link" id="dl-ext" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="dl_btn_zip">Tải .zip</a>
+              </div>
+            </div>
 
-    <section id="features">
-      <div class="container">
-        <div class="section-head">
-          <h2 data-i18n="featHeading">Tính năng nổi bật</h2>
-          <p data-i18n="featSub">Thiết kế cho tốc độ, độ chính xác và sự minh bạch tuyệt đối.</p>
-        </div>
+            <!-- Linux x64 -->
+            <div class="dl-card">
+              <div>
+                <h3 class="dl-title">Linux x64 (.tar.gz)</h3>
+                <p class="dl-desc" data-i18n="dl_linux_desc">Bản đóng gói sẵn runtime .NET 9 kèm <code>START_HERE.sh</code> (Lite mặc định hoặc <code>--app</code>).</p>
+              </div>
+              <div class="dl-foot">
+                <span class="dl-size tabular" id="size-linux">linux-x64 .tar.gz</span>
+                <a class="dl-link" id="dl-linux" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="dl_btn_tar">Tải .tar.gz</a>
+              </div>
+            </div>
 
-        <div class="features-grid">
-          <article class="feat-card">
-            <span class="feat-badge" data-i18n="feat1Tag">Engine Settings</span>
-            <h3 data-i18n="feat1Title">Tinh chỉnh Stockfish trực tiếp</h3>
-            <p data-i18n="feat1Desc">Tùy chỉnh Preset (Fast / Balanced / Deep), số luồng CPU (Threads), Hash MB, Depth, MoveTime và MultiPV ngay trong app với đồng bộ UCI tức thì.</p>
-          </article>
-
-          <article class="feat-card">
-            <span class="feat-badge" data-i18n="feat2Tag">ECO Book</span>
-            <h3 data-i18n="feat2Title">1.101 khai cuộc ECO (A00–E99)</h3>
-            <p data-i18n="feat2Desc">Nhận diện khai cuộc chuẩn ECO nhúng sẵn (&lt;15ms), hiển thị đồng bộ trên Desktop App, cửa sổ Mini Hint luôn nổi và hộp gợi ý Chrome Extension.</p>
-          </article>
-
-          <article class="feat-card">
-            <span class="feat-badge" data-i18n="feat3Tag">Post-Game Review</span>
-            <h3 data-i18n="feat3Title">Tổng kết sau ván đấu</h3>
-            <p data-i18n="feat3Desc">Thống kê Độ chính xác (Accuracy%), ACPL, Win%, phân loại 6 cấp độ nước đi và liệt kê Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.</p>
-          </article>
-
-          <article class="feat-card">
-            <span class="feat-badge brilliant">Brilliant #a855f7</span>
-            <h3 data-i18n="feat4Title">Chế độ tìm nước thiên tài</h3>
-            <p data-i18n="feat4Desc">Phân tích sâu MultiPV 5 để phát hiện nước hy sinh quân vẫn giữ ưu thế sát nhánh tối ưu, nổi bật bằng màu tím #a855f7 trên cả app và bàn cờ.</p>
-          </article>
-
-          <article class="feat-card">
-            <span class="feat-badge" data-i18n="feat5Tag">Desktop &amp; Mini Hint</span>
-            <h3 data-i18n="feat5Title">Thanh Eval, Top-3 PV &amp; Mini Hint</h3>
-            <p data-i18n="feat5Desc">Tùy chọn vẽ mũi tên, chỉ hiện nước tốt nhất hoặc chế độ gợi ý gọn ngoài bàn cờ + cửa sổ Mini luôn nổi. Hỗ trợ Light/Dark và song ngữ VI/EN.</p>
-          </article>
-
-          <article class="feat-card">
-            <span class="feat-badge safe" data-i18n="feat6Tag">100% Cục bộ</span>
-            <h3 data-i18n="feat6Title">Ngoại tuyến &amp; chỉ phân tích thụ động</h3>
-            <p data-i18n="feat6Desc">Toàn bộ tính toán chạy trên máy bạn (localhost:5000), không telemetry, không API ngoài, và tuyệt đối không có tính năng tự đánh (auto-play).</p>
-          </article>
-        </div>
-
-        <div class="notice-box" role="note">
-          <span aria-hidden="true">&#128737;</span>
-          <div data-i18n-html="safetyNote">
-            <strong>Cam kết minh bạch:</strong> kazak là công cụ hỗ trợ học tập và phân tích cờ vua thụ động mã nguồn mở theo giấy phép MIT. Phần mềm không bao giờ giả lập thao tác chuột/bàn phím hay tự động đi quân.
+            <!-- macOS ARM64 -->
+            <div class="dl-card">
+              <div>
+                <h3 class="dl-title">macOS Apple Silicon (.tar.gz)</h3>
+                <p class="dl-desc" data-i18n="dl_mac_desc">Biên dịch native <code>osx-arm64</code> cho chip M1/M2/M3/M4 kèm Avalonia Desktop &amp; Bash 3.2+ launcher.</p>
+              </div>
+              <div class="dl-foot">
+                <span class="dl-size tabular" id="size-mac">osx-arm64 .tar.gz</span>
+                <a class="dl-link" id="dl-mac" href="https://github.com/Nhanduc2912/kazak/releases/latest" data-i18n="dl_btn_tar">Tải .tar.gz</a>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -828,371 +1690,1054 @@
 
   <footer>
     <div class="container footer-inner">
-      <div>
-        <strong>kazak</strong> · <span data-i18n="footerCopy">Mã nguồn mở MIT · Stockfish 17 được tải riêng theo giấy phép GPL-3.0.</span>
+      <div style="display: inline-flex; align-items: center; gap: 0.6rem;">
+        <img src="./logo.svg" alt="" width="20" height="20" aria-hidden="true" />
+        <span data-i18n="footer_copy">kazak • Mã nguồn mở MIT • Phân tích cục bộ thụ động bằng Stockfish 17</span>
       </div>
       <div class="footer-links">
-        <a href="https://github.com/Nhanduc2912/kazak" target="_blank" rel="noopener noreferrer" data-i18n="linkSource">Mã nguồn GitHub</a>
-        <a href="https://github.com/Nhanduc2912/kazak/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="linkReleases">Releases</a>
-        <a href="https://github.com/Nhanduc2912/kazak/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="linkLicense">Giấy phép MIT</a>
-        <a href="https://github.com/Nhanduc2912/kazak/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener noreferrer">Third-Party Licenses</a>
+        <a href="https://github.com/Nhanduc2912/kazak" target="_blank" rel="noopener noreferrer" data-i18n="footer_repo">Mã nguồn GitHub</a>
+        <a href="https://github.com/Nhanduc2912/kazak/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer_releases">Tất cả Releases</a>
+        <a href="https://github.com/Nhanduc2912/kazak/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
       </div>
     </div>
   </footer>
 
+  <!-- GSAP 3 + ScrollTrigger -->
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/ScrollTrigger.min.js"></script>
+
+  <!-- UI Controller: i18n, Live GitHub Releases API, Demo Tabs, Chapter Rail -->
   <script>
     (function () {
-      'use strict';
+      "use strict";
 
-      var REPO = 'Nhanduc2912/kazak';
-      var API_URL = 'https://api.github.com/repos/' + REPO + '/releases/latest';
-      var FALLBACK_URL = 'https://github.com/' + REPO + '/releases/latest';
-      var STORAGE_KEY = 'kazak-site-lang';
-
-      var TRANSLATIONS = {
+      const I18N = {
         vi: {
-          pageTitle: 'kazak — Trợ lý phân tích cờ vua Stockfish 17 cục bộ',
-          navDownloads: 'Tải xuống',
-          navInstall: 'Cài đặt 3 bước',
-          navFeatures: 'Tính năng',
-          badgeLocal: '100% Cục bộ · Chỉ phân tích',
-          heroTitle: 'Trợ lý phân tích cờ vua <span class="accent-text">Stockfish 17</span> siêu gọn nhẹ',
-          heroSub: 'Ứng dụng Desktop (.NET 9 Avalonia) kết hợp Chrome Extension cho Chess.com & Lichess. Cài đặt 1 chạm trên Windows — không cần .NET SDK, không cần chạy script, hoàn toàn ngoại tuyến & mã nguồn mở.',
-          ctaPrimary: 'Tải bộ cài Windows (.exe) — Không cần cài .NET hay chạy script',
-          ctaAllReleases: 'Tất cả bản phát hành',
-          releaseLoading: 'Đang tải thông tin bản phát hành mới nhất từ GitHub…',
-          releaseLoaded: 'Bản mới nhất {tag} · Phát hành {date}',
-          releaseFallback: 'Đang dùng liên kết dự phòng tới GitHub Releases mới nhất.',
-          dlHeading: 'Chọn gói tải phù hợp',
-          dlSub: 'Tự động liên kết tới bản phát hành mới nhất trên GitHub Releases. Mọi gói đều tự chứa (self-contained), không yêu cầu cài đặt sẵn .NET Runtime.',
-          cardWinExeTitle: 'Windows Installer (.exe)',
-          tagRecommended: 'Khuyên dùng',
-          cardWinExeDesc: 'Bộ cài đặt chuẩn Windows (x64, không cần quyền Admin). Tự tạo lối tắt Desktop & Start Menu, mở app lên là tự tải Stockfish 17.',
-          btnDownloadExe: 'Tải bộ cài .exe',
-          cardWinZipTitle: 'Windows Portable (.zip)',
-          cardWinZipDesc: 'Bản giải nén chạy ngay không cần cài đặt (bao gồm Kazak.Desktop, BrainBackend và thư mục Chrome Extension).',
-          btnDownloadZip: 'Tải bản Portable .zip',
-          cardExtTitle: 'Chrome Extension (.zip)',
-          cardExtDesc: 'Tiện ích mở rộng riêng cho Chrome / Edge / Brave hỗ trợ Chess.com & Lichess (đã đi kèm sẵn trong gói Windows).',
-          btnDownloadExt: 'Tải Extension .zip',
-          cardUnixTitle: 'Linux & macOS (.tar.gz)',
-          cardUnixDesc: 'Gói tự chứa cho Linux (x64) và macOS Apple Silicon (ARM64) kèm Desktop App, Backend và script khởi chạy gọn nhẹ.',
-          installHeading: 'Cài đặt & sử dụng trong 3 bước',
-          installSub: 'Không còn phải mở PowerShell hay tự cài .NET SDK. Chỉ cần chạy bộ cài và mở ứng dụng.',
-          step1Title: 'Chạy kazak-Setup.exe',
-          step1Desc: 'Tải và chạy <code>kazak-Setup.exe</code>, bấm Next để cài đặt vào thư mục người dùng (không cần quyền Administrator).',
-          step2Title: 'Mở app kazak tự tải Stockfish 17',
-          step2Desc: 'Ở lần chạy đầu tiên, kazak tự nhận diện CPU (AVX2 / non-AVX2) và tự động tải đúng bản Stockfish 17 chính thức ngay trong giao diện ứng dụng.',
-          step3Title: 'Nạp Chrome Extension 1-click',
-          step3Desc: 'Bấm nút mở thư mục Extension trong app, vào <code>chrome://extensions</code>, bật Developer mode rồi kéo thả hoặc Load unpacked để kết nối Chess.com / Lichess.',
-          featHeading: 'Tính năng nổi bật',
-          featSub: 'Thiết kế cho tốc độ, độ chính xác và sự minh bạch tuyệt đối.',
-          feat1Tag: 'Engine Settings',
-          feat1Title: 'Tinh chỉnh Stockfish trực tiếp',
-          feat1Desc: 'Tùy chỉnh Preset (Fast / Balanced / Deep), số luồng CPU (Threads), Hash MB, Depth, MoveTime và MultiPV ngay trong app với đồng bộ UCI tức thì.',
-          feat2Tag: 'ECO Book',
-          feat2Title: '1.101 khai cuộc ECO (A00–E99)',
-          feat2Desc: 'Nhận diện khai cuộc chuẩn ECO nhúng sẵn (<15ms), hiển thị đồng bộ trên Desktop App, cửa sổ Mini Hint luôn nổi và hộp gợi ý Chrome Extension.',
-          feat3Tag: 'Post-Game Review',
-          feat3Title: 'Tổng kết sau ván đấu',
-          feat3Desc: 'Thống kê Độ chính xác (Accuracy%), ACPL, Win%, phân loại 6 cấp độ nước đi và liệt kê Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.',
-          feat4Title: 'Chế độ tìm nước thiên tài',
-          feat4Desc: 'Phân tích sâu MultiPV 5 để phát hiện nước hy sinh quân vẫn giữ ưu thế sát nhánh tối ưu, nổi bật bằng màu tím #a855f7 trên cả app và bàn cờ.',
-          feat5Tag: 'Desktop & Mini Hint',
-          feat5Title: 'Thanh Eval, Top-3 PV & Mini Hint',
-          feat5Desc: 'Tùy chọn vẽ mũi tên, chỉ hiện nước tốt nhất hoặc chế độ gợi ý gọn ngoài bàn cờ + cửa sổ Mini luôn nổi. Hỗ trợ Light/Dark và song ngữ VI/EN.',
-          feat6Tag: '100% Cục bộ',
-          feat6Title: 'Ngoại tuyến & chỉ phân tích thụ động',
-          feat6Desc: 'Toàn bộ tính toán chạy trên máy bạn (localhost:5000), không telemetry, không API ngoài, và tuyệt đối không có tính năng tự đánh (auto-play).',
-          safetyNote: '<strong>Cam kết minh bạch:</strong> kazak là công cụ hỗ trợ học tập và phân tích cờ vua thụ động mã nguồn mở theo giấy phép MIT. Phần mềm không bao giờ giả lập thao tác chuột/bàn phím hay tự động đi quân.',
-          footerCopy: 'Mã nguồn mở MIT · Stockfish 17 được tải riêng theo giấy phép GPL-3.0.',
-          linkSource: 'Mã nguồn GitHub',
-          linkReleases: 'Releases',
-          linkLicense: 'Giấy phép MIT'
+          skip: "Chuyển đến nội dung chính",
+          nav_engine: "Động cơ",
+          nav_features: "Tính năng",
+          nav_install: "Cài đặt",
+          nav_download: "Tải xuống",
+          hero_eyebrow: "STOCKFISH 17 • 100% CỤC BỘ • PHÂN TÍCH THỤ ĐỘNG",
+          hero_h1_a: "Phân tích cờ vua",
+          hero_h1_b: "thời gian thực",
+          hero_h1_c: "với chiều sâu chiến thuật.",
+          hero_lead: "Trợ lý phân tích mã nguồn mở chạy hoàn toàn trên máy bạn với Stockfish 17, ứng dụng Desktop Avalonia (.NET 9) và Chrome Extension cho Chess.com & Lichess. Cài đặt 1 click — không cần PowerShell, không cần .NET SDK.",
+          hero_cta: "Tải kazak cho Windows",
+          hero_cta_all: "Tất cả bản tải",
+          spec_local: "100% Cục bộ",
+          spec_eco: "1.101 khai cuộc ECO",
+          spec_nouac: "Không cần quyền Admin",
+          spec_mit: "MIT Open Source",
+          scroll_cue: "Cuộn xuống để kích hoạt không gian 3D",
+          hud_ready: "Sẵn sàng",
+          tab_brilliant: "Thiên tài !!",
+          tab_opening: "Khai cuộc C50",
+          tab_endgame: "Tàn cuộc",
+          hud_best_move: "Nước đi tốt nhất",
+          hud_brilliant_badge: "!! THIÊN TÀI",
+          ch2_kicker: "02 · KIẾN TRÚC LÕI STOCKFISH 17",
+          ch2_title: "Mọi phép tính chạy ngay trên CPU của bạn — không máy chủ, không độ trễ.",
+          ch2_desc: "Cuộn trang để quan sát lõi lăng kính 3D tách lớp: ASP.NET Core 9 quản lý tiến trình Stockfish 17 với bộ đệm FEN LRU, hủy tức thì nhánh cũ khi thế cờ đổi và truyền SignalR theo thời gian thực.",
+          f_uci_title: "Tinh chỉnh UCI trực tiếp",
+          f_uci_desc: "Chọn nhanh Preset Nhanh / Cân bằng / Sâu hoặc chỉnh tay Luồng CPU, Hash MB và Độ sâu — áp dụng ngay lập tức không cần khởi động lại.",
+          f_compact_title: "Giao diện tinh gọn & Cửa sổ nổi",
+          f_compact_desc: "Trạng thái xanh thu gọn thành một dòng \"● Sẵn sàng\" ở header; toàn bộ thông số kỹ thuật xếp gọn trong mục Nâng cao, hỗ trợ cửa sổ mini luôn nổi.",
+          tel_scene_label: "3D STAGE · EXPLODED VIEW",
+          tel_scene_sub: "Tự động nhận diện AVX2 & fallback non-AVX2",
+          m_sf: "Động cơ Stockfish 17 cục bộ",
+          m_eco: "Thế cờ khai cuộc ECO nhúng sẵn",
+          m_cloud: "Không gửi dữ liệu ra đám mây",
+          m_tests: "Bài kiểm thử tự động vượt qua",
+          ch3_kicker: "03 · PHÂN TÍCH CHIẾN THUẬT & TỔNG KẾT",
+          ch3_title: "Nhận diện nước Thiên tài tím !!, khai cuộc ECO và báo cáo sau ván.",
+          ch3_desc: "Khi cuộn vào chương này, không gian 3D chuyển sắc sang tím Brilliant — tái hiện chế độ tìm kiếm sâu phát hiện đòn hy sinh quân vẫn giữ ưu thế áp đảo.",
+          f_brilliant_title: "Chế độ Thiên tài (Brilliant)",
+          f_brilliant_desc: "Kết hợp tìm kiếm sâu và thuật toán SEE phát hiện nước thí quân sắc bén, làm nổi bật bằng màu tím #A855F7 đồng bộ trên cả App và Extension.",
+          f_eco_title: "Sách khai cuộc ECO tức thì",
+          f_eco_desc: "Nhận diện 1.101 thế cờ A00–E99 ngoại tuyến trong chưa đầy 10 ms, giữ tên khai cuộc khi bước vào trung cuộc và tự làm mới ở ván kế tiếp.",
+          f_review_title: "Tổng kết sau ván (Accuracy)",
+          f_review_desc: "Tự động thống kê Độ chính xác %, ACPL, phân loại 6 cấp độ nước đi (Thiên tài → Sai lầm nghiêm trọng) và trích xuất 5 khoảnh khắc then chốt.",
+          f_passive_title: "100% Thụ động & Minh bạch",
+          f_passive_desc: "Chỉ đọc thế cờ và hiển thị gợi ý trực quan (mũi tên hoặc khung chữ ngoài bàn cờ). Tuyệt đối không có auto-play hay giả lập thao tác chuột.",
+          tel_brilliant_label: "3D STAGE · BRILLIANT VORTEX",
+          tel_brilliant_sub: "Chuyển sắc động theo quỹ đạo cuộn",
+          ch4_kicker: "04 · CÀI ĐẶT KHÔNG CẦN SCRIPT",
+          ch4_title: "3 bước là sẵn sàng — nói không với lỗi PowerShell hay file .bat.",
+          ch4_desc: "Bộ cài Windows gốc đóng gói sẵn .NET 9 runtime và giao diện hướng dẫn trực quan ngay trong ứng dụng.",
+          s1_title: "Chạy kazak-Setup.exe",
+          s1_desc: "Bấm đúp bộ cài chuẩn Windows. Cài đặt theo tài khoản người dùng vào AppData, không yêu cầu quyền Admin (UAC) và tự tạo shortcut.",
+          s2_title: "App tự tải Stockfish 17",
+          s2_desc: "Ở lần mở đầu tiên, kazak tự tải đúng bản Stockfish 17 AVX2 hoặc non-AVX2 bằng C# thuần, kiểm tra phản hồi và tự khởi động dịch vụ phân tích.",
+          s3_title: "Nạp Chrome Extension 1-Click",
+          s3_desc: "Bấm nút \"Mở thư mục Extension\" ngay trong app, bật Developer mode tại chrome://extensions/ và chọn Load unpacked. Xong!",
+          dl_kicker: "05 · TẢI XUỐNG CHÍNH THỨC",
+          dl_title: "Chọn phiên bản phù hợp máy bạn",
+          dl_win_setup_title: "Windows Installer (.exe)",
+          dl_recommended: "Khuyên dùng",
+          dl_win_setup_desc: "Bộ cài Inno Setup tự động — bao gồm Avalonia Desktop App, lõi phân tích .NET 9 và Chrome Extension.",
+          dl_chk_1: "Không cần .bat / .ps1 hay .NET SDK",
+          dl_chk_2: "Không cần quyền Admin (UAC)",
+          dl_chk_3: "Tự tải Stockfish 17 khi mở app",
+          dl_btn_installer: "Tải Setup .exe",
+          dl_win_portable_title: "Windows Portable (.zip)",
+          dl_win_portable_desc: "Giải nén và bấm chạy thẳng Kazak.Desktop.exe, không cần cài vào hệ thống.",
+          dl_ext_title: "Chrome Extension (.zip)",
+          dl_ext_desc: "Gói Manifest V3 sạch riêng lẻ cho Chess.com & Lichess (nếu bạn chỉ cần cập nhật extension).",
+          dl_linux_desc: "Bản đóng gói sẵn runtime .NET 9 kèm START_HERE.sh (Lite mặc định hoặc --app).",
+          dl_mac_desc: "Biên dịch native osx-arm64 cho chip M1/M2/M3/M4 kèm Avalonia Desktop & Bash 3.2+ launcher.",
+          dl_btn_zip: "Tải .zip",
+          dl_btn_tar: "Tải .tar.gz",
+          footer_copy: "kazak • Mã nguồn mở MIT • Phân tích cục bộ thụ động bằng Stockfish 17",
+          footer_repo: "Mã nguồn GitHub",
+          footer_releases: "Tất cả Releases"
         },
         en: {
-          pageTitle: 'kazak — Local Stockfish 17 Chess Analysis Assistant',
-          navDownloads: 'Downloads',
-          navInstall: '3-Step Setup',
-          navFeatures: 'Features',
-          badgeLocal: '100% Local · Analysis Only',
-          heroTitle: 'Lean, local-first <span class="accent-text">Stockfish 17</span> chess assistant',
-          heroSub: 'Avalonia (.NET 9) Desktop App paired with a Manifest V3 Chrome Extension for Chess.com & Lichess. One-click Windows installer — no .NET SDK, no scripts, 100% offline & open-source.',
-          ctaPrimary: 'Download Windows Installer (.exe) — No .NET or scripts needed',
-          ctaAllReleases: 'All GitHub Releases',
-          releaseLoading: 'Fetching latest release metadata from GitHub…',
-          releaseLoaded: 'Latest {tag} · Published {date}',
-          releaseFallback: 'Using direct fallback links to the latest GitHub Release.',
-          dlHeading: 'Choose your download',
-          dlSub: 'Automatically linked to the latest GitHub Release. Every package is self-contained with zero preinstalled .NET Runtime required.',
-          cardWinExeTitle: 'Windows Installer (.exe)',
-          tagRecommended: 'Recommended',
-          cardWinExeDesc: 'Native Windows x64 installer (no Admin rights required). Creates Desktop & Start Menu shortcuts and provisions Stockfish 17 on first launch.',
-          btnDownloadExe: 'Download .exe Installer',
-          cardWinZipTitle: 'Windows Portable (.zip)',
-          cardWinZipDesc: 'Extract-and-run portable bundle containing Kazak.Desktop, BrainBackend, and the Chrome Extension folder.',
-          btnDownloadZip: 'Download Portable .zip',
-          cardExtTitle: 'Chrome Extension (.zip)',
-          cardExtDesc: 'Standalone Manifest V3 extension for Chrome / Edge / Brave on Chess.com & Lichess (already bundled inside Windows downloads).',
-          btnDownloadExt: 'Download Extension .zip',
-          cardUnixTitle: 'Linux & macOS (.tar.gz)',
-          cardUnixDesc: 'Self-contained archives for Linux (x64) and macOS Apple Silicon (ARM64) with Desktop App, Backend, and lean shell launchers.',
-          installHeading: 'Up and running in 3 steps',
-          installSub: 'No PowerShell commands or manual .NET SDK installation. Just run the installer and launch kazak.',
-          step1Title: 'Run kazak-Setup.exe',
-          step1Desc: 'Download and run <code>kazak-Setup.exe</code>, then click Next to install cleanly into your user folder (no Administrator prompt needed).',
-          step2Title: 'Launch kazak to auto-download Stockfish 17',
-          step2Desc: 'On first launch, kazak detects your CPU (AVX2 / non-AVX2) and downloads the official Stockfish 17 binary right inside the app.',
-          step3Title: 'Load the Chrome Extension in 1 click',
-          step3Desc: 'Click Open Extension Folder in the app, open <code>chrome://extensions</code>, enable Developer mode, and Load unpacked for Chess.com & Lichess.',
-          featHeading: 'Key Highlights',
-          featSub: 'Engineered for speed, accuracy, and complete local privacy.',
-          feat1Tag: 'Engine Settings',
-          feat1Title: 'Live Stockfish Tuning',
-          feat1Desc: 'Switch Presets (Fast / Balanced / Deep) or tune Threads, Hash MB, Depth, MoveTime, and MultiPV live with instant UCI synchronization.',
-          feat2Tag: 'ECO Book',
-          feat2Title: '1,101 ECO Openings (A00–E99)',
-          feat2Desc: 'Embedded opening recognition (<15ms) synced across the Desktop App header, always-on-top Mini Hint pill, and Chrome Extension box.',
-          feat3Tag: 'Post-Game Review',
-          feat3Title: 'Passive Post-Game Summary',
-          feat3Desc: 'Track Accuracy%, ACPL, Win%, 6 move classifications, and Top-5 Key Moments with one-click FEN copy.',
-          feat4Title: 'Brilliant Move Search',
-          feat4Desc: 'Deep MultiPV 5 analysis flags tactical material sacrifices holding near-optimal evaluation in signature purple (#a855f7) across app & board.',
-          feat5Tag: 'Desktop & Mini Hint',
-          feat5Title: 'Eval Bar, Top-3 PV & Mini Hint',
-          feat5Desc: 'Toggle board arrows, best-move-only mode, or off-board compact hints with an always-on-top Mini window. Light/Dark themes & VI/EN UI.',
-          feat6Tag: '100% Local',
-          feat6Title: 'Offline & Passive Analysis Only',
-          feat6Desc: 'All evaluation runs locally on localhost:5000 with zero telemetry, zero external APIs, and strictly no auto-play or simulated inputs.',
-          safetyNote: '<strong>Transparency Guarantee:</strong> kazak is an open-source (MIT) passive chess study & analysis assistant. It never simulates mouse clicks/keystrokes or plays moves automatically.',
-          footerCopy: 'MIT Open Source · Stockfish 17 is downloaded separately under GPL-3.0.',
-          linkSource: 'GitHub Source',
-          linkReleases: 'Releases',
-          linkLicense: 'MIT License'
+          skip: "Skip to main content",
+          nav_engine: "Engine",
+          nav_features: "Features",
+          nav_install: "Install",
+          nav_download: "Download",
+          hero_eyebrow: "STOCKFISH 17 • 100% LOCAL • PASSIVE ANALYSIS",
+          hero_h1_a: "Real-time chess",
+          hero_h1_b: "tactical analysis",
+          hero_h1_c: "with zero cloud lag.",
+          hero_lead: "Open-source local chess assistant powered by Stockfish 17, an Avalonia (.NET 9) Desktop App, and a Chrome Extension for Chess.com & Lichess. One-click installer — no PowerShell scripts, no .NET SDK required.",
+          hero_cta: "Download kazak for Windows",
+          hero_cta_all: "All downloads",
+          spec_local: "100% Local",
+          spec_eco: "1,101 ECO Openings",
+          spec_nouac: "No Admin (UAC) needed",
+          spec_mit: "MIT Open Source",
+          scroll_cue: "Scroll down to drive the 3D scene",
+          hud_ready: "Ready",
+          tab_brilliant: "Brilliant !!",
+          tab_opening: "Opening C50",
+          tab_endgame: "Endgame",
+          hud_best_move: "Best move",
+          hud_brilliant_badge: "!! BRILLIANT",
+          ch2_kicker: "02 · STOCKFISH 17 CORE ENGINE",
+          ch2_title: "Every calculation runs on your CPU — zero servers, zero latency.",
+          ch2_desc: "Scroll to explode the 3D crimson prism: ASP.NET Core 9 manages Stockfish 17 with an LRU FEN cache, instant cancellation on board updates, and realtime SignalR sync.",
+          f_uci_title: "Live UCI Engine Tuning",
+          f_uci_desc: "Switch Fast / Balanced / Deep presets or tune CPU Threads, Hash MB, and Depth directly — applied immediately without restarting.",
+          f_compact_title: "Decluttered UI & Floating Mini Hint",
+          f_compact_desc: "When healthy, connection status collapses to a single \"● Ready\" header chip; technical controls stay neatly tucked inside Advanced.",
+          tel_scene_label: "3D STAGE · EXPLODED VIEW",
+          tel_scene_sub: "Auto-detects AVX2 with non-AVX2 fallback",
+          m_sf: "Local Stockfish 17 engine",
+          m_eco: "Embedded ECO opening positions",
+          m_cloud: "Data sent to external servers",
+          m_tests: "Automated tests passing",
+          ch3_kicker: "03 · TACTICAL INTELLIGENCE & REVIEW",
+          ch3_title: "Spot purple Brilliant !! sacrifices, ECO openings, and game accuracy.",
+          ch3_desc: "Scrolling into this chapter shifts the 3D WebGL stage into Brilliant violet — reflecting deep tactical search that surfaces winning material sacrifices.",
+          f_brilliant_title: "Brilliant Search Mode",
+          f_brilliant_desc: "Combines deeper search with static-exchange sacrifice detection, highlighting brilliant tactics in #A855F7 purple across App and Extension.",
+          f_eco_title: "Instant Offline ECO Book",
+          f_eco_desc: "Matches 1,101 A00–E99 opening positions offline in under 10 ms, keeps sticky opening context into the middlegame, and resets cleanly per game.",
+          f_review_title: "Post-Game Review Summary",
+          f_review_desc: "Passively tracks Accuracy %, ACPL, 6 move classification tiers (Brilliant through Blunder), and surfaces up to 5 Key Moments with FEN copy.",
+          f_passive_title: "100% Passive & Transparent",
+          f_passive_desc: "Read-only board observation with visual arrows or compact off-board text hints. Zero auto-play or simulated mouse/keyboard input.",
+          tel_brilliant_label: "3D STAGE · BRILLIANT VORTEX",
+          tel_brilliant_sub: "Dynamic scroll-scrubbed shader lighting",
+          ch4_kicker: "04 · ZERO-SCRIPT INSTALLATION",
+          ch4_title: "Ready in 3 steps — no PowerShell policy errors or .bat workarounds.",
+          ch4_desc: "The native Windows installer bundles the .NET 9 runtime and handles Stockfish provisioning in pure C# on first launch.",
+          s1_title: "Run kazak-Setup.exe",
+          s1_desc: "Double-click the standard Windows installer. Installs per-user into AppData with zero UAC Admin prompts and clean Start Menu shortcuts.",
+          s2_title: "Auto-Provision Stockfish 17",
+          s2_desc: "On first run, kazak downloads the matching AVX2 or non-AVX2 Stockfish 17 build in pure C#, verifies UCI readiness, and starts analysis.",
+          s3_title: "1-Click Extension Setup",
+          s3_desc: "Click \"Open Extension Folder\" inside the app, enable Developer mode at chrome://extensions/, and choose Load unpacked. Done!",
+          dl_kicker: "05 · OFFICIAL DOWNLOADS",
+          dl_title: "Choose the package for your platform",
+          dl_win_setup_title: "Windows Installer (.exe)",
+          dl_recommended: "Recommended",
+          dl_win_setup_desc: "Native Inno Setup installer — includes Avalonia Desktop App, self-contained .NET 9 backend, and Chrome Extension.",
+          dl_chk_1: "No .bat / .ps1 scripts or .NET SDK needed",
+          dl_chk_2: "No Admin (UAC) rights required",
+          dl_chk_3: "Auto-downloads Stockfish 17 on first run",
+          dl_btn_installer: "Download Setup .exe",
+          dl_win_portable_title: "Windows Portable (.zip)",
+          dl_win_portable_desc: "Unzip and launch Kazak.Desktop.exe directly without installing.",
+          dl_ext_title: "Chrome Extension (.zip)",
+          dl_ext_desc: "Standalone Manifest V3 package for Chess.com & Lichess.",
+          dl_linux_desc: "Self-contained .NET 9 bundle with START_HERE.sh (Lite default or --app).",
+          dl_mac_desc: "Native osx-arm64 build for Apple Silicon with Avalonia Desktop & Bash 3.2+ launcher.",
+          dl_btn_zip: "Download .zip",
+          dl_btn_tar: "Download .tar.gz",
+          footer_copy: "kazak • MIT Open Source • Passive local analysis powered by Stockfish 17",
+          footer_repo: "GitHub Source",
+          footer_releases: "All Releases"
         }
       };
 
-      var currentLang = 'vi';
-      var releaseState = { status: 'loading', tag: '', date: '' };
+      const SCENES = {
+        brilliant: {
+          eco: "C50",
+          opening: "Italian Game · Fried Liver",
+          bookVi: "Đòn chiến thuật",
+          bookEn: "Tactical strike",
+          score: "+5.42",
+          bar: 86,
+          uci: "g5 → f7",
+          san: "Nxf7",
+          brilliant: true,
+          pvs: [
+            ["#1", "g5 → f7 · Nxf7", "+5.42"],
+            ["#2", "d2 → d4 · d4", "+1.85"],
+            ["#3", "e1 → g1 · O-O", "+1.12"]
+          ]
+        },
+        opening: {
+          eco: "C50",
+          opening: "Italian Game · Giuoco Piano",
+          bookVi: "Trong sách",
+          bookEn: "In book",
+          score: "+0.34",
+          bar: 56,
+          uci: "c2 → c3",
+          san: "c3",
+          brilliant: false,
+          pvs: [
+            ["#1", "c2 → c3 · c3", "+0.34"],
+            ["#2", "e1 → g1 · O-O", "+0.28"],
+            ["#3", "d2 → d3 · d3", "+0.22"]
+          ]
+        },
+        endgame: {
+          eco: "D37",
+          opening: "Queen's Gambit Declined",
+          bookVi: "Rời sách",
+          bookEn: "Out of book",
+          score: "+M3",
+          bar: 96,
+          uci: "f7 → f8",
+          san: "Rf8+",
+          brilliant: false,
+          pvs: [
+            ["#1", "f7 → f8 · Rf8+", "+M3"],
+            ["#2", "e6 → d7 · Rd7", "+6.10"],
+            ["#3", "g5 → h6 · Kh6", "+4.20"]
+          ]
+        }
+      };
 
-      function formatSize(bytes) {
-        if (!bytes || typeof bytes !== 'number' || bytes <= 0) {
-          return '';
-        }
-        var mb = bytes / (1024 * 1024);
-        if (mb >= 1) {
-          return mb.toFixed(1) + ' MB';
-        }
-        return Math.max(1, Math.round(bytes / 1024)) + ' KB';
-      }
-
-      function formatDate(iso, lang) {
-        if (!iso) {
-          return '';
-        }
-        try {
-          var d = new Date(iso);
-          return d.toLocaleDateString(lang === 'vi' ? 'vi-VN' : 'en-US', {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric'
-          });
-        } catch (e) {
-          return iso.slice(0, 10);
-        }
-      }
-
-      function updateReleaseStatusText() {
-        var el = document.getElementById('release-status');
-        if (!el) {
-          return;
-        }
-        var dict = TRANSLATIONS[currentLang] || TRANSLATIONS.vi;
-        if (releaseState.status === 'loaded') {
-          var dateStr = formatDate(releaseState.date, currentLang);
-          el.textContent = dict.releaseLoaded
-            .replace('{tag}', releaseState.tag)
-            .replace('{date}', dateStr);
-        } else if (releaseState.status === 'fallback') {
-          el.textContent = dict.releaseFallback;
-        } else {
-          el.textContent = dict.releaseLoading;
-        }
-      }
+      let currentLang = "vi";
+      let currentScene = "brilliant";
 
       function applyLanguage(lang) {
-        currentLang = lang === 'en' ? 'en' : 'vi';
-        var dict = TRANSLATIONS[currentLang];
+        currentLang = lang === "en" ? "en" : "vi";
         document.documentElement.lang = currentLang;
-        document.title = dict.pageTitle;
-
-        var textNodes = document.querySelectorAll('[data-i18n]');
-        for (var i = 0; i < textNodes.length; i++) {
-          var key = textNodes[i].getAttribute('data-i18n');
-          if (Object.prototype.hasOwnProperty.call(dict, key)) {
-            textNodes[i].textContent = dict[key];
+        const dict = I18N[currentLang];
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) {
+            el.textContent = dict[key];
           }
-        }
-
-        var htmlNodes = document.querySelectorAll('[data-i18n-html]');
-        for (var j = 0; j < htmlNodes.length; j++) {
-          var htmlKey = htmlNodes[j].getAttribute('data-i18n-html');
-          if (Object.prototype.hasOwnProperty.call(dict, htmlKey)) {
-            htmlNodes[j].innerHTML = dict[htmlKey];
-          }
-        }
-
-        var btnVi = document.getElementById('btn-vi');
-        var btnEn = document.getElementById('btn-en');
-        if (btnVi && btnEn) {
-          btnVi.classList.toggle('active', currentLang === 'vi');
-          btnEn.classList.toggle('active', currentLang === 'en');
-        }
-
-        updateReleaseStatusText();
-
-        try {
-          window.localStorage.setItem(STORAGE_KEY, currentLang);
-        } catch (e) {
-          // Ignore storage errors in private browsing modes.
-        }
+        });
+        const btnVi = document.getElementById("btn-vi");
+        const btnEn = document.getElementById("btn-en");
+        if (btnVi) btnVi.setAttribute("aria-pressed", String(currentLang === "vi"));
+        if (btnEn) btnEn.setAttribute("aria-pressed", String(currentLang === "en"));
+        renderScene(currentScene, false);
       }
 
-      function findAsset(assets, primaryRegex, fallbackRegex) {
-        if (!Array.isArray(assets)) {
-          return null;
-        }
-        for (var i = 0; i < assets.length; i++) {
-          if (assets[i] && typeof assets[i].name === 'string' && primaryRegex.test(assets[i].name)) {
-            return assets[i];
-          }
-        }
-        if (fallbackRegex) {
-          for (var j = 0; j < assets.length; j++) {
-            if (assets[j] && typeof assets[j].name === 'string' && fallbackRegex.test(assets[j].name)) {
-              return assets[j];
-            }
-          }
-        }
-        return null;
-      }
+      function renderScene(key, trigger3d) {
+        const s = SCENES[key] || SCENES.brilliant;
+        currentScene = key;
+        const ecoEl = document.getElementById("demo-eco");
+        const openEl = document.getElementById("demo-opening");
+        const bookEl = document.getElementById("demo-book-state");
+        const scoreEl = document.getElementById("demo-eval-score");
+        const barEl = document.getElementById("demo-eval-bar");
+        const boxEl = document.getElementById("demo-move-box");
+        const badgeEl = document.getElementById("demo-brilliant-badge");
+        const uciEl = document.getElementById("demo-uci");
+        const sanEl = document.getElementById("demo-san");
+        const pvEl = document.getElementById("demo-pv-list");
+        const panelEl = document.getElementById("hud-panel");
 
-      function bindAsset(linkId, labelId, asset, fallbackUrl) {
-        var link = document.getElementById(linkId);
-        var label = labelId ? document.getElementById(labelId) : null;
-        if (asset && asset.browser_download_url) {
-          if (link) {
-            link.href = asset.browser_download_url;
-          }
-          if (label) {
-            var sz = formatSize(asset.size);
-            label.textContent = sz ? asset.name + ' (' + sz + ')' : asset.name;
-          }
-        } else if (link) {
-          link.href = fallbackUrl;
-        }
-      }
+        if (ecoEl) ecoEl.textContent = s.eco;
+        if (openEl) openEl.textContent = s.opening;
+        if (bookEl) bookEl.textContent = currentLang === "en" ? s.bookEn : s.bookVi;
+        if (scoreEl) scoreEl.textContent = s.score;
+        if (barEl) barEl.style.width = s.bar + "%";
+        if (boxEl) boxEl.classList.toggle("is-brilliant", Boolean(s.brilliant));
+        if (badgeEl) badgeEl.hidden = !s.brilliant;
+        if (uciEl) uciEl.textContent = s.uci;
+        if (sanEl) sanEl.textContent = s.san;
+        if (panelEl) panelEl.setAttribute("aria-labelledby", "tab-" + key);
 
-      function loadLatestRelease() {
-        if (typeof window.fetch !== 'function') {
-          releaseState.status = 'fallback';
-          updateReleaseStatusText();
-          return;
-        }
-
-        window.fetch(API_URL, { headers: { Accept: 'application/vnd.github+json' } })
-          .then(function (resp) {
-            if (!resp.ok) {
-              throw new Error('HTTP ' + resp.status);
-            }
-            return resp.json();
-          })
-          .then(function (data) {
-            var releasePageUrl = (data && data.html_url) ? data.html_url : FALLBACK_URL;
-            var tag = (data && data.tag_name) ? data.tag_name : 'v1.3.0';
-            var assets = (data && Array.isArray(data.assets)) ? data.assets : [];
-
-            var badge = document.getElementById('version-badge');
-            if (badge) {
-              badge.textContent = tag;
-            }
-
-            var winExe = findAsset(assets, /^kazak-Setup-.*\.exe$/i, /\.exe$/i);
-            var winZip = findAsset(assets, /^kazak-.*-win-x64\.zip$/i, /win.*\.zip$/i);
-            var extZip = findAsset(assets, /^kazak-.*-chrome-extension\.zip$/i, /extension.*\.zip$/i);
-            var linuxTar = findAsset(assets, /^kazak-.*-linux-x64\.tar\.gz$/i, /linux.*\.tar\.gz$/i);
-            var macosTar = findAsset(assets, /^kazak-.*-osx-arm64\.tar\.gz$/i, /(osx|macos).*\.tar\.gz$/i);
-            var checksums = findAsset(assets, /^SHA256SUMS\.txt$/i, null);
-
-            var primaryCta = document.getElementById('cta-primary');
-            if (primaryCta) {
-              primaryCta.href = (winExe && winExe.browser_download_url)
-                ? winExe.browser_download_url
-                : ((winZip && winZip.browser_download_url) ? winZip.browser_download_url : releasePageUrl);
-            }
-
-            bindAsset('dl-win-exe', 'file-win-exe', winExe, releasePageUrl);
-            bindAsset('dl-win-zip', 'file-win-zip', winZip, releasePageUrl);
-            bindAsset('dl-ext-zip', 'file-ext-zip', extZip, releasePageUrl);
-            bindAsset('dl-linux', null, linuxTar, releasePageUrl);
-            bindAsset('dl-macos', null, macosTar, releasePageUrl);
-
-            var unixFileEl = document.getElementById('file-unix');
-            if (unixFileEl && (linuxTar || macosTar)) {
-              var parts = [];
-              if (linuxTar) {
-                var lsz = formatSize(linuxTar.size);
-                parts.push(lsz ? linuxTar.name + ' (' + lsz + ')' : linuxTar.name);
-              }
-              if (macosTar) {
-                var msz = formatSize(macosTar.size);
-                parts.push(msz ? macosTar.name + ' (' + msz + ')' : macosTar.name);
-              }
-              unixFileEl.textContent = parts.join(' · ');
-            }
-
-            var checksumsEl = document.getElementById('checksums-link');
-            if (checksumsEl) {
-              checksumsEl.href = (checksums && checksums.browser_download_url)
-                ? checksums.browser_download_url
-                : releasePageUrl;
-            }
-
-            releaseState = {
-              status: 'loaded',
-              tag: tag,
-              date: data.published_at || ''
-            };
-            updateReleaseStatusText();
-          })
-          .catch(function () {
-            releaseState.status = 'fallback';
-            updateReleaseStatusText();
+        if (pvEl) {
+          pvEl.textContent = "";
+          s.pvs.forEach(function (row, idx) {
+            const div = document.createElement("div");
+            div.className = idx === 0 ? "pv-item first" : "pv-item";
+            const r = document.createElement("span");
+            r.className = "pv-rank";
+            r.textContent = row[0];
+            const m = document.createElement("span");
+            m.textContent = row[1];
+            const sc = document.createElement("span");
+            sc.className = "pv-score";
+            sc.textContent = row[2];
+            div.appendChild(r);
+            div.appendChild(m);
+            div.appendChild(sc);
+            pvEl.appendChild(div);
           });
-      }
-
-      var btnVi = document.getElementById('btn-vi');
-      var btnEn = document.getElementById('btn-en');
-      if (btnVi) {
-        btnVi.addEventListener('click', function () { applyLanguage('vi'); });
-      }
-      if (btnEn) {
-        btnEn.addEventListener('click', function () { applyLanguage('en'); });
-      }
-
-      var initialLang = 'vi';
-      try {
-        var saved = window.localStorage.getItem(STORAGE_KEY);
-        if (saved === 'en' || saved === 'vi') {
-          initialLang = saved;
         }
-      } catch (e) {
-        // Default to Vietnamese.
+
+        document.querySelectorAll(".scene-tab").forEach(function (btn) {
+          const active = btn.getAttribute("data-scene") === key;
+          btn.setAttribute("aria-selected", String(active));
+        });
+
+        if (trigger3d && typeof window.__kazak3DPulse === "function") {
+          window.__kazak3DPulse(key);
+        }
       }
 
-      applyLanguage(initialLang);
+      document.getElementById("btn-vi")?.addEventListener("click", function () { applyLanguage("vi"); });
+      document.getElementById("btn-en")?.addEventListener("click", function () { applyLanguage("en"); });
+
+      const tabList = Array.from(document.querySelectorAll(".scene-tab"));
+      tabList.forEach(function (tab, idx) {
+        tab.addEventListener("click", function () {
+          renderScene(tab.getAttribute("data-scene"), true);
+        });
+        tab.addEventListener("keydown", function (ev) {
+          let nextIdx = -1;
+          if (ev.key === "ArrowRight") nextIdx = (idx + 1) % tabList.length;
+          else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + tabList.length) % tabList.length;
+          else if (ev.key === "Home") nextIdx = 0;
+          else if (ev.key === "End") nextIdx = tabList.length - 1;
+          if (nextIdx >= 0) {
+            ev.preventDefault();
+            tabList[nextIdx].focus();
+            renderScene(tabList[nextIdx].getAttribute("data-scene"), true);
+          }
+        });
+      });
+
+      // Chapter rail navigation & header state
+      const chapterDots = Array.from(document.querySelectorAll(".chapter-dot"));
+      chapterDots.forEach(function (dot) {
+        dot.addEventListener("click", function () {
+          const target = document.querySelector(dot.getAttribute("data-target"));
+          if (target) target.scrollIntoView({ behavior: "smooth" });
+        });
+      });
+
+      const headerEl = document.getElementById("site-header");
+      const progressFill = document.getElementById("scroll-progress");
+      const chapterSections = Array.from(document.querySelectorAll("section.chapter"));
+
+      function updateScrollHud() {
+        const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+        const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const ratio = Math.min(1, Math.max(0, scrollTop / maxScroll));
+        if (progressFill) progressFill.style.transform = "scaleX(" + ratio.toFixed(4) + ")";
+        if (headerEl) headerEl.classList.toggle("scrolled", scrollTop > 24);
+
+        let activeIdx = 0;
+        const mid = window.innerHeight * 0.42;
+        chapterSections.forEach(function (sec, i) {
+          const rect = sec.getBoundingClientRect();
+          if (rect.top <= mid) activeIdx = i;
+        });
+        chapterDots.forEach(function (dot, i) {
+          if (i === activeIdx) dot.setAttribute("aria-current", "true");
+          else dot.removeAttribute("aria-current");
+        });
+      }
+
+      window.addEventListener("scroll", updateScrollHud, { passive: true });
+      window.addEventListener("resize", updateScrollHud, { passive: true });
+      updateScrollHud();
+
+      // Live GitHub Releases API hydration
+      function formatMb(bytes) {
+        if (!bytes || bytes <= 0) return "";
+        return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+      }
+
+      async function loadLatestRelease() {
+        try {
+          const res = await fetch("https://api.github.com/repos/Nhanduc2912/kazak/releases/latest", {
+            headers: { "Accept": "application/vnd.github+json" }
+          });
+          if (!res.ok) return;
+          const rel = await res.json();
+          if (!rel || !rel.tag_name) return;
+
+          const tag = rel.tag_name;
+          const navVer = document.getElementById("nav-version");
+          const relBadge = document.getElementById("release-tag-badge");
+          const relDate = document.getElementById("release-date-text");
+          if (navVer) navVer.textContent = tag;
+          if (relBadge) relBadge.textContent = tag;
+          if (relDate && rel.published_at) {
+            relDate.textContent = rel.published_at.slice(0, 10);
+          }
+
+          const assets = Array.isArray(rel.assets) ? rel.assets : [];
+          const findAsset = function (re) {
+            return assets.find(function (a) { return a && re.test(a.name); });
+          };
+
+          const winSetup = findAsset(/^kazak-Setup-.*-win-x64\.exe$/i);
+          const winPort = findAsset(/^kazak-.*-win-x64(-portable)?\.zip$/i);
+          const extZip = findAsset(/^kazak-.*-chrome-extension\.zip$/i);
+          const linuxTar = findAsset(/^kazak-.*-linux-x64\.tar\.gz$/i);
+          const macTar = findAsset(/^kazak-.*-osx-arm64\.tar\.gz$/i);
+          const shaFile = findAsset(/^SHA256SUMS\.txt$/i);
+
+          if (winSetup) {
+            const heroBtn = document.getElementById("hero-download-btn");
+            const dlBtn = document.getElementById("dl-win-installer");
+            const heroMeta = document.getElementById("hero-exe-meta");
+            const sizeEl = document.getElementById("size-win-installer");
+            if (heroBtn) heroBtn.href = winSetup.browser_download_url;
+            if (dlBtn) dlBtn.href = winSetup.browser_download_url;
+            if (heroMeta) heroMeta.textContent = tag + " · " + formatMb(winSetup.size);
+            if (sizeEl) sizeEl.textContent = winSetup.name + " (" + formatMb(winSetup.size) + ")";
+          }
+          if (winPort) {
+            const el = document.getElementById("dl-win-portable");
+            const sz = document.getElementById("size-win-portable");
+            if (el) el.href = winPort.browser_download_url;
+            if (sz) sz.textContent = formatMb(winPort.size);
+          }
+          if (extZip) {
+            const el = document.getElementById("dl-ext");
+            const sz = document.getElementById("size-ext");
+            if (el) el.href = extZip.browser_download_url;
+            if (sz) sz.textContent = Math.max(1, Math.round(extZip.size / 1024)) + " KB";
+          }
+          if (linuxTar) {
+            const el = document.getElementById("dl-linux");
+            const sz = document.getElementById("size-linux");
+            if (el) el.href = linuxTar.browser_download_url;
+            if (sz) sz.textContent = formatMb(linuxTar.size);
+          }
+          if (macTar) {
+            const el = document.getElementById("dl-mac");
+            const sz = document.getElementById("size-mac");
+            if (el) el.href = macTar.browser_download_url;
+            if (sz) sz.textContent = formatMb(macTar.size);
+          }
+          if (shaFile) {
+            const el = document.getElementById("sha256-link");
+            if (el) el.href = shaFile.browser_download_url;
+          }
+        } catch (_err) {
+          // Graceful fallback: static release links stay intact.
+        }
+      }
+
+      applyLanguage("vi");
       loadLatestRelease();
     })();
+  </script>
+
+  <!-- REAL 3D WEBGL SCENE (THREE.JS + GSAP SCROLLTRIGGER CONTINUOUS FRAME CHOREOGRAPHY) -->
+  <script type="module">
+    import * as THREE from "three";
+
+    const canvas = document.getElementById("webgl-stage");
+    const motionBtn = document.getElementById("motion-toggle");
+    const motionLabel = document.getElementById("motion-toggle-label");
+    const reducedMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    let motionPaused = reducedMedia.matches;
+    const syncMotionButton = () => {
+      if (motionLabel) motionLabel.textContent = motionPaused ? "3D: PAUSED" : "3D: ON";
+    };
+    syncMotionButton();
+
+    if (motionBtn) {
+      motionBtn.addEventListener("click", () => {
+        motionPaused = !motionPaused;
+        syncMotionButton();
+        if (!motionPaused && !rafId) {
+          lastTime = performance.now();
+          rafId = requestAnimationFrame(animate);
+        }
+      });
+    }
+
+    // Track GPU resources for strict disposal on page teardown
+    const disposables = [];
+    const track = (res) => {
+      if (res && typeof res.dispose === "function") disposables.push(res);
+      return res;
+    };
+
+    let renderer = null;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance"
+      });
+    } catch (_e) {
+      renderer = null;
+    }
+
+    if (!renderer) {
+      // Clean fallback if WebGL is disabled
+      canvas.style.background =
+        "radial-gradient(circle at 65% 35%, rgba(225,29,72,0.22), transparent 55%), radial-gradient(circle at 30% 75%, rgba(168,85,247,0.16), transparent 55%)";
+    } else {
+      THREE.ColorManagement.enabled = true;
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.18;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x07080c, 0.048);
+
+      const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.set(0.0, 0.15, 7.3);
+
+      // Lighting rig (dynamically animated across scroll chapters)
+      const ambient = new THREE.AmbientLight(0x1f2438, 1.35);
+      scene.add(ambient);
+
+      const keyLight = new THREE.PointLight(0xe11d48, 44, 30, 1.6);
+      keyLight.position.set(4.2, 3.6, 5.0);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.PointLight(0xff4d73, 28, 28, 1.6);
+      rimLight.position.set(-5.0, -2.6, 3.5);
+      scene.add(rimLight);
+
+      const accentLight = new THREE.PointLight(0xa855f7, 8, 26, 1.5);
+      accentLight.position.set(0.0, 4.5, -3.5);
+      scene.add(accentLight);
+
+      const topDir = new THREE.DirectionalLight(0xffffff, 0.85);
+      topDir.position.set(2, 6, 4);
+      scene.add(topDir);
+
+      // Master 3D Emblem Group (represents the bespoke kazak crimson geometric mark — ZERO chess pieces, ZERO letters)
+      const prismRig = new THREE.Group();
+      prismRig.position.set(0.35, 0.1, 0.0);
+      scene.add(prismRig);
+
+      // Build beveled chevron-shard geometry (matching kazak's 4 faceted shards)
+      const shardShape = new THREE.Shape();
+      shardShape.moveTo(0, 1.32);
+      shardShape.lineTo(0.82, 0.44);
+      shardShape.lineTo(0.46, 0.08);
+      shardShape.lineTo(0, 0.56);
+      shardShape.lineTo(-0.46, 0.08);
+      shardShape.lineTo(-0.82, 0.44);
+      shardShape.closePath();
+
+      const shardGeo = track(new THREE.ExtrudeGeometry(shardShape, {
+        depth: 0.28,
+        bevelEnabled: true,
+        bevelSegments: 4,
+        steps: 1,
+        bevelSize: 0.075,
+        bevelThickness: 0.09
+      }));
+      shardGeo.center();
+
+      const shardMat = track(new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(0xdc143c),
+        emissive: new THREE.Color(0x3a0513),
+        emissiveIntensity: 0.7,
+        metalness: 0.45,
+        roughness: 0.16,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.12
+      }));
+
+      const edgeMat = track(new THREE.LineBasicMaterial({
+        color: 0xff6b8b,
+        transparent: true,
+        opacity: 0.45
+      }));
+
+      const shardEdgesGeo = track(new THREE.EdgesGeometry(shardGeo, 24));
+
+      // 4 directional shards (Top, Right, Bottom, Left)
+      const shardAnchors = [
+        { dir: new THREE.Vector3(0, 1, 0), rotZ: 0 },
+        { dir: new THREE.Vector3(1, 0, 0), rotZ: -Math.PI / 2 },
+        { dir: new THREE.Vector3(0, -1, 0), rotZ: Math.PI },
+        { dir: new THREE.Vector3(-1, 0, 0), rotZ: Math.PI / 2 }
+      ];
+
+      const shards = shardAnchors.map((cfg) => {
+        const holder = new THREE.Group();
+        const mesh = new THREE.Mesh(shardGeo, shardMat);
+        const wire = new THREE.LineSegments(shardEdgesGeo, edgeMat);
+        mesh.add(wire);
+        mesh.rotation.z = cfg.rotZ;
+        holder.add(mesh);
+        const basePos = cfg.dir.clone().multiplyScalar(1.02);
+        holder.position.copy(basePos);
+        prismRig.add(holder);
+        return { holder, mesh, dir: cfg.dir, basePos };
+      });
+
+      // Central Faceted Diamond Core
+      const coreGeo = track(new THREE.OctahedronGeometry(0.62, 0));
+      const coreMat = track(new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(0xff2e59),
+        emissive: new THREE.Color(0x9f1239),
+        emissiveIntensity: 1.15,
+        metalness: 0.25,
+        roughness: 0.08,
+        clearcoat: 1.0,
+        transmission: 0.18,
+        ior: 1.8
+      }));
+      const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      prismRig.add(coreMesh);
+
+      const coreCageGeo = track(new THREE.OctahedronGeometry(0.76, 0));
+      const coreCageWire = track(new THREE.WireframeGeometry(coreCageGeo));
+      const coreCageMat = track(new THREE.LineBasicMaterial({
+        color: 0xfb7185,
+        transparent: true,
+        opacity: 0.52
+      }));
+      const coreCage = new THREE.LineSegments(coreCageWire, coreCageMat);
+      prismRig.add(coreCage);
+
+      // Precision Gyroscope Calculation Rings
+      const ring1Geo = track(new THREE.TorusGeometry(2.15, 0.018, 12, 96));
+      const ring1Mat = track(new THREE.MeshBasicMaterial({
+        color: 0xe11d48,
+        transparent: true,
+        opacity: 0.42
+      }));
+      const ring1 = new THREE.Mesh(ring1Geo, ring1Mat);
+      ring1.rotation.x = Math.PI * 0.38;
+      prismRig.add(ring1);
+
+      const ring2Geo = track(new THREE.TorusGeometry(2.68, 0.012, 10, 96));
+      const ring2Mat = track(new THREE.MeshBasicMaterial({
+        color: 0xc084fc,
+        transparent: true,
+        opacity: 0.24
+      }));
+      const ring2 = new THREE.Mesh(ring2Geo, ring2Mat);
+      ring2.rotation.y = Math.PI * 0.32;
+      ring2.rotation.x = -Math.PI * 0.25;
+      prismRig.add(ring2);
+
+      // Tactical Calculation Rays & Orbiting Search Nodes (24 dynamic 3D nodes)
+      const latticeGroup = new THREE.Group();
+      prismRig.add(latticeGroup);
+
+      const nodeCount = 24;
+      const nodeGeo = track(new THREE.IcosahedronGeometry(0.055, 0));
+      const nodeMat = track(new THREE.MeshBasicMaterial({ color: 0xfb7185 }));
+      const nodeBasePositions = [];
+      const nodeMeshes = [];
+      const linePositions = new Float32Array(nodeCount * 2 * 3);
+
+      for (let i = 0; i < nodeCount; i++) {
+        const phi = Math.acos(1 - (2 * (i + 0.5)) / nodeCount);
+        const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+        const r = 2.35 + (i % 3) * 0.55;
+        const pos = new THREE.Vector3(
+          r * Math.sin(phi) * Math.cos(theta),
+          r * Math.cos(phi),
+          r * Math.sin(phi) * Math.sin(theta)
+        );
+        nodeBasePositions.push(pos);
+        const m = new THREE.Mesh(nodeGeo, nodeMat);
+        m.position.copy(pos);
+        latticeGroup.add(m);
+        nodeMeshes.push(m);
+      }
+
+      const rayGeo = track(new THREE.BufferGeometry());
+      rayGeo.setAttribute("position", new THREE.BufferAttribute(linePositions, 3));
+      const rayMat = track(new THREE.LineBasicMaterial({
+        color: 0xe11d48,
+        transparent: true,
+        opacity: 0.24
+      }));
+      const rayLines = new THREE.LineSegments(rayGeo, rayMat);
+      latticeGroup.add(rayLines);
+
+      // Deep Volumetric Particle Starfield (1,200 depth-layered particles)
+      const pCount = 1200;
+      const pPos = new Float32Array(pCount * 3);
+      const pCol = new Float32Array(pCount * 3);
+      const cCrimson = new THREE.Color(0xe11d48);
+      const cViolet = new THREE.Color(0xa855f7);
+      const cWarm = new THREE.Color(0xf8fafc);
+
+      for (let i = 0; i < pCount; i++) {
+        const spread = 28;
+        pPos[i * 3] = (Math.random() - 0.5) * spread;
+        pPos[i * 3 + 1] = (Math.random() - 0.5) * spread * 0.9;
+        pPos[i * 3 + 2] = (Math.random() - 0.5) * 22 - 4;
+
+        const pick = Math.random();
+        const col = pick < 0.55 ? cCrimson : (pick < 0.82 ? cViolet : cWarm);
+        pCol[i * 3] = col.r;
+        pCol[i * 3 + 1] = col.g;
+        pCol[i * 3 + 2] = col.b;
+      }
+
+      const particleGeo = track(new THREE.BufferGeometry());
+      particleGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+      particleGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
+      const particleMat = track(new THREE.PointsMaterial({
+        size: 0.065,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      }));
+      const particles = new THREE.Points(particleGeo, particleMat);
+      scene.add(particles);
+
+      // Scroll-scrubbed state object driven continuously by GSAP ScrollTrigger
+      const rigState = {
+        rigX: 0.35,
+        rigY: 0.1,
+        rigZ: 0.0,
+        rotX: 0.14,
+        rotY: -0.35,
+        rotZ: 0.0,
+        explode: 0.0,
+        shardTwist: 0.0,
+        ringScale: 1.0,
+        latticeScale: 0.78,
+        camX: 0.0,
+        camY: 0.15,
+        camZ: 7.3,
+        violetMix: 0.0,
+        emeraldMix: 0.0,
+        spinSpeed: 0.35
+      };
+
+      const colRed = new THREE.Color(0xdc143c);
+      const colPurple = new THREE.Color(0x9333ea);
+      const colGreen = new THREE.Color(0x16a34a);
+      const colRedEmissive = new THREE.Color(0x3a0513);
+      const colPurpleEmissive = new THREE.Color(0x3b0764);
+      const colGreenEmissive = new THREE.Color(0x052e16);
+      const tmpColor = new THREE.Color();
+      const tmpEmissive = new THREE.Color();
+
+      // Configure GSAP ScrollTrigger continuous scrub choreography (5 full chapters)
+      const hasGsap = typeof window.gsap !== "undefined" && typeof window.ScrollTrigger !== "undefined";
+      if (hasGsap) {
+        window.gsap.registerPlugin(window.ScrollTrigger);
+
+        if (!reducedMedia.matches) {
+          const masterTl = window.gsap.timeline({
+            scrollTrigger: {
+              trigger: "#main",
+              start: "top top",
+              end: "bottom bottom",
+              scrub: 1
+            }
+          });
+
+          // Chapter 1 -> Chapter 2 (Engine Exploded View)
+          masterTl.to(rigState, {
+            rigX: 2.1,
+            rigY: -0.15,
+            rigZ: 0.25,
+            rotX: 0.55,
+            rotY: 1.45,
+            rotZ: 0.2,
+            explode: 0.88,
+            shardTwist: 0.45,
+            ringScale: 1.24,
+            latticeScale: 1.18,
+            camX: -0.9,
+            camY: 0.55,
+            camZ: 6.4,
+            violetMix: 0.12,
+            emeraldMix: 0.0,
+            spinSpeed: 0.65,
+            ease: "none",
+            duration: 1
+          });
+
+          // Chapter 2 -> Chapter 3 (Brilliant Violet Vortex)
+          masterTl.to(rigState, {
+            rigX: -1.95,
+            rigY: 0.1,
+            rigZ: 0.65,
+            rotX: -0.35,
+            rotY: 3.35,
+            rotZ: -0.35,
+            explode: 0.42,
+            shardTwist: 1.15,
+            ringScale: 1.42,
+            latticeScale: 1.32,
+            camX: 0.55,
+            camY: -0.2,
+            camZ: 5.7,
+            violetMix: 1.0,
+            emeraldMix: 0.0,
+            spinSpeed: 1.05,
+            ease: "none",
+            duration: 1
+          });
+
+          // Chapter 3 -> Chapter 4 (Emerald Ready Overhead Pipeline)
+          masterTl.to(rigState, {
+            rigX: 0.0,
+            rigY: 0.55,
+            rigZ: -0.3,
+            rotX: 0.92,
+            rotY: 4.9,
+            rotZ: 0.15,
+            explode: 0.22,
+            shardTwist: 0.25,
+            ringScale: 1.15,
+            latticeScale: 0.96,
+            camX: 0.0,
+            camY: 1.35,
+            camZ: 6.9,
+            violetMix: 0.1,
+            emeraldMix: 0.78,
+            spinSpeed: 0.52,
+            ease: "none",
+            duration: 1
+          });
+
+          // Chapter 4 -> Chapter 5 (Reassembled Crimson Emblem Finale)
+          masterTl.to(rigState, {
+            rigX: 0.0,
+            rigY: 0.05,
+            rigZ: -0.5,
+            rotX: 0.18,
+            rotY: 6.283,
+            rotZ: 0.0,
+            explode: 0.0,
+            shardTwist: 0.0,
+            ringScale: 1.04,
+            latticeScale: 0.76,
+            camX: 0.0,
+            camY: 0.0,
+            camZ: 7.4,
+            violetMix: 0.0,
+            emeraldMix: 0.0,
+            spinSpeed: 0.38,
+            ease: "none",
+            duration: 1
+          });
+
+          // Smooth subtle section reveals (keeps content visible even before JS / no SEO opacity trap)
+          document.querySelectorAll(".reveal-block").forEach((el) => {
+            window.gsap.from(el, {
+              y: 22,
+              opacity: 0.25,
+              duration: 0.65,
+              ease: "power2.out",
+              scrollTrigger: {
+                trigger: el,
+                start: "top 92%",
+                toggleActions: "play none none reverse"
+              }
+            });
+          });
+        }
+      }
+
+      // Interactive Demo Tab -> Live 3D Impulse
+      let impulseEnergy = 0;
+      let impulseHue = 0; // 0 = crimson, 1 = violet, 2 = emerald/cyan
+      window.__kazak3DPulse = (sceneKey) => {
+        impulseEnergy = 1.0;
+        impulseHue = sceneKey === "brilliant" ? 1 : (sceneKey === "endgame" ? 2 : 0);
+        if (hasGsap && !motionPaused) {
+          window.gsap.fromTo(prismRig.scale,
+            { x: 1.14, y: 1.14, z: 1.14 },
+            { x: 1, y: 1, z: 1, duration: 0.75, ease: "elastic.out(1, 0.45)" }
+          );
+        }
+      };
+
+      // Pointer parallax (subtle, damped)
+      const pointer = { tx: 0, ty: 0, x: 0, y: 0 };
+      window.addEventListener("pointermove", (ev) => {
+        pointer.tx = (ev.clientX / window.innerWidth - 0.5) * 2;
+        pointer.ty = (ev.clientY / window.innerHeight - 0.5) * 2;
+      }, { passive: true });
+
+      // Responsive canvas sizing
+      const onResize = () => {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h, false);
+      };
+      window.addEventListener("resize", onResize, { passive: true });
+
+      // Expose read-only telemetry hook for automated verification
+      window.__kazak3DState = () => ({
+        webgl: true,
+        paused: motionPaused,
+        explode: Number(rigState.explode.toFixed(3)),
+        violetMix: Number(rigState.violetMix.toFixed(3)),
+        emeraldMix: Number(rigState.emeraldMix.toFixed(3)),
+        camZ: Number(camera.position.z.toFixed(3)),
+        rigX: Number(prismRig.position.x.toFixed(3))
+      });
+
+      // 60fps Continuous Render Loop
+      let elapsed = 0;
+      let lastTime = performance.now();
+      let rafId = 0;
+
+      const renderFrame = (dt) => {
+        elapsed += dt * rigState.spinSpeed;
+        impulseEnergy = Math.max(0, impulseEnergy - dt * 1.4);
+
+        pointer.x += (pointer.tx - pointer.x) * Math.min(1, dt * 4.5);
+        pointer.y += (pointer.ty - pointer.y) * Math.min(1, dt * 4.5);
+
+        const mobileScale = window.innerWidth < 960 ? 0.68 : 1.0;
+        const responsiveX = window.innerWidth < 960 ? rigState.rigX * 0.22 : rigState.rigX;
+
+        prismRig.position.set(
+          responsiveX + pointer.x * 0.22,
+          rigState.rigY + Math.sin(elapsed * 1.6) * 0.14 - pointer.y * 0.16,
+          rigState.rigZ
+        );
+        prismRig.scale.setScalar(mobileScale * (1 + impulseEnergy * 0.06));
+
+        prismRig.rotation.set(
+          rigState.rotX + pointer.y * 0.18 + Math.sin(elapsed * 0.9) * 0.06,
+          rigState.rotY + elapsed * 0.45 + pointer.x * 0.24,
+          rigState.rotZ + Math.cos(elapsed * 0.7) * 0.04
+        );
+
+        // Animate 4 sculpted shards exploding & twisting smoothly along 3D normals
+        const explodeDist = rigState.explode * 1.15 + impulseEnergy * 0.18;
+        for (let i = 0; i < shards.length; i++) {
+          const s = shards[i];
+          const zWave = Math.sin(elapsed * 1.8 + i * 1.57) * (0.08 + rigState.explode * 0.22);
+          s.holder.position.set(
+            s.basePos.x + s.dir.x * explodeDist,
+            s.basePos.y + s.dir.y * explodeDist,
+            zWave
+          );
+          s.holder.rotation.x = rigState.shardTwist * (i % 2 === 0 ? 1 : -1) * 0.65;
+          s.holder.rotation.y = rigState.shardTwist * (i % 2 === 0 ? -1 : 1) * 0.65;
+        }
+
+        // Core & gyroscope counter-rotation
+        coreMesh.rotation.y = -elapsed * 1.4;
+        coreMesh.rotation.x = elapsed * 0.85;
+        coreCage.rotation.y = elapsed * 0.9;
+        coreCage.rotation.z = -elapsed * 0.65;
+
+        ring1.scale.setScalar(rigState.ringScale);
+        ring1.rotation.z = elapsed * 0.55;
+        ring2.scale.setScalar(rigState.ringScale);
+        ring2.rotation.z = -elapsed * 0.42;
+
+        // Update 3D tactical calculation lattice & connecting rays
+        latticeGroup.scale.setScalar(rigState.latticeScale);
+        latticeGroup.rotation.y = -elapsed * 0.28;
+        latticeGroup.rotation.x = Math.sin(elapsed * 0.35) * 0.22;
+
+        const attr = rayGeo.attributes.position;
+        for (let i = 0; i < nodeCount; i++) {
+          const base = nodeBasePositions[i];
+          const wobble = 1 + Math.sin(elapsed * 2.1 + i * 0.7) * 0.08;
+          const nx = base.x * wobble;
+          const ny = base.y * wobble;
+          const nz = base.z * wobble;
+          nodeMeshes[i].position.set(nx, ny, nz);
+
+          // Ray from core (0,0,0) to tactical node
+          const offset = i * 6;
+          attr.array[offset] = 0;
+          attr.array[offset + 1] = 0;
+          attr.array[offset + 2] = 0;
+          attr.array[offset + 3] = nx;
+          attr.array[offset + 4] = ny;
+          attr.array[offset + 5] = nz;
+        }
+        attr.needsUpdate = true;
+
+        // Dynamic color morph across scroll chapters (Crimson -> Brilliant Violet -> Ready Emerald -> Crimson)
+        const activeViolet = Math.min(1, rigState.violetMix + (impulseHue === 1 ? impulseEnergy * 0.7 : 0));
+        const activeEmerald = Math.min(1, rigState.emeraldMix + (impulseHue === 2 ? impulseEnergy * 0.55 : 0));
+
+        tmpColor.copy(colRed).lerp(colPurple, activeViolet).lerp(colGreen, activeEmerald);
+        tmpEmissive.copy(colRedEmissive).lerp(colPurpleEmissive, activeViolet).lerp(colGreenEmissive, activeEmerald);
+
+        shardMat.color.copy(tmpColor);
+        shardMat.emissive.copy(tmpEmissive);
+        coreMat.color.copy(tmpColor).offsetHSL(0, 0.05, 0.1);
+        coreMat.emissive.copy(tmpColor);
+        keyLight.color.copy(tmpColor);
+        rayMat.color.copy(tmpColor);
+        ring1Mat.color.copy(tmpColor);
+        accentLight.intensity = 10 + activeViolet * 36 + impulseEnergy * 24;
+
+        // Particles continuous depth drift
+        particles.rotation.y = elapsed * 0.055;
+        particles.rotation.x = rigState.rotX * 0.22;
+
+        // Smooth camera tracking
+        camera.position.set(
+          rigState.camX + pointer.x * 0.35,
+          rigState.camY - pointer.y * 0.25,
+          rigState.camZ
+        );
+        camera.lookAt(responsiveX * 0.35, rigState.rigY * 0.4, 0);
+
+        renderer.render(scene, camera);
+      };
+
+      // Always render at least 1 crisp initial frame (even when prefers-reduced-motion is active)
+      renderFrame(0.016);
+
+      function animate(now) {
+        if (motionPaused) {
+          rafId = 0;
+          return;
+        }
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        renderFrame(dt);
+        rafId = requestAnimationFrame(animate);
+      }
+
+      if (!motionPaused) {
+        rafId = requestAnimationFrame(animate);
+      }
+
+      // Clean GPU resource disposal on teardown
+      window.addEventListener("beforeunload", () => {
+        if (rafId) cancelAnimationFrame(rafId);
+        disposables.forEach((d) => {
+          try { d.dispose(); } catch (_e) {}
+        });
+        try { renderer.dispose(); } catch (_e) {}
+      });
+    }
   </script>
 </body>
 </html>

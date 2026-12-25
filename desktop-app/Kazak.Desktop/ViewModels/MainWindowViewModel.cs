@@ -133,6 +133,79 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _canStopBackend;
 
+    [ObservableProperty]
+    private bool _isAdvancedExpanded;
+
+    public string AdvancedExpandChevron => IsAdvancedExpanded ? "▾" : "▸";
+
+    /// <summary>
+    /// True when local service, Stockfish engine, and Chrome Extension are all healthy with no active provisioning error.
+    /// </summary>
+    public bool IsAllSystemsReady =>
+        IsBackendOnline &&
+        IsStockfishAlive &&
+        IsExtensionConnected &&
+        !IsProvisioningStockfish &&
+        !HasProvisioningError;
+
+    /// <summary>
+    /// True when any connection or readiness subsystem needs user attention.
+    /// </summary>
+    public bool HasConnectionIssue => !IsAllSystemsReady;
+
+    /// <summary>
+    /// Collapses the full connection status card into the single-line header indicator when all systems are green,
+    /// and automatically expands it when there is an issue (while avoiding duplicate banners when provisioning is visible).
+    /// </summary>
+    public bool ShowConnectionStatusPanel => HasConnectionIssue && !ShowProvisioningBanner;
+
+    public bool IsHeaderStatusReady => IsAllSystemsReady;
+
+    public bool IsHeaderStatusWarning =>
+        !IsAllSystemsReady &&
+        !HasProvisioningError &&
+        (IsProvisioningStockfish ||
+         ProcessState == BackendProcessState.Starting ||
+         (IsBackendOnline && IsStockfishAlive && !IsExtensionConnected));
+
+    public bool IsHeaderStatusError => !IsHeaderStatusReady && !IsHeaderStatusWarning;
+
+    public string HeaderStatusText
+    {
+        get
+        {
+            if (IsAllSystemsReady)
+                return L["HeaderStatusReady"];
+            if (IsProvisioningStockfish || ProcessState == BackendProcessState.Starting)
+                return L["HeaderStatusStarting"];
+            if (HasProvisioningError)
+                return L["HeaderStatusError"];
+            if (IsBackendOnline && IsStockfishAlive && !IsExtensionConnected)
+                return L["HeaderStatusWaitingExtension"];
+            return L["HeaderStatusOffline"];
+        }
+    }
+
+    public string ConnectionIssueSummaryText
+    {
+        get
+        {
+            if (ProcessState == BackendProcessState.Starting)
+                return L["ConnectionIssueStartingDesc"];
+            if (!IsBackendOnline)
+                return L["ConnectionIssueOfflineDesc"];
+            if (!IsStockfishAlive)
+                return L["ConnectionIssueEngineDesc"];
+            return L["ConnectionIssueExtensionDesc"];
+        }
+    }
+
+    public string CurrentDepthBadgeText =>
+        HasAnalysis && TopPvLines.Count > 0 ? TopPvLines[0].DepthText : "—";
+
+    public string ActiveMultiPvText =>
+        $"MultiPV {(BrilliantMode ? Math.Max(5, EngineMultiPv) : EngineMultiPv)}";
+
     // --- First-run Stockfish provisioning & Extension onboarding ---
 
     [ObservableProperty]
@@ -769,6 +842,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             BrilliantMoveText = string.Empty;
             BrilliantMoveScoreText = string.Empty;
         }
+
+        OnPropertyChanged(nameof(CurrentDepthBadgeText));
     }
 
     private void ApplyOpening(OpeningInfo? opening)
@@ -998,6 +1073,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    private void ToggleAdvanced()
+    {
+        IsAdvancedExpanded = !IsAdvancedExpanded;
+    }
+
+    [RelayCommand]
     private void SelectReviewScope(string? scope)
     {
         var normalized = string.Equals(scope, "last", StringComparison.OrdinalIgnoreCase) && HasLastReview
@@ -1104,20 +1185,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     // --- Settings change hooks ---
 
-    partial void OnIsProvisioningStockfishChanged(bool value) =>
-        OnPropertyChanged(nameof(ShowProvisioningBanner));
+    partial void OnIsAdvancedExpandedChanged(bool value) =>
+        OnPropertyChanged(nameof(AdvancedExpandChevron));
 
-    partial void OnHasProvisioningErrorChanged(bool value) =>
+    partial void OnIsProvisioningStockfishChanged(bool value)
+    {
         OnPropertyChanged(nameof(ShowProvisioningBanner));
+        NotifyHeaderReadinessProperties();
+    }
+
+    partial void OnHasProvisioningErrorChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowProvisioningBanner));
+        NotifyHeaderReadinessProperties();
+    }
 
     partial void OnIsExtensionConnectedChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowExtensionOnboarding));
+        NotifyHeaderReadinessProperties();
         if (value)
         {
             ClearExtensionActionNotice();
         }
     }
+
+    partial void OnIsBackendOnlineChanged(bool value) => NotifyHeaderReadinessProperties();
+    partial void OnIsStockfishAliveChanged(bool value) => NotifyHeaderReadinessProperties();
 
     partial void OnShowArrowsChanged(bool value) => OnLocalSettingChanged();
     partial void OnBestMoveOnlyChanged(bool value) => OnLocalSettingChanged();
@@ -1132,7 +1226,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnLocalSettingChanged();
     }
 
-    partial void OnBrilliantModeChanged(bool value) => OnLocalSettingChanged();
+    partial void OnBrilliantModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ActiveMultiPvText));
+        OnLocalSettingChanged();
+    }
     partial void OnDebugLogChanged(bool value) => OnLocalSettingChanged();
 
     partial void OnLanguageChanged(string value)
@@ -1425,6 +1523,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         StockfishStatusLabel = IsStockfishAlive ? L["StateReady"] : L["StateOffline"];
         ExtensionStatusLabel = IsExtensionConnected ? L["StateConnected"] : L["StateDisconnected"];
+        NotifyHeaderReadinessProperties();
+    }
+
+    private void NotifyHeaderReadinessProperties()
+    {
+        OnPropertyChanged(nameof(IsAllSystemsReady));
+        OnPropertyChanged(nameof(HasConnectionIssue));
+        OnPropertyChanged(nameof(ShowConnectionStatusPanel));
+        OnPropertyChanged(nameof(IsHeaderStatusReady));
+        OnPropertyChanged(nameof(IsHeaderStatusWarning));
+        OnPropertyChanged(nameof(IsHeaderStatusError));
+        OnPropertyChanged(nameof(HeaderStatusText));
+        OnPropertyChanged(nameof(ConnectionIssueSummaryText));
     }
 
     private void NotifyThemeAndLanguageProperties()
@@ -1444,6 +1555,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsPresetCustom));
         OnPropertyChanged(nameof(EngineSummaryText));
         OnPropertyChanged(nameof(EngineThreadsHintText));
+        OnPropertyChanged(nameof(ActiveMultiPvText));
     }
 
     private void RefreshReviewComputedProperties()

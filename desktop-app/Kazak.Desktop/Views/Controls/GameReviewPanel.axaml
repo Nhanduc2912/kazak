@@ -42,12 +42,15 @@
       </Grid>
 
       <!-- Empty State -->
-      <TextBlock IsVisible="{Binding !HasActiveReviewMoves}"
-                 Text="{Binding L[ReviewEmpty], FallbackValue='Chưa có nước đi nào được ghi nhận trong ván này.'}"
-                 FontSize="12"
-                 FontStyle="Italic"
-                 Foreground="{DynamicResource MutedTextBrush}"
-                 Margin="2,4" />
+      <Border IsVisible="{Binding !HasActiveReviewMoves}"
+              Background="{DynamicResource SubtleSurfaceBrush}"
+              CornerRadius="8"
+              Padding="12,10">
+        <TextBlock Text="{Binding L[ReviewEmpty], FallbackValue='Chưa có nước đi nào được ghi nhận trong ván này.'}"
+                   FontSize="12"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource MutedTextBrush}" />
+      </Border>
 
       <!-- Active Review Summary -->
       <StackPanel Spacing="10" IsVisible="{Binding HasActiveReviewMoves}">
@@ -67,7 +70,7 @@
                          FontSize="20"
                          FontWeight="Bold"
                          FontFamily="{StaticResource MonoFontFamily}"
-                         Foreground="{DynamicResource AccentBrush}" />
+                         Foreground="{DynamicResource StatusOnlineBrush}" />
             </StackPanel>
           </Border>
 
@@ -137,12 +140,12 @@
           </StackPanel>
         </Border>
 
-        <!-- 2x3 Move Classification Counts Grid -->
+        <!-- 2x3 Move Classification Counts Grid (theme-aware brushes for Dark & Light contrast) -->
         <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="6" RowSpacing="6">
-          <!-- Brilliant (#A855F7) -->
+          <!-- Brilliant -->
           <Border Grid.Row="0" Grid.Column="0"
                   Background="{DynamicResource SubtleSurfaceBrush}"
-                  BorderBrush="#A855F7"
+                  BorderBrush="{DynamicResource BrilliantAccentBrush}"
                   BorderThickness="1"
                   CornerRadius="8"
                   Padding="8,6">
@@ -151,7 +154,7 @@
                          Text="{Binding L[ClassBrilliant], FallbackValue='Thiên tài'}"
                          FontSize="11"
                          FontWeight="SemiBold"
-                         Foreground="#A855F7"
+                         Foreground="{DynamicResource BrilliantAccentBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
               <TextBlock Grid.Column="1"
@@ -159,14 +162,14 @@
                          FontSize="13"
                          FontWeight="Bold"
                          FontFamily="{StaticResource MonoFontFamily}"
-                         Foreground="#A855F7" />
+                         Foreground="{DynamicResource BrilliantAccentBrush}" />
             </Grid>
           </Border>
 
-          <!-- Best (#22C55E) -->
+          <!-- Best -->
           <Border Grid.Row="0" Grid.Column="1"
                   Background="{DynamicResource SubtleSurfaceBrush}"
-                  BorderBrush="#22C55E"
+                  BorderBrush="{DynamicResource StatusOnlineBrush}"
                   BorderThickness="1"
                   CornerRadius="8"
                   Padding="8,6">
@@ -175,7 +178,7 @@
                          Text="{Binding L[ClassBest], FallbackValue='Tốt nhất'}"
                          FontSize="11"
                          FontWeight="SemiBold"
-                         Foreground="#22C55E"
+                         Foreground="{DynamicResource StatusOnlineBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
               <TextBlock Grid.Column="1"
@@ -183,14 +186,14 @@
                          FontSize="13"
                          FontWeight="Bold"
                          FontFamily="{StaticResource MonoFontFamily}"
-                         Foreground="#22C55E" />
+                         Foreground="{DynamicResource StatusOnlineBrush}" />
             </Grid>
           </Border>
 
-          <!-- Good (#84CC16) -->
+          <!-- Good -->
           <Border Grid.Row="0" Grid.Column="2"
                   Background="{DynamicResource SubtleSurfaceBrush}"
-                  BorderBrush="#84CC16"
+                  BorderBrush="{DynamicResource GoodBrush}"
                   BorderThickness="1"
                   CornerRadius="8"
                   Padding="8,6">
@@ -199,7 +202,7 @@
                          Text="{Binding L[ClassGood], FallbackValue='Tốt'}"
                          FontSize="11"
                          FontWeight="SemiBold"
-                         Foreground="#84CC16"
+                         Foreground="{DynamicResource GoodBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
               <TextBlock Grid.Column="1"
@@ -207,14 +210,14 @@
                          FontSize="13"
                          FontWeight="Bold"
                          FontFamily="{StaticResource MonoFontFamily}"
-                         Foreground="#84CC16" />
+                         Foreground="{DynamicResource GoodBrush}" />
             </Grid>
           </Border>
 
-          <!-- Inaccuracy (#EAB308) -->
+          <!-- Inaccuracy -->
           <Border Grid.Row="1" Grid.Column="0"
                   Background="{DynamicResource SubtleSurfaceBrush}"
-                  BorderBrush="#EAB308"
+                  BorderBrush="{DynamicResource InaccuracyBrush}"
                   BorderThickness="1"
                   CornerRadius="8"
                   Padding="8,6">
@@ -223,7 +226,7 @@
                          Text="{Binding L[ClassInaccuracy], FallbackValue='Thiếu chính xác'}"
                          FontSize="11"
                          FontWeight="SemiBold"
-                         Foreground="#EAB308"
+                         Foreground="{DynamicResource InaccuracyBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
               <TextBlock Grid.Column="1"
@@ -231,14 +234,14 @@
                          FontSize="13"
                          FontWeight="Bold"
                          FontFamily="{StaticResource MonoFontFamily}"
-                         Foreground="#EAB308" />
+                         Foreground="{DynamicResource InaccuracyBrush}" />
             </Grid>
           </Border>
 
-          <!-- Mistake (#F97316) -->
+          <!-- Mistake -->
           <Border Grid.Row="1" Grid.Column="1"
                   Background="{DynamicResource SubtleSurfaceBrush}"
-                  BorderBrush="#F97316"
+                  BorderBrush="{DynamicResource MistakeBrush}"
                   BorderThickness="1"
                   CornerRadius="8"
                   Padding="8,6">
@@ -247,7 +250,7 @@
                          Text="{Binding L[ClassMistake], FallbackValue='Sai lầm'}"
                          FontSize="11"
                          FontWeight="SemiBold"
-                         Foreground="#F97316"
+                         Foreground="{DynamicResource MistakeBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
               <TextBlock Grid.Column="1"
@@ -255,14 +258,14 @@
                          FontSize="13"
                          FontWeight="Bold"
                          FontFamily="{StaticResource MonoFontFamily}"
-                         Foreground="#F97316" />
+                         Foreground="{DynamicResource MistakeBrush}" />
             </Grid>
           </Border>
 
-          <!-- Blunder (#EF4444) -->
+          <!-- Blunder -->
           <Border Grid.Row="1" Grid.Column="2"
                   Background="{DynamicResource SubtleSurfaceBrush}"
-                  BorderBrush="#EF4444"
+                  BorderBrush="{DynamicResource BlunderBrush}"
                   BorderThickness="1"
                   CornerRadius="8"
                   Padding="8,6">
@@ -271,7 +274,7 @@
                          Text="{Binding L[ClassBlunder], FallbackValue='Nước đi tệ'}"
                          FontSize="11"
                          FontWeight="SemiBold"
-                         Foreground="#EF4444"
+                         Foreground="{DynamicResource BlunderBrush}"
                          TextTrimming="CharacterEllipsis"
                          VerticalAlignment="Center" />
               <TextBlock Grid.Column="1"
@@ -279,7 +282,7 @@
                          FontSize="13"
                          FontWeight="Bold"
                          FontFamily="{StaticResource MonoFontFamily}"
-                         Foreground="#EF4444" />
+                         Foreground="{DynamicResource BlunderBrush}" />
             </Grid>
           </Border>
         </Grid>

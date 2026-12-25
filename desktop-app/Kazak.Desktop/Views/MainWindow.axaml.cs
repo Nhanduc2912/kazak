@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Kazak.Desktop.ViewModels;
 
 namespace Kazak.Desktop.Views;
@@ -72,6 +73,13 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(MainWindowViewModel.LogText))
         {
             LogScrollViewer?.ScrollToEnd();
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.IsAdvancedExpanded) &&
+                 _viewModel?.IsAdvancedExpanded == true)
+        {
+            Dispatcher.UIThread.Post(
+                () => AdvancedSectionCard?.BringIntoView(),
+                DispatcherPriority.Background);
         }
     }
 

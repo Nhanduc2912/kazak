@@ -5,61 +5,109 @@
 
   <Application.Resources>
     <ResourceDictionary>
-      <FontFamily x:Key="UiFontFamily">Inter, Segoe UI, SF Pro Text, Ubuntu, sans-serif</FontFamily>
-      <FontFamily x:Key="MonoFontFamily">Cascadia Mono, Consolas, SF Mono, Menlo, Ubuntu Mono, DejaVu Sans Mono, monospace</FontFamily>
+      <FontFamily x:Key="UiFontFamily">Segoe UI Variable, Inter, Segoe UI, SF Pro Text, Ubuntu, sans-serif</FontFamily>
+      <FontFamily x:Key="MonoFontFamily">Cascadia Mono, JetBrains Mono, Consolas, SF Mono, Menlo, Ubuntu Mono, DejaVu Sans Mono, monospace</FontFamily>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#0F141B" />
-          <SolidColorBrush x:Key="CardBackgroundBrush" Color="#171E28" />
-          <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#1F2937" />
-          <SolidColorBrush x:Key="CardBorderBrush" Color="#2A3544" />
-          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#F3F4F6" />
-          <SolidColorBrush x:Key="MutedTextBrush" Color="#9CA3AF" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#10B981" />
-          <SolidColorBrush x:Key="AccentTintBrush" Color="#14352C" />
+          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#0C0D11" />
+          <SolidColorBrush x:Key="CardBackgroundBrush" Color="#14161D" />
+          <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#1B1E27" />
+          <SolidColorBrush x:Key="ElevatedSurfaceBrush" Color="#222633" />
+          <SolidColorBrush x:Key="CardBorderBrush" Color="#262B38" />
+          <SolidColorBrush x:Key="StrongBorderBrush" Color="#353C4E" />
+          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#F4F5F7" />
+          <SolidColorBrush x:Key="MutedTextBrush" Color="#98A0B2" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#E11D48" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#F43F5E" />
+          <SolidColorBrush x:Key="AccentTintBrush" Color="#2B121B" />
+          <SolidColorBrush x:Key="StatusReadyBgBrush" Color="#10281D" />
+          <SolidColorBrush x:Key="StatusReadyHoverBgBrush" Color="#163627" />
+          <SolidColorBrush x:Key="StatusReadyBorderBrush" Color="#1F5E3F" />
           <SolidColorBrush x:Key="StatusOnlineBrush" Color="#22C55E" />
-          <SolidColorBrush x:Key="StatusOfflineBrush" Color="#6B7280" />
+          <SolidColorBrush x:Key="StatusWarningBgBrush" Color="#2A200E" />
+          <SolidColorBrush x:Key="StatusWarningHoverBgBrush" Color="#382B13" />
+          <SolidColorBrush x:Key="StatusWarningBorderBrush" Color="#784F13" />
+          <SolidColorBrush x:Key="StatusWarningBrush" Color="#F59E0B" />
+          <SolidColorBrush x:Key="StatusErrorBgBrush" Color="#2C1319" />
+          <SolidColorBrush x:Key="StatusErrorHoverBgBrush" Color="#3C1922" />
+          <SolidColorBrush x:Key="StatusErrorBorderBrush" Color="#7F1D2D" />
+          <SolidColorBrush x:Key="StatusOfflineBrush" Color="#EF4444" />
           <SolidColorBrush x:Key="BrilliantAccentBrush" Color="#A855F7" />
-          <SolidColorBrush x:Key="BrilliantSurfaceBrush" Color="#2B1A3E" />
+          <SolidColorBrush x:Key="BrilliantSurfaceBrush" Color="#261638" />
           <SolidColorBrush x:Key="GoodBrush" Color="#84CC16" />
           <SolidColorBrush x:Key="InaccuracyBrush" Color="#EAB308" />
           <SolidColorBrush x:Key="MistakeBrush" Color="#F97316" />
           <SolidColorBrush x:Key="BlunderBrush" Color="#EF4444" />
-          <SolidColorBrush x:Key="DangerSurfaceBrush" Color="#3B1A22" />
-          <SolidColorBrush x:Key="DangerTextBrush" Color="#FCA5A5" />
-          <SolidColorBrush x:Key="DangerBorderBrush" Color="#7F1D1D" />
+          <SolidColorBrush x:Key="DangerSurfaceBrush" Color="#33151D" />
+          <SolidColorBrush x:Key="DangerHoverSurfaceBrush" Color="#451C27" />
+          <SolidColorBrush x:Key="DangerTextBrush" Color="#FDA4AF" />
+          <SolidColorBrush x:Key="DangerBorderBrush" Color="#7F1D2D" />
           <SolidColorBrush x:Key="WarningTextBrush" Color="#FCD34D" />
-          <SolidColorBrush x:Key="EvalWhiteBrush" Color="#F3F4F6" />
-          <SolidColorBrush x:Key="EvalBlackBrush" Color="#2B3442" />
-          <SolidColorBrush x:Key="LogBackgroundBrush" Color="#0A0E14" />
-          <SolidColorBrush x:Key="LogForegroundBrush" Color="#D1D5DB" />
+          <SolidColorBrush x:Key="EvalWhiteBrush" Color="#F4F5F7" />
+          <SolidColorBrush x:Key="EvalBlackBrush" Color="#272B36" />
+          <SolidColorBrush x:Key="LogBackgroundBrush" Color="#090A0E" />
+          <SolidColorBrush x:Key="LogForegroundBrush" Color="#CBD5E1" />
+          <!-- Harmonize FluentTheme ToggleSwitch & Slider accent with KAZAK crimson -->
+          <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#E11D48" />
+          <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#F43F5E" />
+          <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#BE123C" />
+          <SolidColorBrush x:Key="SliderTrackValueFill" Color="#E11D48" />
+          <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#F43F5E" />
+          <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#BE123C" />
+          <SolidColorBrush x:Key="SliderThumbBackground" Color="#E11D48" />
+          <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#F43F5E" />
+          <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#BE123C" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F3F5F8" />
+          <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F5F4F0" />
           <SolidColorBrush x:Key="CardBackgroundBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#F1F5F9" />
-          <SolidColorBrush x:Key="CardBorderBrush" Color="#D8E0EA" />
-          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#111827" />
-          <SolidColorBrush x:Key="MutedTextBrush" Color="#5B6576" />
-          <SolidColorBrush x:Key="AccentBrush" Color="#059669" />
-          <SolidColorBrush x:Key="AccentTintBrush" Color="#D1FAE5" />
-          <SolidColorBrush x:Key="StatusOnlineBrush" Color="#16A34A" />
-          <SolidColorBrush x:Key="StatusOfflineBrush" Color="#9CA3AF" />
-          <SolidColorBrush x:Key="BrilliantAccentBrush" Color="#A855F7" />
+          <SolidColorBrush x:Key="SubtleSurfaceBrush" Color="#F0EEE8" />
+          <SolidColorBrush x:Key="ElevatedSurfaceBrush" Color="#E6E3DA" />
+          <SolidColorBrush x:Key="CardBorderBrush" Color="#DDD9CE" />
+          <SolidColorBrush x:Key="StrongBorderBrush" Color="#C6C1B4" />
+          <SolidColorBrush x:Key="PrimaryTextBrush" Color="#14161C" />
+          <SolidColorBrush x:Key="MutedTextBrush" Color="#596070" />
+          <SolidColorBrush x:Key="AccentBrush" Color="#BE123C" />
+          <SolidColorBrush x:Key="AccentHoverBrush" Color="#9F1239" />
+          <SolidColorBrush x:Key="AccentTintBrush" Color="#FFE4E8" />
+          <SolidColorBrush x:Key="StatusReadyBgBrush" Color="#DCFCE7" />
+          <SolidColorBrush x:Key="StatusReadyHoverBgBrush" Color="#BBF7D0" />
+          <SolidColorBrush x:Key="StatusReadyBorderBrush" Color="#86EFAC" />
+          <SolidColorBrush x:Key="StatusOnlineBrush" Color="#15803D" />
+          <SolidColorBrush x:Key="StatusWarningBgBrush" Color="#FEF3C7" />
+          <SolidColorBrush x:Key="StatusWarningHoverBgBrush" Color="#FDE68A" />
+          <SolidColorBrush x:Key="StatusWarningBorderBrush" Color="#D97706" />
+          <SolidColorBrush x:Key="StatusWarningBrush" Color="#92400E" />
+          <SolidColorBrush x:Key="StatusErrorBgBrush" Color="#FEE2E2" />
+          <SolidColorBrush x:Key="StatusErrorHoverBgBrush" Color="#FECACA" />
+          <SolidColorBrush x:Key="StatusErrorBorderBrush" Color="#F87171" />
+          <SolidColorBrush x:Key="StatusOfflineBrush" Color="#B91C1C" />
+          <SolidColorBrush x:Key="BrilliantAccentBrush" Color="#7E22CE" />
           <SolidColorBrush x:Key="BrilliantSurfaceBrush" Color="#F3E8FF" />
-          <SolidColorBrush x:Key="GoodBrush" Color="#65A30D" />
-          <SolidColorBrush x:Key="InaccuracyBrush" Color="#CA8A04" />
-          <SolidColorBrush x:Key="MistakeBrush" Color="#EA580C" />
-          <SolidColorBrush x:Key="BlunderBrush" Color="#DC2626" />
+          <SolidColorBrush x:Key="GoodBrush" Color="#4D7C0F" />
+          <SolidColorBrush x:Key="InaccuracyBrush" Color="#A16207" />
+          <SolidColorBrush x:Key="MistakeBrush" Color="#C2410C" />
+          <SolidColorBrush x:Key="BlunderBrush" Color="#B91C1C" />
           <SolidColorBrush x:Key="DangerSurfaceBrush" Color="#FEE2E2" />
+          <SolidColorBrush x:Key="DangerHoverSurfaceBrush" Color="#FECACA" />
           <SolidColorBrush x:Key="DangerTextBrush" Color="#B91C1C" />
-          <SolidColorBrush x:Key="DangerBorderBrush" Color="#FECACA" />
-          <SolidColorBrush x:Key="WarningTextBrush" Color="#B45309" />
+          <SolidColorBrush x:Key="DangerBorderBrush" Color="#FCA5A5" />
+          <SolidColorBrush x:Key="WarningTextBrush" Color="#92400E" />
           <SolidColorBrush x:Key="EvalWhiteBrush" Color="#FFFFFF" />
-          <SolidColorBrush x:Key="EvalBlackBrush" Color="#334155" />
-          <SolidColorBrush x:Key="LogBackgroundBrush" Color="#111827" />
-          <SolidColorBrush x:Key="LogForegroundBrush" Color="#E5E7EB" />
+          <SolidColorBrush x:Key="EvalBlackBrush" Color="#2C313E" />
+          <SolidColorBrush x:Key="LogBackgroundBrush" Color="#12141B" />
+          <SolidColorBrush x:Key="LogForegroundBrush" Color="#E2E8F0" />
+          <!-- Harmonize FluentTheme ToggleSwitch & Slider accent with KAZAK crimson -->
+          <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#BE123C" />
+          <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#9F1239" />
+          <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#881337" />
+          <SolidColorBrush x:Key="SliderTrackValueFill" Color="#BE123C" />
+          <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#9F1239" />
+          <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#881337" />
+          <SolidColorBrush x:Key="SliderThumbBackground" Color="#BE123C" />
+          <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#9F1239" />
+          <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#881337" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -73,7 +121,7 @@
       <Setter Property="FontFamily" Value="{DynamicResource UiFontFamily}" />
     </Style>
 
-    <!-- Card container -->
+    <!-- Primary Card Container -->
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
@@ -82,23 +130,104 @@
       <Setter Property="Padding" Value="14" />
     </Style>
 
-    <!-- Status dot styles -->
+    <!-- Connection Issue / Recovery Card (expanded only on error/disconnect) -->
+    <Style Selector="Border.alert-card">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14" />
+    </Style>
+    <Style Selector="Border.alert-card.error">
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusErrorBorderBrush}" />
+    </Style>
+
+    <!-- Status Dots -->
     <Style Selector="Ellipse.status-dot">
-      <Setter Property="Width" Value="9" />
-      <Setter Property="Height" Value="9" />
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="8" />
       <Setter Property="Fill" Value="{DynamicResource StatusOfflineBrush}" />
     </Style>
     <Style Selector="Ellipse.status-dot.online">
       <Setter Property="Fill" Value="{DynamicResource StatusOnlineBrush}" />
     </Style>
+    <Style Selector="Ellipse.status-dot.warning">
+      <Setter Property="Fill" Value="{DynamicResource StatusWarningBrush}" />
+    </Style>
+    <Style Selector="Ellipse.status-dot.error">
+      <Setter Property="Fill" Value="{DynamicResource StatusOfflineBrush}" />
+    </Style>
 
-    <!-- PV row styles -->
+    <!-- Single-line Header Status Chip ("● Sẵn sàng" when all green) -->
+    <Style Selector="Button.status-chip">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="9,3" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.status-chip:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongBorderBrush}" />
+    </Style>
+    <Style Selector="Button.status-chip.ready">
+      <Setter Property="Background" Value="{DynamicResource StatusReadyBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusReadyBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusOnlineBrush}" />
+    </Style>
+    <Style Selector="Button.status-chip.ready:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource StatusReadyHoverBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusOnlineBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusOnlineBrush}" />
+    </Style>
+    <Style Selector="Button.status-chip.warning">
+      <Setter Property="Background" Value="{DynamicResource StatusWarningBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusWarningBrush}" />
+    </Style>
+    <Style Selector="Button.status-chip.warning:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource StatusWarningHoverBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusWarningBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusWarningBrush}" />
+    </Style>
+    <Style Selector="Button.status-chip.error">
+      <Setter Property="Background" Value="{DynamicResource StatusErrorBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusErrorBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusOfflineBrush}" />
+    </Style>
+    <Style Selector="Button.status-chip.error:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource StatusErrorHoverBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusOfflineBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource StatusOfflineBrush}" />
+    </Style>
+
+    <!-- Collapsible Accordion Header Button (clean hover, no Fluent gray flash) -->
+    <Style Selector="Button.accordion-header">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="4,3" />
+      <Setter Property="Margin" Value="-4,-3" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.accordion-header:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+    </Style>
+    <Style Selector="Button.accordion-header:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
+    </Style>
+
+    <!-- PV Row Styles -->
     <Style Selector="Border.pv-row">
       <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="Padding" Value="10,8" />
     </Style>
     <Style Selector="Border.pv-row.brilliant">
       <Setter Property="Background" Value="{DynamicResource BrilliantSurfaceBrush}" />
@@ -106,24 +235,30 @@
       <Setter Property="BorderThickness" Value="1.5" />
     </Style>
 
-    <!-- Hint box style -->
+    <!-- Best Move Hero Box -->
     <Style Selector="Border.hint-box">
       <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="Padding" Value="14,12" />
     </Style>
     <Style Selector="Border.hint-box.brilliant">
       <Setter Property="Background" Value="{DynamicResource BrilliantSurfaceBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource BrilliantAccentBrush}" />
       <Setter Property="BorderThickness" Value="1.5" />
     </Style>
+    <Style Selector="TextBlock.san-accent">
+      <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.hint-box.brilliant TextBlock.san-accent, Border.mini-card.brilliant TextBlock.san-accent">
+      <Setter Property="Foreground" Value="{DynamicResource BrilliantAccentBrush}" />
+    </Style>
 
-    <!-- Floating mini window card style -->
+    <!-- Floating Mini Window Card Style -->
     <Style Selector="Border.mini-card">
       <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongBorderBrush}" />
       <Setter Property="BorderThickness" Value="1.5" />
       <Setter Property="CornerRadius" Value="12" />
       <Setter Property="Padding" Value="12,10" />
@@ -134,28 +269,78 @@
       <Setter Property="BorderThickness" Value="1.5" />
     </Style>
 
-    <!-- Header pill button -->
+    <!-- Compact Pill Button -->
     <Style Selector="Button.pill">
       <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="10,5" />
       <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.pill:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongBorderBrush}" />
     </Style>
     <Style Selector="Button.pill.active">
       <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.pill.active:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
     </Style>
 
-    <!-- Primary & danger action buttons -->
+    <!-- Toolbar Action Button -->
+    <Style Selector="Button.toolbar-btn">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.toolbar-btn:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongBorderBrush}" />
+    </Style>
+    <Style Selector="Button.toolbar-btn.active">
+      <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.toolbar-btn.active:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+    </Style>
+
+    <!-- Primary & Danger Action Buttons -->
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Foreground" Value="#FFFFFF" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Padding" Value="12,8" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+      <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="Button.primary:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
     </Style>
     <Style Selector="Button.danger">
       <Setter Property="Background" Value="{DynamicResource DangerSurfaceBrush}" />
@@ -163,11 +348,22 @@
       <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Padding" Value="12,8" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.danger:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource DangerHoverSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusOfflineBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource DangerTextBrush}" />
+    </Style>
+    <Style Selector="Button.danger:disabled /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
     </Style>
 
-    <!-- Eval bar -->
+    <!-- Eval Bar -->
     <Style Selector="ProgressBar.eval-bar">
       <Setter Property="MinHeight" Value="14" />
       <Setter Property="Height" Value="14" />
