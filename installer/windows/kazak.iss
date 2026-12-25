@@ -4,6 +4,7 @@
 ;
 ; Build example:
 ;   ISCC.exe /DAppVersion=1.5.1 /DSourceDir=..\..\artifacts\stage /DOutputDir=..\..\artifacts /DOutputBaseFilename=kazak-Setup-v1.5.1-win-x64 kazak.iss
+;   Optional Chrome Web Store auto-onboarding: append /DChromeWebStoreId=<32-char-cws-id>
 
 #ifndef AppVersion
   #define AppVersion "1.5.1"
@@ -70,6 +71,13 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+#ifdef ChromeWebStoreId
+[Registry]
+; Optional per-user Chrome Web Store external extension registration (zero UAC admin required).
+; Pass /DChromeWebStoreId=<32-char-id> to ISCC.exe once published on the Chrome Web Store.
+Root: HKCU; Subkey: "Software\Google\Chrome\Extensions\{#ChromeWebStoreId}"; ValueType: string; ValueName: "update_url"; ValueData: "https://clients2.google.com/service/update2/crx"; Flags: uninsdeletekey
+#endif
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch kazak now"; Flags: nowait postinstall skipifsilent
