@@ -151,6 +151,19 @@
       border-color: rgba(168,85,247,0.45);
       color: #e9d5ff;
     }
+    .mode-pill.bullet.on {
+      background: rgba(245,158,11,0.16);
+      border-color: rgba(245,158,11,0.45);
+      color: #fef3c7;
+    }
+    .mode-pill.threat.on {
+      background: rgba(239,68,68,0.14);
+      border-color: rgba(239,68,68,0.38);
+      color: #fecaca;
+    }
+    .mode-pill.suspended {
+      opacity: 0.55;
+    }
     .mode-state {
       font-size: 10px;
       font-weight: 700;
@@ -159,9 +172,11 @@
     }
     .mode-pill.on .mode-state { color: #22c55e; }
     .mode-pill.brilliant.on .mode-state { color: #a855f7; }
+    .mode-pill.bullet.on .mode-state { color: #f59e0b; }
+    .mode-pill.threat.on .mode-state { color: #f87171; }
     .mode-pill.off .mode-state { color: #475569; }
 
-    /* Read-only engine summary strip */
+    /* Read-only engine & skill summary strips */
     .engine-summary {
       margin-top: 6px;
       padding: 5px 8px;
@@ -191,6 +206,76 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+
+    /* Collapsible Backend Port configuration */
+    .port-config {
+      margin-top: 6px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.025);
+      border: 1px solid rgba(255,255,255,0.07);
+    }
+    .port-config summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 5px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      user-select: none;
+    }
+    .port-config summary::-webkit-details-marker { display: none; }
+    .port-badge {
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 11px;
+      font-weight: 600;
+      color: #94a3b8;
+    }
+    .port-controls {
+      padding: 0 8px 7px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .port-input {
+      width: 82px;
+      padding: 4px 6px;
+      border-radius: 5px;
+      border: 1px solid rgba(148,163,184,0.28);
+      background: #0b0e14;
+      color: #f1f5f9;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 11px;
+      outline: none;
+    }
+    .port-input:focus {
+      border-color: rgba(225,29,72,0.65);
+    }
+    .port-btn {
+      padding: 4px 8px;
+      border-radius: 5px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06);
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .port-btn:hover { background: rgba(255,255,255,0.12); }
+    .port-btn.primary {
+      background: rgba(225,29,72,0.22);
+      border-color: rgba(225,29,72,0.48);
+      color: #fecdd3;
+    }
+    .port-btn.primary:hover { background: rgba(225,29,72,0.34); }
+    .port-feedback {
+      padding: 0 8px 6px;
+      font-size: 10px;
+      color: #94a3b8;
+    }
+    .port-feedback:empty { display: none; }
+    .port-feedback.ok { color: #4ade80; }
+    .port-feedback.err { color: #f87171; }
 
     /* Opening ECO chip */
     .opening-chip {
@@ -390,6 +475,22 @@
       <span class="engine-summary-label">Engine</span>
       <span class="engine-summary-value" id="engineSummaryValue">—</span>
     </div>
+    <div class="engine-summary" id="skillSummary" hidden aria-label="Read-only Stockfish skill profile">
+      <span class="engine-summary-label">Skill</span>
+      <span class="engine-summary-value" id="skillSummaryValue">—</span>
+    </div>
+    <details class="port-config" id="portConfig">
+      <summary>
+        <span class="engine-summary-label">Backend Port</span>
+        <span class="port-badge" id="portBadge">:5000</span>
+      </summary>
+      <div class="port-controls">
+        <input class="port-input" id="portInput" type="number" min="1024" max="65535" step="1" value="5000" aria-label="Backend localhost port" />
+        <button class="port-btn primary" id="portSaveBtn" type="button">Save</button>
+        <button class="port-btn" id="portResetBtn" type="button">Reset</button>
+      </div>
+      <div class="port-feedback" id="portFeedback"></div>
+    </details>
   </div>
 
   <div id="mainContent">
@@ -399,7 +500,7 @@
     </div>
   </div>
 
-  <div class="footer">
+  <div class="footer" id="footerVersion">
     kazak v1.5.1 • Powered by Stockfish
   </div>
 

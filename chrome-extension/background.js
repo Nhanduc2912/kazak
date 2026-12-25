@@ -1,27 +1,80 @@
 /**
  * kazak — Background Service Worker (MV3)
- * Handles badge updates, message routing, and proxies requests to localhost backend
- * to bypass browser Mixed Content (HTTPS -> HTTP) and CORS/CSP restrictions.
- * Every backend fetch includes the `X-Kazak-Client: extension` header.
+ * Handles badge updates, configurable localhost backend port, message routing,
+ * and proxies requests to brain-backend to bypass browser Mixed Content (HTTPS -> HTTP)
+ * and CORS/CSP restrictions.
+ * Every backend fetch includes `X-Kazak-Client: extension` and `X-Kazak-Extension-Version`.
  */
 
-const BACKEND_BASE = 'http://localhost:5000';
-const BACKEND_URL  = `${BACKEND_BASE}/api/analyze`;
-const LATEST_URL   = `${BACKEND_BASE}/api/analyze/latest`;
-const RESET_URL    = `${BACKEND_BASE}/api/analyze/reset`;
-const STATUS_URL   = `${BACKEND_BASE}/api/analyze/status`;
-const SETTINGS_URL = `${BACKEND_BASE}/api/settings`;
+const DEFAULT_BACKEND_PORT = 5000;
+const MIN_BACKEND_PORT     = 1024;
+const MAX_BACKEND_PORT     = 65535;
+const STORAGE_PORT_KEY     = 'backendPort';
 
-const CLIENT_HEADER = { 'X-Kazak-Client': 'extension' };
+let cachedBackendPort = null;
 
-function backendFetch(url, options = {}) {
-  const headers = Object.assign({}, CLIENT_HEADER, options.headers || {});
-  return fetch(url, Object.assign({}, options, { headers }));
+function clampPort(raw) {
+  const num = typeof raw === 'string' && raw.trim() !== '' ? Number(raw.trim()) : raw;
+  if (typeof num !== 'number' || !Number.isFinite(num)) return DEFAULT_BACKEND_PORT;
+  return Math.max(MIN_BACKEND_PORT, Math.min(MAX_BACKEND_PORT, Math.round(num)));
+}
+
+function getExtensionVersion() {
+  try {
+    return chrome.runtime.getManifest()?.version || '1.5.1';
+  } catch (_) {
+    return '1.5.1';
+  }
+}
+
+async function getBackendPort() {
+  if (typeof cachedBackendPort === 'number') return cachedBackendPort;
+  try {
+    const stored = await chrome.storage.local.get(STORAGE_PORT_KEY);
+    cachedBackendPort = clampPort(stored?.[STORAGE_PORT_KEY]);
+  } catch (_) {
+    cachedBackendPort = DEFAULT_BACKEND_PORT;
+  }
+  return cachedBackendPort;
+}
+
+async function setBackendPort(rawPort) {
+  const port = clampPort(rawPort);
+  cachedBackendPort = port;
+  try {
+    await chrome.storage.local.set({ [STORAGE_PORT_KEY]: port });
+  } catch (_) {}
+  return port;
+}
+
+async function getBackendBase() {
+  const port = await getBackendPort();
+  return `http://localhost:${port}`;
+}
+
+async function backendFetch(path, options = {}) {
+  const base = await getBackendBase();
+  const headers = Object.assign(
+    {
+      'X-Kazak-Client': 'extension',
+      'X-Kazak-Extension-Version': getExtensionVersion(),
+    },
+    options.headers || {}
+  );
+  return fetch(`${base}${path}`, Object.assign({}, options, { headers }));
 }
 
 function clearBadge() {
   chrome.action.setBadgeText({ text: '' });
   chrome.action.setBadgeBackgroundColor({ color: '#e11d48' });
+}
+
+if (chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === 'local' && changes?.[STORAGE_PORT_KEY]) {
+      cachedBackendPort = clampPort(changes[STORAGE_PORT_KEY].newValue);
+    }
+  });
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -61,19 +114,40 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return false;
   }
 
+  if (msg.type === 'GET_BACKEND_PORT') {
+    (async () => {
+      const port = await getBackendPort();
+      sendResponse({ ok: true, port });
+    })();
+    return true;
+  }
+
+  if (msg.type === 'SET_BACKEND_PORT') {
+    (async () => {
+      const port = await setBackendPort(msg.port);
+      sendResponse({ ok: true, port });
+    })();
+    return true;
+  }
+
   // Proxy ANALYZE_REQUEST to brain-backend
   if (msg.type === 'ANALYZE_REQUEST') {
     (async () => {
       try {
-        const resp = await backendFetch(BACKEND_URL, {
+        const payload = {
+          fen: msg.fen,
+          bbox: msg.bbox,
+          isWhiteBottom: msg.isWhiteBottom,
+        };
+        if (msg.gameMeta && typeof msg.gameMeta === 'object') {
+          payload.gameMeta = msg.gameMeta;
+        }
+
+        const resp = await backendFetch('/api/analyze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fen: msg.fen,
-            bbox: msg.bbox,
-            isWhiteBottom: msg.isWhiteBottom
-          }),
-          signal: AbortSignal.timeout(12000)
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(12000),
         });
 
         if (resp.status === 499) {
@@ -102,7 +176,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'LATEST_REQUEST') {
     (async () => {
       try {
-        const resp = await backendFetch(LATEST_URL, { signal: AbortSignal.timeout(2000) });
+        const resp = await backendFetch('/api/analyze/latest', { signal: AbortSignal.timeout(2000) });
         if (resp.status === 204) {
           sendResponse({ status: 204 });
           return;
@@ -125,9 +199,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'RESET_REQUEST') {
     (async () => {
       try {
-        const resp = await backendFetch(RESET_URL, {
+        const resp = await backendFetch('/api/analyze/reset', {
           method: 'POST',
-          signal: AbortSignal.timeout(2000)
+          signal: AbortSignal.timeout(2000),
         });
         sendResponse({ ok: resp.ok });
       } catch (err) {
@@ -141,7 +215,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'STATUS_REQUEST') {
     (async () => {
       try {
-        const resp = await backendFetch(STATUS_URL, { signal: AbortSignal.timeout(2000) });
+        const resp = await backendFetch('/api/analyze/status', { signal: AbortSignal.timeout(2000) });
         if (!resp.ok) {
           sendResponse({ error: `HTTP error ${resp.status}` });
           return;
@@ -160,7 +234,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'SETTINGS_REQUEST') {
     (async () => {
       try {
-        const resp = await backendFetch(SETTINGS_URL, { signal: AbortSignal.timeout(2000) });
+        const resp = await backendFetch('/api/settings', { signal: AbortSignal.timeout(2000) });
         if (!resp.ok) {
           sendResponse({ error: `HTTP error ${resp.status}` });
           return;

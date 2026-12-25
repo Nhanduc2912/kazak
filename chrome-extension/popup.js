@@ -1,7 +1,9 @@
 /**
  * kazak — Popup JS
- * Displays backend/Stockfish status, read-only mode flags, and live analysis.
- * All backend requests are proxied via background.js (which attaches X-Kazak-Client: extension).
+ * Displays backend/Stockfish status, read-only mode flags (including Bullet 1' & Skill Profile),
+ * configurable localhost backend port, and live analysis.
+ * All backend requests are proxied via background.js (which attaches X-Kazak-Client
+ * and X-Kazak-Extension-Version headers).
  */
 
 const SettingsHelper = globalThis.KazakSettings;
@@ -27,6 +29,7 @@ const CLASS_EMOJI = {
 
 let backendOnline = false;
 let engineOnline  = false;
+let activeBackendPort = SettingsHelper.DEFAULT_BACKEND_PORT;
 let lastAnalysisSig = '';
 
 // ─────────────────────────────────────────────────────────────
@@ -38,10 +41,18 @@ const boardStatus        = document.getElementById('boardStatus');
 const modesGrid          = document.getElementById('modesGrid');
 const engineSummary      = document.getElementById('engineSummary');
 const engineSummaryValue = document.getElementById('engineSummaryValue');
+const skillSummary       = document.getElementById('skillSummary');
+const skillSummaryValue  = document.getElementById('skillSummaryValue');
+const portBadge          = document.getElementById('portBadge');
+const portInput          = document.getElementById('portInput');
+const portSaveBtn        = document.getElementById('portSaveBtn');
+const portResetBtn       = document.getElementById('portResetBtn');
+const portFeedback       = document.getElementById('portFeedback');
+const footerVersion      = document.getElementById('footerVersion');
 const mainContent        = document.getElementById('mainContent');
-const toggleSwitch = document.getElementById('toggleSwitch');
-const toggleLabel  = document.getElementById('toggleLabel');
-const waitingMsg   = document.getElementById('waitingMsg');
+const toggleSwitch       = document.getElementById('toggleSwitch');
+const toggleLabel        = document.getElementById('toggleLabel');
+const waitingMsg         = document.getElementById('waitingMsg');
 
 function escapeHtml(str) {
   return String(str)
@@ -68,18 +79,112 @@ function sendBg(msg) {
   });
 }
 
+function setPortFeedback(text, kind) {
+  if (!portFeedback) return;
+  portFeedback.textContent = text || '';
+  portFeedback.className = 'port-feedback' + (kind ? ` ${kind}` : '');
+}
+
+function renderPortDisplay(port) {
+  activeBackendPort = SettingsHelper.clampBackendPort(port);
+  if (portBadge) portBadge.textContent = `:${activeBackendPort}`;
+  if (portInput) portInput.value = String(activeBackendPort);
+}
+
+async function loadBackendPort() {
+  const res = await sendBg({ type: 'GET_BACKEND_PORT' });
+  renderPortDisplay(res?.ok ? res.port : SettingsHelper.DEFAULT_BACKEND_PORT);
+}
+
+async function requestPortHostPermission(port) {
+  if (port === SettingsHelper.DEFAULT_BACKEND_PORT) return true;
+  if (!chrome.permissions?.request) return true;
+
+  const origins = [
+    `http://localhost:${port}/*`,
+    `http://127.0.0.1:${port}/*`,
+  ];
+  try {
+    const already = await chrome.permissions.contains({ origins });
+    if (already) return true;
+    return await chrome.permissions.request({ origins });
+  } catch (_) {
+    return false;
+  }
+}
+
+async function saveBackendPort(rawPort, isReset) {
+  const port = isReset
+    ? SettingsHelper.DEFAULT_BACKEND_PORT
+    : SettingsHelper.clampBackendPort(rawPort);
+
+  if (!isReset && String(rawPort).trim() === '') {
+    setPortFeedback('Enter a port between 1024 and 65535', 'err');
+    return;
+  }
+
+  const granted = await requestPortHostPermission(port);
+  if (!granted) {
+    setPortFeedback(`Host permission denied for :${port}`, 'err');
+    if (portInput) portInput.value = String(activeBackendPort);
+    return;
+  }
+
+  const res = await sendBg({ type: 'SET_BACKEND_PORT', port });
+  if (res?.ok) {
+    renderPortDisplay(res.port);
+    setPortFeedback(isReset ? `Reset to :${res.port}` : `Saved :${res.port}`, 'ok');
+    lastAnalysisSig = '';
+    await checkEngineStatus();
+    await pollForResult();
+  } else {
+    setPortFeedback('Failed to save port', 'err');
+  }
+}
+
+if (portSaveBtn) {
+  portSaveBtn.addEventListener('click', () => {
+    saveBackendPort(portInput?.value, false);
+  });
+}
+
+if (portResetBtn) {
+  portResetBtn.addEventListener('click', () => {
+    saveBackendPort(SettingsHelper.DEFAULT_BACKEND_PORT, true);
+  });
+}
+
+if (portInput) {
+  portInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      saveBackendPort(portInput.value, false);
+    }
+  });
+}
+
 // ─────────────────────────────────────────────────────────────
-// Render read-only mode flags
+// Render read-only mode flags, Engine summary, & Skill Profile
 // ─────────────────────────────────────────────────────────────
 function renderModes(settings, available) {
   if (!modesGrid) return;
   const items = SettingsHelper.describeModes(settings);
   modesGrid.innerHTML = items.map((item) => {
-    const isBrilliant = item.key === 'brilliantMode';
-    const stateClass = !available ? 'off' : (item.on ? 'on' : 'off');
-    const stateText  = !available ? '—' : (item.on ? 'ON' : 'OFF');
+    const accentClass =
+      item.key === 'brilliantMode' ? 'brilliant ' :
+      item.key === 'bulletMode' ? 'bullet ' :
+      item.key === 'showThreatArrow' ? 'threat ' : '';
+    const effective = available && item.effectiveOn;
+    const stateClass = !available ? 'off' : (effective ? 'on' : 'off');
+    const suspendedClass = (available && item.suspended) ? ' suspended' : '';
+    const stateText = !available
+      ? '—'
+      : (effective ? 'ON' : (item.suspended && item.on ? 'PAUSED' : 'OFF'));
+    const titleNote = (available && item.suspended)
+      ? `${item.label} (temporarily suspended by active parent mode)`
+      : `${item.label} (read-only)`;
     return `
-      <div class="mode-pill ${isBrilliant ? 'brilliant ' : ''}${stateClass}" title="${escapeHtml(item.label)} (read-only)">
+      <div class="mode-pill ${accentClass}${stateClass}${suspendedClass}" title="${escapeHtml(titleNote)}">
         <span>${escapeHtml(item.label)}</span>
         <span class="mode-state">${stateText}</span>
       </div>`;
@@ -92,6 +197,16 @@ function renderModes(settings, available) {
     } else {
       engineSummary.hidden = true;
       engineSummaryValue.textContent = '—';
+    }
+  }
+
+  if (skillSummary && skillSummaryValue) {
+    if (available && settings) {
+      skillSummary.hidden = false;
+      skillSummaryValue.textContent = SettingsHelper.formatSkillProfile(settings);
+    } else {
+      skillSummary.hidden = true;
+      skillSummaryValue.textContent = '—';
     }
   }
 }
@@ -107,8 +222,8 @@ async function checkEngineStatus() {
     engineOnline = !!data.stockfishAlive;
     engineDot.className = 'dot ' + (engineOnline ? 'green' : 'yellow');
     engineStatus.textContent = engineOnline
-      ? `Backend Online • Stockfish Ready (${data.cacheEntries ?? 0} cached)`
-      : 'Backend Online • Stockfish Starting...';
+      ? `Backend :${activeBackendPort} • Stockfish Ready (${data.cacheEntries ?? 0} cached)`
+      : `Backend :${activeBackendPort} • Stockfish Starting...`;
 
     const settingsRes = await sendBg({ type: 'SETTINGS_REQUEST' });
     if (settingsRes?.ok && settingsRes.data) {
@@ -120,7 +235,7 @@ async function checkEngineStatus() {
   backendOnline = false;
   engineOnline = false;
   engineDot.className = 'dot red';
-  engineStatus.textContent = 'Backend Offline • Stockfish Unavailable';
+  engineStatus.textContent = `Backend :${activeBackendPort} Offline • Unavailable`;
   renderModes(null, false);
 }
 
@@ -321,7 +436,15 @@ async function pollForResult() {
 // Init
 // ─────────────────────────────────────────────────────────────
 (async function init() {
+  try {
+    const manifestVersion = chrome.runtime.getManifest?.()?.version;
+    if (manifestVersion && footerVersion) {
+      footerVersion.textContent = `kazak v${manifestVersion} • Powered by Stockfish`;
+    }
+  } catch (_) {}
+
   renderModes(null, false);
+  await loadBackendPort();
   await checkEngineStatus();
   await checkBoardStatus();
   await pollForResult();
