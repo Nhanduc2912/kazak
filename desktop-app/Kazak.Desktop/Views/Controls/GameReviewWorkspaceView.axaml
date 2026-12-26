@@ -583,7 +583,8 @@
                                        Points="{Binding EvalGraphPoints}"
                                        SelectedPly="{Binding SelectedPly, Mode=TwoWay}"
                                        ChartBackgroundBrush="{DynamicResource SubtleSurfaceBrush}"
-                                       ChartBorderBrush="{DynamicResource CardBorderBrush}" />
+                                       ChartBorderBrush="{DynamicResource CardBorderBrush}"
+                                       CurveBrush="{DynamicResource PrimaryTextBrush}" />
           </StackPanel>
         </Border>
 

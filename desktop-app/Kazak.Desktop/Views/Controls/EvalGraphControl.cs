@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
@@ -46,8 +47,15 @@ public sealed class EvalGraphControl : Control
             nameof(ChartBorderBrush),
             defaultValue: new SolidColorBrush(Color.Parse("#262B38")));
 
+    public static readonly StyledProperty<IBrush?> CurveBrushProperty =
+        AvaloniaProperty.Register<EvalGraphControl, IBrush?>(
+            nameof(CurveBrush),
+            defaultValue: null);
+
     private static readonly IBrush WhiteFillBrush = new SolidColorBrush(Color.FromArgb(62, 244, 245, 247));
     private static readonly IBrush BlackFillBrush = new SolidColorBrush(Color.FromArgb(95, 20, 23, 32));
+    private static readonly IBrush LightModeWhiteFillBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255));
+    private static readonly IBrush LightModeBlackFillBrush = new SolidColorBrush(Color.FromArgb(72, 30, 35, 48));
     private static readonly IPen CurvePen = new Pen(new SolidColorBrush(Color.Parse("#E2E8F0")), 1.8, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
     private static readonly IPen MidlinePen = new Pen(
         new SolidColorBrush(Color.FromArgb(145, 148, 163, 184)),
@@ -68,6 +76,7 @@ public sealed class EvalGraphControl : Control
     private static readonly IBrush GreatMarkerBrush = new SolidColorBrush(Color.Parse("#5C8BB0"));
 
     private bool _isDragging;
+    private INotifyCollectionChanged? _subscribedPoints;
 
     static EvalGraphControl()
     {
@@ -75,13 +84,67 @@ public sealed class EvalGraphControl : Control
             PointsProperty,
             SelectedPlyProperty,
             ChartBackgroundBrushProperty,
-            ChartBorderBrushProperty);
+            ChartBorderBrushProperty,
+            CurveBrushProperty);
     }
 
     public EvalGraphControl()
     {
         Cursor = new Cursor(StandardCursorType.Hand);
         ClipToBounds = true;
+    }
+
+    public IBrush? CurveBrush
+    {
+        get => GetValue(CurveBrushProperty);
+        set => SetValue(CurveBrushProperty, value);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        AttachCollectionSubscription(Points);
+        InvalidateVisual();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        DetachCollectionSubscription();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == PointsProperty)
+        {
+            AttachCollectionSubscription(change.NewValue as IReadOnlyList<EvalGraphPoint>);
+            InvalidateVisual();
+        }
+    }
+
+    private void AttachCollectionSubscription(IReadOnlyList<EvalGraphPoint>? list)
+    {
+        DetachCollectionSubscription();
+        if (list is INotifyCollectionChanged notify)
+        {
+            _subscribedPoints = notify;
+            _subscribedPoints.CollectionChanged += OnPointsCollectionChanged;
+        }
+    }
+
+    private void DetachCollectionSubscription()
+    {
+        if (_subscribedPoints != null)
+        {
+            _subscribedPoints.CollectionChanged -= OnPointsCollectionChanged;
+            _subscribedPoints = null;
+        }
+    }
+
+    private void OnPointsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        InvalidateVisual();
     }
 
     public IReadOnlyList<EvalGraphPoint>? Points
@@ -241,18 +304,27 @@ public sealed class EvalGraphControl : Control
 
         if (screenPts.Length >= 2)
         {
+            var isLightBg = IsLightBrush(bg);
+            var whiteFill = isLightBg ? LightModeWhiteFillBrush : WhiteFillBrush;
+            var blackFill = isLightBg ? LightModeBlackFillBrush : BlackFillBrush;
+            var curvePen = CurveBrush != null
+                ? new Pen(CurveBrush, 1.85, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)
+                : (isLightBg
+                    ? new Pen(new SolidColorBrush(Color.Parse("#1E293B")), 1.85, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)
+                    : CurvePen);
+
             // White area fill (clipped above midline)
             using (context.PushClip(new Rect(padX, padY, plotW, Math.Max(1.0, midY - padY))))
             {
                 var areaGeo = BuildAreaGeometry(screenPts, midY);
-                context.DrawGeometry(WhiteFillBrush, null, areaGeo);
+                context.DrawGeometry(whiteFill, null, areaGeo);
             }
 
             // Black area fill (clipped below midline)
             using (context.PushClip(new Rect(padX, midY, plotW, Math.Max(1.0, padY + plotH - midY))))
             {
                 var areaGeo = BuildAreaGeometry(screenPts, midY);
-                context.DrawGeometry(BlackFillBrush, null, areaGeo);
+                context.DrawGeometry(blackFill, null, areaGeo);
             }
 
             // Advantage curve polyline
@@ -265,7 +337,7 @@ public sealed class EvalGraphControl : Control
                 g.EndFigure(false);
             }
 
-            context.DrawGeometry(null, CurvePen, lineGeo);
+            context.DrawGeometry(null, curvePen, lineGeo);
         }
 
         // Anomaly markers using BOTH shape AND color (WCAG chart accessibility)
@@ -302,6 +374,17 @@ public sealed class EvalGraphControl : Control
             context.DrawLine(CursorPen, new Point(activePt.X, padY - 2), new Point(activePt.X, padY + plotH + 2));
             context.DrawEllipse(CursorDotBrush, MarkerOutlinePen, activePt, 4.4, 4.4);
         }
+    }
+
+    private static bool IsLightBrush(IBrush brush)
+    {
+        if (brush is ISolidColorBrush solid)
+        {
+            var c = solid.Color;
+            var luminance = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0;
+            return luminance > 0.55;
+        }
+        return false;
     }
 
     private static int FindActiveIndex(IReadOnlyList<EvalGraphPoint> points, int selectedPly)

@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Kazak.Desktop.ViewModels;
 
@@ -34,6 +36,63 @@ public partial class MainWindow : Window
         viewModel.SetClipboardWriter(CopyToClipboardAsync);
         viewModel.MiniWindowOpenChanged += OnMiniWindowOpenChanged;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        AddHandler(KeyDownEvent, OnWindowKeyDownTunnel, RoutingStrategies.Tunnel);
+    }
+
+    private void OnWindowKeyDownTunnel(object? sender, KeyEventArgs e)
+    {
+        if (_viewModel == null || _viewModel.ActiveTab != WorkspaceTab.ReviewBoard)
+            return;
+
+        // Do not hijack arrow keys / F while the user is typing in a TextBox (e.g. PGN import or search).
+        if (FocusManager?.GetFocusedElement() is TextBox)
+            return;
+
+        if (e.KeyModifiers != KeyModifiers.None)
+            return;
+
+        var review = _viewModel.ReviewWorkspace;
+        if (review == null)
+            return;
+
+        switch (e.Key)
+        {
+            case Key.Left:
+                if (review.PreviousMoveCommand.CanExecute(null))
+                {
+                    review.PreviousMoveCommand.Execute(null);
+                    e.Handled = true;
+                }
+                break;
+            case Key.Right:
+                if (review.NextMoveCommand.CanExecute(null))
+                {
+                    review.NextMoveCommand.Execute(null);
+                    e.Handled = true;
+                }
+                break;
+            case Key.Home:
+                if (review.FirstMoveCommand.CanExecute(null))
+                {
+                    review.FirstMoveCommand.Execute(null);
+                    e.Handled = true;
+                }
+                break;
+            case Key.End:
+                if (review.LastMoveCommand.CanExecute(null))
+                {
+                    review.LastMoveCommand.Execute(null);
+                    e.Handled = true;
+                }
+                break;
+            case Key.F:
+                if (review.FlipBoardCommand.CanExecute(null))
+                {
+                    review.FlipBoardCommand.Execute(null);
+                    e.Handled = true;
+                }
+                break;
+        }
     }
 
     private Task CopyToClipboardAsync(string text)
@@ -192,6 +251,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        RemoveHandler(KeyDownEvent, OnWindowKeyDownTunnel);
         if (_viewModel != null)
         {
             _viewModel.MiniWindowOpenChanged -= OnMiniWindowOpenChanged;

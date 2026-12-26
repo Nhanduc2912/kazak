@@ -36,7 +36,8 @@ public sealed class TabIntegrationTests
         vm.ApplyAnalysis(new AnalysisResult
         {
             Fen = LiveFen,
-            Evaluation = -135,
+            // Matches BrainBackend contract: Evaluation is White-perspective (+135), BestMoves[i].Score is active-side (-135 for Black).
+            Evaluation = 135,
             Classification = "Best",
             BestMoves =
             [
@@ -49,6 +50,7 @@ public sealed class TabIntegrationTests
         Assert.True(vm.HasAnalysis);
         Assert.Equal("g8 → f6", vm.BestMoveHintText);
         Assert.Equal("+1.35", vm.EvalScoreText);
+        Assert.Equal("+1.35", vm.TopPvLines[0].ScoreText);
         Assert.True(vm.IsSignalRConnected);
 
         // Switch to Tab 3 (Saved Games) -> automatically triggers SavedGames.LoadGamesAsync().

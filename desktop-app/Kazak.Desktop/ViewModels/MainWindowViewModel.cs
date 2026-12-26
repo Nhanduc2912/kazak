@@ -1896,7 +1896,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         HasAnalysis = true;
         IsResultBrilliantMode = result.BrilliantMode;
 
-        var whiteEval = EvalFormatter.ToWhitePerspective(result.Evaluation, result.Fen);
+        // AnalysisController.Analyze & StockfishService.AnalyzePositionExactAsync already normalize
+        // AnalysisResult.Evaluation to White's perspective; BestMoves[i].Score stays active-side perspective.
+        var whiteEval = result.Evaluation;
         EvalScoreText = EvalFormatter.FormatScore(whiteEval);
         WhiteAdvantagePercent = EvalFormatter.ComputeWhitePercent(whiteEval);
 

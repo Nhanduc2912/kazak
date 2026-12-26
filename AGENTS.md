@@ -17,7 +17,12 @@ All planning, architecture decisions, feature development, and testing for `kaza
 ## Hard Scope Boundaries
 
 - **Never implement auto-play or automated board input**: Do not add automatic move execution, simulated mouse clicks/keystrokes on Chess.com or Lichess, or humanized/anti-cheat evasion delays. `kazak` is strictly an analysis and visual-hint assistant.
-- **GitHub remote (`origin` → `https://github.com/Nhanduc2912/kazak.git`)**: Never push to remote unless explicitly requested by the user.
+- **Version Release & Full-Sync Rule (`origin` → `https://github.com/Nhanduc2912/kazak.git`)**:
+  - Whenever releasing or updating a new version (`vX.Y.Z`), ALWAYS update all related surfaces together before shipping:
+    1. **App & Extension versions**: `brain-backend/Program.cs`, `desktop-app/Kazak.Desktop/Kazak.Desktop.csproj`, `desktop-app/Kazak.Desktop/Views/MainWindow.axaml`, `desktop-app/Kazak.Desktop/Services/AppUpdaterService.cs` (`FallbackCurrentVersion`), `chrome-extension/manifest.json`, `chrome-extension/popup.html`, and `installer/windows/kazak.iss`.
+    2. **Docs & Website**: `README.md` (new features & download table), `site/index.html` (fallback version badges & highlights), `CHANGELOG.md`, and `ROADMAP.md`.
+    3. **Verification & GitHub Push**: Pass all verification gates (`dotnet build -c Release` 0 warnings, `dotnet test -c Release`, `node --check`, script/line-ending checks), then commit, tag `vX.Y.Z`, and push `origin main --tags` so GitHub Actions publishes the Release artifacts and updates GitHub Pages automatically.
+  - For routine non-release edits (WIP fixes without a version bump), ask before pushing unless the user requested pushing.
 
 ## Engineering & CI Invariants
 

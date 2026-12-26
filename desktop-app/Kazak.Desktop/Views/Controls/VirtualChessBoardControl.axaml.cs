@@ -181,6 +181,24 @@ public partial class VirtualChessBoardControl : UserControl
         SyncSurfaceState();
     }
 
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        const double evalBarAndGap = 28.0 + 8.0;
+        const double borderThickness = 2.0;
+        var maxBoardW = Math.Max(200.0, finalSize.Width - evalBarAndGap - borderThickness);
+        var maxBoardH = Math.Max(200.0, finalSize.Height - borderThickness);
+        var side = Math.Floor(Math.Min(maxBoardW, maxBoardH));
+
+        if (BoardBorder != null && EvalBar != null)
+        {
+            BoardBorder.Width = side + borderThickness;
+            BoardBorder.Height = side + borderThickness;
+            EvalBar.Height = side + borderThickness;
+        }
+
+        return base.ArrangeOverride(finalSize);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);

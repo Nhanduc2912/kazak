@@ -141,7 +141,8 @@
             </StackPanel>
           </Grid>
 
-          <!-- 1-Click Quick Action Strip (Bullet 1' + Mini Hint + Passive Game Review) -->
+          <!-- 1-Click Quick Action Strip (Live tab only — keeps Tab 2 & 3 spacious!) -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsLiveTab}">
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
             <Button Grid.Column="0"
                     Classes="bullet-pill"
@@ -245,6 +246,7 @@
                          TextWrapping="Wrap"
                          Foreground="{DynamicResource SecondaryTextBrush}" />
             </Border>
+          </StackPanel>
           </StackPanel>
         </StackPanel>
 

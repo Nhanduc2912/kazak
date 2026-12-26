@@ -1113,6 +1113,37 @@ public sealed class MainWindowViewModelTests
     }
 
     [Fact]
+    public void ApplyAnalysis_BlackToMove_DoesNotDoubleNegateWhitePerspectiveEvaluation()
+    {
+        var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);
+        using var api = new KazakApiClient("http://localhost:5102", handler);
+        using var pm = new FakeBackendProcessManager(BackendProcessState.RunningOwned);
+        using var vm = new MainWindowViewModel(
+            new AppStartupOptions { BackendUrl = "http://localhost:5102", AutoStartBackend = false },
+            api,
+            pm);
+
+        // Matches BrainBackend AnalysisController contract:
+        // Evaluation is already White-perspective (+13), while BestMoves[i].Score is active-side perspective (-13 for Black).
+        vm.ApplyAnalysis(new AnalysisResult
+        {
+            Fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+            Evaluation = 13,
+            Classification = "Best",
+            BestMoves =
+            [
+                new MoveInfo { Move = "f8c5", San = "Bc5", Score = -13, Depth = 10 },
+                new MoveInfo { Move = "g8f6", San = "Nf6", Score = -27, Depth = 10 }
+            ]
+        });
+
+        Assert.Equal("+0.13", vm.EvalScoreText);
+        Assert.Equal("+0.13", vm.TopPvLines[0].ScoreText);
+        Assert.Equal("+0.27", vm.TopPvLines[1].ScoreText);
+        Assert.True(vm.WhiteAdvantagePercent > 50.0);
+    }
+
+    [Fact]
     public void SignalRHubClient_AdaptivePollingSwitchesBetween3000msAnd750msAndHandlesPushEvents()
     {
         var handler = CreateMockBackendHandler(() => true, () => new KazakSettings(), _ => { }, () => null);

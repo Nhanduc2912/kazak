@@ -5,7 +5,7 @@
              x:CompileBindings="True"
              x:DataType="controls:VirtualChessBoardControl">
 
-  <Grid ColumnDefinitions="28,*" ColumnSpacing="8">
+  <Grid HorizontalAlignment="Center" VerticalAlignment="Center" ColumnDefinitions="28,Auto" ColumnSpacing="8">
     <!-- Vertical Chess.com-Style Eval Bar -->
     <controls:VerticalEvalBarControl x:Name="EvalBar"
                                      Grid.Column="0"
@@ -14,8 +14,9 @@
                                      EvaluationText="{Binding EvaluationText, RelativeSource={RelativeSource AncestorType=controls:VirtualChessBoardControl}}"
                                      IsFlipped="{Binding IsFlipped, RelativeSource={RelativeSource AncestorType=controls:VirtualChessBoardControl}}" />
 
-    <!-- Interactive 8x8 Vector 2D Board Surface -->
-    <Border Grid.Column="1"
+    <!-- Interactive 8x8 Vector 2D Board Surface (sized squarely to fit cleanly with zero dead strip) -->
+    <Border x:Name="BoardBorder"
+            Grid.Column="1"
             CornerRadius="8"
             ClipToBounds="True"
             BorderBrush="{DynamicResource StrongBorderBrush}"
