@@ -160,7 +160,7 @@ public sealed partial class BrowserLauncherService : IBrowserLauncherService
 
         if (folderReady)
         {
-            var manifestPath = Path.Combine(extDir!, "manifest.json");
+            var manifestPath = CombineChild(extDir!, "manifest.json");
             localVersion = ReadManifestVersion(manifestPath);
         }
 
@@ -410,7 +410,7 @@ public sealed partial class BrowserLauncherService : IBrowserLauncherService
         if (!string.IsNullOrWhiteSpace(appRoot))
         {
             var normalizedRoot = appRoot.Trim();
-            candidates.Add(Path.Combine(normalizedRoot, "chrome-extension"));
+            candidates.Add(CombineChild(normalizedRoot, "chrome-extension"));
             candidates.Add(normalizedRoot);
         }
         else
@@ -436,7 +436,7 @@ public sealed partial class BrowserLauncherService : IBrowserLauncherService
             if (string.IsNullOrWhiteSpace(candidate) || !seen.Add(candidate))
                 continue;
 
-            var manifestPath = Path.Combine(candidate, "manifest.json");
+            var manifestPath = CombineChild(candidate, "manifest.json");
             if (_fileExists(manifestPath))
             {
                 return candidate;

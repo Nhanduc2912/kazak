@@ -167,7 +167,7 @@ public class BrowserLauncherServiceTests
     {
         var chromePath = @"C:\Program Files\Google\Chrome\Application\chrome.exe";
         var appRoot = @"C:\Apps\kazak";
-        var extManifest = Path.Combine(appRoot, "chrome-extension", "manifest.json");
+        var extManifest = @"C:\Apps\kazak\chrome-extension\manifest.json";
         var ensuredDirs = new List<string>();
         ProcessStartInfo? launchedPsi = null;
 
@@ -194,7 +194,7 @@ public class BrowserLauncherServiceTests
         Assert.Equal("Google Chrome", result.BrowserName);
         Assert.Equal(chromePath, result.BrowserPath);
         Assert.Equal(@"C:\Users\tester\AppData\Local\kazak\browser-profile", result.ProfileDirectory);
-        Assert.Equal(Path.Combine(appRoot, "chrome-extension"), result.ExtensionDirectory);
+        Assert.Equal(@"C:\Apps\kazak\chrome-extension", result.ExtensionDirectory);
         Assert.Single(ensuredDirs);
         Assert.NotNull(launchedPsi);
         Assert.False(launchedPsi!.UseShellExecute);
