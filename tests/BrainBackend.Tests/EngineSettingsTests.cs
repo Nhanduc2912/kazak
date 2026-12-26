@@ -317,9 +317,49 @@ public class EngineSettingsTests
                 "setoption name MultiPV value 4",
                 "setoption name Threads value 6",
                 "setoption name Hash value 512",
+                "setoption name UCI_LimitStrength value false",
+                "setoption name Skill Level value 20",
                 "isready"
             ],
             sentCommands);
+    }
+
+    [Fact]
+    public async Task PutSettings_SkillProfileAndBulletChanges_ApplyEffectiveOptionsAndClearCache()
+    {
+        using var factory = new EngineSettingsFactory();
+        using var client = factory.CreateClient();
+
+        var cache = factory.Services.GetRequiredService<FenCacheService>();
+        cache.Set("cached-entry", new AnalysisResult { Fen = "8/8/8/8/8/8/8/K6k w - - 0 1" });
+
+        // Switch to "club" skill profile -> applies LimitStrength=true, Elo=1800 and clears cache.
+        var skillResp = await client.PutAsJsonAsync("/api/settings", new KazakSettings
+        {
+            EngineSkillProfile = "club"
+        });
+        Assert.Equal(HttpStatusCode.OK, skillResp.StatusCode);
+        Assert.Single(factory.FakeStockfish.AppliedOptions);
+        Assert.Equal("club", factory.FakeStockfish.AppliedOptions[0].SkillProfile);
+        Assert.True(factory.FakeStockfish.AppliedOptions[0].LimitStrength);
+        Assert.Equal(1800, factory.FakeStockfish.AppliedOptions[0].UciElo);
+        Assert.Equal(0, cache.Count);
+
+        // Toggle BulletMode ON -> applies Bullet effective options while keeping club skill profile.
+        cache.Set("cached-entry-2", new AnalysisResult { Fen = "8/8/8/8/8/8/8/K6k w - - 0 1" });
+        var bulletResp = await client.PutAsJsonAsync("/api/settings", new KazakSettings
+        {
+            BulletMode = true,
+            EngineSkillProfile = "club"
+        });
+        Assert.Equal(HttpStatusCode.OK, bulletResp.StatusCode);
+        Assert.Equal(2, factory.FakeStockfish.AppliedOptions.Count);
+        Assert.Equal(EngineOptions.PresetBullet, factory.FakeStockfish.AppliedOptions[1].Preset);
+        Assert.Equal(9, factory.FakeStockfish.AppliedOptions[1].Depth);
+        Assert.Equal(80, factory.FakeStockfish.AppliedOptions[1].MoveTimeMs);
+        Assert.Equal(1, factory.FakeStockfish.AppliedOptions[1].MultiPv);
+        Assert.Equal("club", factory.FakeStockfish.AppliedOptions[1].SkillProfile);
+        Assert.Equal(0, cache.Count);
     }
 
     [Fact]

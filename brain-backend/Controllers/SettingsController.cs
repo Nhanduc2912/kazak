@@ -55,12 +55,16 @@ public class SettingsController : ControllerBase
         var previous = _settings.Get();
         var updated = _settings.Update(settings);
 
-        var engineChanged = HaveEngineSettingsChanged(previous, updated);
-        var searchParamsChanged = HaveSearchParametersChanged(previous, updated);
+        var engineFallback = _stockfish?.GetActiveOptions() ?? EngineOptions.Default;
+        var previousPolicy = EffectiveAnalysisPolicy.Resolve(previous, BoardInteractionMode.Live, engineFallback);
+        var updatedPolicy = EffectiveAnalysisPolicy.Resolve(updated, BoardInteractionMode.Live, engineFallback);
+
+        var engineChanged = previousPolicy.EffectiveEngineOptions != updatedPolicy.EffectiveEngineOptions;
+        var searchParamsChanged = HaveSearchParametersChanged(previous, updated, engineFallback);
 
         if (engineChanged && _stockfish != null)
         {
-            var targetOptions = EngineOptions.FromSettings(updated, EngineOptions.Default);
+            var targetOptions = updatedPolicy.EffectiveEngineOptions.ToEngineOptions();
             var ct = HttpContext?.RequestAborted ?? CancellationToken.None;
             await _stockfish.ApplyOptionsAsync(targetOptions, ct);
         }
@@ -74,36 +78,56 @@ public class SettingsController : ControllerBase
         await ChessHub.BroadcastSettings(_hubContext, updated);
 
         _logger.LogInformation(
-            "[SettingsController] Settings updated | Arrows={Arrows} | BestOnly={BestOnly} | Compact={Compact} | Brilliant={Brilliant} | Debug={Debug} | Lang={Lang} | Theme={Theme} | Preset={Preset} | Threads={Threads} | Hash={Hash} | Depth={Depth} | MoveTime={MoveTime}",
+            "[SettingsController] Settings updated | Arrows={Arrows} | BestOnly={BestOnly} | Compact={Compact} | Brilliant={Brilliant} | Bullet={Bullet} | Threat={Threat} | Debug={Debug} | Lang={Lang} | Theme={Theme} | Preset={Preset} | Skill={Skill} | Threads={Threads} | Hash={Hash} | Depth={Depth} | MoveTime={MoveTime}",
             updated.ShowArrows, updated.BestMoveOnly, updated.CompactHint,
-            updated.BrilliantMode, updated.DebugLog, updated.Language, updated.Theme,
-            updated.EnginePreset ?? "-", updated.EngineThreads?.ToString() ?? "-",
+            updated.BrilliantMode, updated.BulletMode, updated.ShowThreatArrow,
+            updated.DebugLog, updated.Language, updated.Theme,
+            updated.EnginePreset ?? "-", updated.EngineSkillProfile ?? "-",
+            updated.EngineThreads?.ToString() ?? "-",
             updated.EngineHashMb?.ToString() ?? "-", updated.EngineDepth?.ToString() ?? "-",
             updated.EngineMoveTimeMs?.ToString() ?? "-");
 
         return Ok(updated);
     }
 
-    internal static bool HaveEngineSettingsChanged(KazakSettings previous, KazakSettings updated) =>
-        !string.Equals(previous.EnginePreset, updated.EnginePreset, StringComparison.Ordinal) ||
-        previous.EngineThreads != updated.EngineThreads ||
-        previous.EngineHashMb != updated.EngineHashMb ||
-        previous.EngineDepth != updated.EngineDepth ||
-        previous.EngineMoveTimeMs != updated.EngineMoveTimeMs ||
-        previous.EngineMultiPv != updated.EngineMultiPv;
+    internal static bool HaveEngineSettingsChanged(
+        KazakSettings previous,
+        KazakSettings updated,
+        EngineOptions? engineFallback = null)
+    {
+        var prevEng = EffectiveAnalysisPolicy.Resolve(previous, BoardInteractionMode.Live, engineFallback).EffectiveEngineOptions;
+        var nextEng = EffectiveAnalysisPolicy.Resolve(updated, BoardInteractionMode.Live, engineFallback).EffectiveEngineOptions;
+        return prevEng != nextEng;
+    }
 
-    internal static bool HaveSearchParametersChanged(KazakSettings previous, KazakSettings updated) =>
-        !string.Equals(previous.EnginePreset, updated.EnginePreset, StringComparison.Ordinal) ||
-        previous.EngineDepth != updated.EngineDepth ||
-        previous.EngineMoveTimeMs != updated.EngineMoveTimeMs ||
-        previous.EngineMultiPv != updated.EngineMultiPv;
+    internal static bool HaveSearchParametersChanged(
+        KazakSettings previous,
+        KazakSettings updated,
+        EngineOptions? engineFallback = null)
+    {
+        var prev = EffectiveAnalysisPolicy.Resolve(previous, BoardInteractionMode.Live, engineFallback).EffectiveEngineOptions;
+        var next = EffectiveAnalysisPolicy.Resolve(updated, BoardInteractionMode.Live, engineFallback).EffectiveEngineOptions;
+        return !string.Equals(prev.EffectivePreset, next.EffectivePreset, StringComparison.Ordinal) ||
+               prev.EffectiveDepth != next.EffectiveDepth ||
+               prev.EffectiveMoveTimeMs != next.EffectiveMoveTimeMs ||
+               prev.EffectiveMultiPv != next.EffectiveMultiPv ||
+               !string.Equals(prev.EffectiveSkillProfile, next.EffectiveSkillProfile, StringComparison.Ordinal) ||
+               prev.EffectiveLimitStrength != next.EffectiveLimitStrength ||
+               prev.EffectiveUciElo != next.EffectiveUciElo ||
+               prev.EffectiveSkillLevel != next.EffectiveSkillLevel;
+    }
 
     private void RecordExtensionIfPresent()
     {
         if (HttpContext?.Request?.Headers.TryGetValue(AnalysisStateService.ClientHeaderName, out var client) == true &&
             client.ToString().Trim().Equals(AnalysisStateService.ExtensionClientValue, StringComparison.OrdinalIgnoreCase))
         {
-            _state.RecordExtensionSeen();
+            string? extVersion = null;
+            if (HttpContext.Request.Headers.TryGetValue(AnalysisStateService.ExtensionVersionHeaderName, out var ver))
+            {
+                extVersion = ver.ToString();
+            }
+            _state.RecordExtensionSeen(extVersion);
         }
     }
 }

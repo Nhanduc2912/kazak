@@ -3,7 +3,7 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v1.5.1` (`main`)
+- **Current Release**: `v2.0.0` (`dev/v2.0.0`)
 - **Download Page**: `https://nhanduc2912.github.io/kazak/`
 - **Planning & QA Docs**:
   - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
@@ -55,28 +55,35 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 - [x] **In-App Auto-Updater (`Reset to update`)**: Corner button in `Kazak.Desktop` checking GitHub Releases, downloading `kazak-Setup-v*-win-x64.exe` into `%TEMP%` with PE/HTTPS verification, and running `/SILENT /CLOSEAPPLICATIONS` in-place while preserving `%LOCALAPPDATA%\kazak\` settings and Stockfish 17.
 - [x] **Precision Chess Instrument UI Redesign (`ui-ux-pro-max`)**: Full 3-zone Avalonia App Shell redesign with vector SVG `PathIcon` iconography, smooth transitions, keyboard focus rings, hero evaluation gauge with equilibrium marker, unified segmented preset selector, and elevated Game Review KPI cards while preserving all existing features.
 
+### v1.5.1 — Smart Update Button Visibility
+- Auto-hide bottom-right `Reset to update` button until a newer GitHub Release is detected.
+
+### v2.0.0 — 3-Tab Analysis Suite, Bullet 1' Mode, SQLite Archive & 1-Click Chrome Launcher
+- [x] **Bullet 1' Mode (`⚡ Cờ chớp 1'`)**: 18ms DOM observer + `MultiPV=1`, `80ms`, zero Hash flush, instant SVG redraw.
+- [x] **1-Click Hybrid Chrome Extension Launcher**: `--load-extension` in isolated `%LOCALAPPDATA%\kazak\browser-profile` + optional Chrome Web Store `HKCU` Registry hook in `installer/windows/kazak.iss`.
+- [x] **Stockfish Intelligence**: 5-tier strength presets (`Beginner ~1350`, `Club ~1800`, `Master ~2200`, `GM ~2600`, `Max Full Stockfish 17`) + `UCI_Elo`/`Skill Level` controls in Advanced.
+- [x] **3-Tab App Shell + Virtual Board (Tab 2) & Virtualized SQLite Archive (Tab 3)**: Interactive 2D board, 10-tier destination badges (`!!`, `!`, `★`, `Book`, `?!`, `?`, `Miss`, `??`), Eval Graph click-to-jump, clickable White/Black player profile links (Chess.com/Lichess), Accuracy % & Estimated ELO, Game Summary Badges, Retry Mistake, What-If Sandbox, Batch Deep Review, PGN Import/Export (strictly NO coach prose, NO auto-play).
+- [x] **SignalR Real-Time Push Client**: Live `ReceiveAnalysis`, `ReceiveSettings`, and `ReceiveReviewSummary` updates in Desktop App with REST polling fallback.
+- [x] **277 Bilingual VI/EN Openings**: Vietnamese/English localization map layered on top of the 1,101-position ECO book.
+- [x] **Arrow Themes, Threat Arrow & Configurable Backend Port**: Synced color palettes/opacity, opponent threat arrow, and user-configurable localhost port in Chrome Extension.
+- [x] **Expanded Verification Suite**: **617 automated checks** (**593 .NET tests**: `BrainBackend.Tests` 309 + `Kazak.Desktop.Tests` 284; **24 JS Extension tests**).
+
 ---
 
 ## Immediate Next Actions
 
 - [x] Remove leftover `overlay-ui` mentions in `.github/ISSUE_TEMPLATE/bug_report.md` and `.github/pull_request_template.md`.
-- [ ] When ready to publish to GitHub, push `main` and release tags (`v1.0.0`, `v1.1.0`, `v1.1.1`, `v1.2.0`, `v1.3.0`) explicitly:
+- [x] Ship all `v1.5.0+` backlog items into `v2.0.0` (Threat Arrow, PGN Import/Export, Arrow Style & Opacity presets, Bilingual VI/EN openings, SignalR push client, Configurable backend port).
+- [ ] Merge `dev/v2.0.0` to `main` and publish `v2.0.0` release tag explicitly when approved:
   ```powershell
   git push -u origin main --tags
   ```
 
 ---
 
-## Strategic Backlog (`v1.5.0+`)
+## Strategic Backlog (`v2.1.0+`)
 
-See [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md) (Section 4) for full design details:
-
-- [ ] **Threat Arrow Toggle**: Optional opponent threat arrow visualization via passive side-to-move null-move analysis.
-- [ ] **PGN Export of Analyzed Game**: Export reviewed session games with `[ECO]`, `[Opening]`, `[%eval]`, and move annotations (`GET /api/review/{scope}/pgn`).
-- [ ] **Arrow Style & Opacity Presets**: Colorblind-safe palettes and stroke/opacity presets synced from Desktop App to Chrome Extension.
-- [ ] **Bilingual Opening Names (VI/EN)**: Vietnamese localization map for top ~150 common openings alongside international names.
-- [ ] **SignalR Push Client in Desktop App**: Real-time `ReceiveAnalysis` / `ReceiveSettings` / `ReceiveReviewSummary` WebSocket updates with REST polling fallback.
-- [ ] **Configurable Backend Port in Chrome Extension**: User-configurable local port via `chrome.storage.local` (e.g. avoiding macOS AirPlay port `5000` conflicts).
+- All former `v1.5.0+` items shipped in **v2.0.0**! Future ideas stay strictly passive and local-first (no auto-play, no coach prose).
 
 ---
 

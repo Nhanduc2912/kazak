@@ -11,6 +11,11 @@ namespace BrainBackend.Services;
 /// </summary>
 public class StockfishService : IStockfishService, IDisposable
 {
+    public const int ThreatSearchDepth = 8;
+    public const int ThreatSearchMoveTimeMs = 120;
+    public const int ThreatSearchMultiPv = 1;
+    public const int ThreatSearchTimeoutMs = 1500;
+
     private readonly IConfiguration _config;
     private readonly ILogger<StockfishService> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -19,6 +24,7 @@ public class StockfishService : IStockfishService, IDisposable
     private readonly Action<string>? _commandSinkOverride;
     private readonly Func<int, CancellationToken, Task<bool>>? _waitReadyOverride;
     private readonly int? _logicalCoresOverride;
+    private readonly bool _simulateAlive;
     private CancellationTokenSource? _currentCts;
 
     private Process? _process;
@@ -49,13 +55,20 @@ public class StockfishService : IStockfishService, IDisposable
     private int _effectiveThreads;
     private int _hashMb;
     private int _timeoutMs;
+    private string _skillProfile;
+    private bool _limitStrength;
+    private int _uciElo;
+    private int _skillLevel;
 
     // Last UCI values confirmed sent to the active Stockfish process.
     private int _activeMultiPv;
     private int _activeThreads;
     private int _activeHashMb;
+    private bool _activeLimitStrength;
+    private int _activeUciElo;
+    private int _activeSkillLevel;
 
-    public bool IsAlive => _process is { HasExited: false } && !_isRestarting && !_disposed;
+    public bool IsAlive => (_process is { HasExited: false } || _simulateAlive) && !_isRestarting && !_disposed;
     public bool IsRestarting => _isRestarting;
 
     public StockfishService(IConfiguration config, ILogger<StockfishService> logger)
@@ -69,13 +82,17 @@ public class StockfishService : IStockfishService, IDisposable
         bool autoStartProcess,
         Action<string>? commandSinkOverride = null,
         Func<int, CancellationToken, Task<bool>>? waitReadyOverride = null,
-        int? logicalCoresOverride = null)
+        int? logicalCoresOverride = null,
+        Channel<string>? stdoutChannelOverride = null,
+        bool simulateAlive = false)
     {
         _config = config;
         _logger = logger;
         _commandSinkOverride = commandSinkOverride;
         _waitReadyOverride = waitReadyOverride;
         _logicalCoresOverride = logicalCoresOverride;
+        _stdoutChannel = stdoutChannelOverride;
+        _simulateAlive = simulateAlive;
 
         _preset = EngineOptions.DefaultPreset;
         _multiPv = Math.Clamp(config.GetValue("Stockfish:MultiPV", EngineOptions.DefaultMultiPv), EngineOptions.MinMultiPv, EngineOptions.MaxMultiPv);
@@ -92,13 +109,27 @@ public class StockfishService : IStockfishService, IDisposable
         _brilliantTimeoutMs = config.GetValue("Stockfish:BrilliantTimeoutMs", Math.Max(_baseTimeoutMs, 10000));
         _enginePath = config.GetValue("Stockfish:EnginePath", "") ?? string.Empty;
 
+        var resolvedSkill = EngineOptions.ResolveSkillSettings(
+            config.GetValue<string?>("Stockfish:SkillProfile"),
+            config.GetValue<bool?>("Stockfish:LimitStrength"),
+            config.GetValue<int?>("Stockfish:UciElo"),
+            config.GetValue<int?>("Stockfish:SkillLevel"));
+        _skillProfile = resolvedSkill.SkillProfile;
+        _limitStrength = resolvedSkill.LimitStrength;
+        _uciElo = resolvedSkill.UciElo;
+        _skillLevel = resolvedSkill.SkillLevel;
+
         _activeMultiPv = _multiPv;
         _activeThreads = _effectiveThreads;
         _activeHashMb = _hashMb;
+        _activeLimitStrength = _limitStrength;
+        _activeUciElo = _uciElo;
+        _activeSkillLevel = _skillLevel;
 
         _logger.LogInformation(
-            "[StockfishService] Initializing with config -> MultiPV={MultiPV} (Brilliant={BMultiPV}) | Depth={Depth} (Brilliant={BDepth}) | MoveTime={MoveTime}ms (Brilliant={BMoveTime}ms) | Threads={Threads} (Effective={EffThreads}) | Hash={Hash}MB | Timeout={Timeout}ms",
-            _multiPv, _brilliantMultiPv, _depth, _brilliantDepth, _moveTimeMs, _brilliantMoveTimeMs, _threads, _effectiveThreads, _hashMb, _timeoutMs);
+            "[StockfishService] Initializing with config -> MultiPV={MultiPV} (Brilliant={BMultiPV}) | Depth={Depth} (Brilliant={BDepth}) | MoveTime={MoveTime}ms (Brilliant={BMoveTime}ms) | Threads={Threads} (Effective={EffThreads}) | Hash={Hash}MB | Skill={Skill} (Limit={Limit}, Elo={Elo}, Level={Level}) | Timeout={Timeout}ms",
+            _multiPv, _brilliantMultiPv, _depth, _brilliantDepth, _moveTimeMs, _brilliantMoveTimeMs,
+            _threads, _effectiveThreads, _hashMb, _skillProfile, _limitStrength, _uciElo, _skillLevel, _timeoutMs);
 
         if (autoStartProcess)
         {
@@ -107,6 +138,67 @@ public class StockfishService : IStockfishService, IDisposable
     }
 
     public readonly record struct SearchParameters(int MultiPv, int Depth, int MoveTimeMs, int TimeoutMs);
+
+    public static int ComputeBulletTimeoutMs(int moveTimeMs) =>
+        Math.Max(1500, moveTimeMs + 800);
+
+    public static int ComputeExactDepthTimeoutMs(int depth) =>
+        Math.Max(15000, Math.Clamp(depth, EngineOptions.MinDepth, EngineOptions.MaxDepth) * 2000);
+
+    public static bool IsKingInCheck(string? fen)
+    {
+        if (!ChessBoard.TryParseFen(fen, out var board))
+            return false;
+
+        return board.IsInCheck(board.WhiteToMove);
+    }
+
+    /// <summary>
+    /// Validates a legal-looking FEN, swaps side-to-move (<c>w</c> &lt;-&gt; <c>b</c>),
+    /// and clears the en-passant square to <c>-</c> so Stockfish never rejects an illegal
+    /// en-passant square after a null-move flip. Returns null if the FEN is invalid or
+    /// either king is already in check.
+    /// </summary>
+    public static string? FlipFenSideToMove(string? fen)
+    {
+        if (!FenValidator.IsValidFen(fen))
+            return null;
+
+        var parts = fen!.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2 || parts[1] is not ("w" or "b"))
+            return null;
+
+        if (!ChessBoard.TryParseFen(fen, out var board))
+            return null;
+
+        // Flipping side-to-move when either king is in check creates an illegal position
+        // where the side to move could capture the opponent's king directly.
+        if (board.IsInCheck(board.WhiteToMove) || board.IsInCheck(!board.WhiteToMove))
+            return null;
+
+        var flippedSide = parts[1] == "w" ? "b" : "w";
+        var castling = parts.Length >= 3 && IsValidCastlingField(parts[2]) ? parts[2] : "-";
+        var halfmove = parts.Length >= 5 && int.TryParse(parts[4], out var hm) && hm >= 0 ? hm.ToString() : "0";
+        var fullmove = parts.Length >= 6 && int.TryParse(parts[5], out var fm) && fm >= 1 ? fm.ToString() : "1";
+
+        return $"{parts[0]} {flippedSide} {castling} - {halfmove} {fullmove}";
+    }
+
+    private static bool IsValidCastlingField(string field)
+    {
+        if (field == "-")
+            return true;
+        if (string.IsNullOrEmpty(field) || field.Length > 4)
+            return false;
+
+        foreach (var c in field)
+        {
+            if (c is not ('K' or 'Q' or 'k' or 'q'))
+                return false;
+        }
+
+        return true;
+    }
 
     public static SearchParameters ComputeSearchParameters(
         int baseMultiPv,
@@ -129,15 +221,26 @@ public class StockfishService : IStockfishService, IDisposable
             TimeoutMs: brilliantTimeoutMs ?? Math.Max(baseTimeoutMs, 10000));
     }
 
-    internal SearchParameters ResolveSearchParameters(bool brilliantMode)
+    internal SearchParameters ResolveSearchParameters(bool brilliantMode, bool bulletMode = false)
     {
+        string preset;
         int multiPv, depth, moveTimeMs, timeoutMs;
         lock (_optionsLock)
         {
+            preset = _preset;
             multiPv = _multiPv;
             depth = _depth;
             moveTimeMs = _moveTimeMs;
             timeoutMs = _timeoutMs;
+        }
+
+        if (bulletMode || (!brilliantMode && string.Equals(preset, EngineOptions.PresetBullet, StringComparison.Ordinal)))
+        {
+            return new SearchParameters(
+                MultiPv: EngineOptions.BulletMultiPv,
+                Depth: EngineOptions.BulletDepth,
+                MoveTimeMs: EngineOptions.BulletMoveTimeMs,
+                TimeoutMs: ComputeBulletTimeoutMs(EngineOptions.BulletMoveTimeMs));
         }
 
         if (!brilliantMode)
@@ -154,20 +257,80 @@ public class StockfishService : IStockfishService, IDisposable
             brilliantMultiPv, brilliantDepth, brilliantMoveTimeMs, brilliantTimeoutMs);
     }
 
-    internal static IReadOnlyList<string> BuildChangedUciOptionCommands(
+    public static IReadOnlyList<string> BuildOptionCommands(
         int activeThreads, int desiredThreads,
         int activeHashMb, int desiredHashMb,
-        int activeMultiPv, int desiredMultiPv)
+        int activeMultiPv, int desiredMultiPv,
+        bool activeLimitStrength, bool desiredLimitStrength,
+        int activeUciElo, int desiredUciElo,
+        int activeSkillLevel, int desiredSkillLevel)
     {
-        var commands = new List<string>(3);
+        var commands = new List<string>(6);
         if (desiredThreads != activeThreads)
             commands.Add($"setoption name Threads value {desiredThreads}");
         if (desiredHashMb != activeHashMb)
             commands.Add($"setoption name Hash value {desiredHashMb}");
         if (desiredMultiPv != activeMultiPv)
             commands.Add($"setoption name MultiPV value {desiredMultiPv}");
+
+        var clampedElo = Math.Clamp(desiredUciElo, EngineOptions.MinUciElo, EngineOptions.MaxUciElo);
+        var clampedSkill = Math.Clamp(desiredSkillLevel, EngineOptions.MinSkillLevel, EngineOptions.MaxSkillLevel);
+
+        if (desiredLimitStrength != activeLimitStrength)
+        {
+            commands.Add($"setoption name UCI_LimitStrength value {(desiredLimitStrength ? "true" : "false")}");
+            if (desiredLimitStrength)
+                commands.Add($"setoption name UCI_Elo value {clampedElo}");
+        }
+        else if (desiredLimitStrength && clampedElo != activeUciElo)
+        {
+            commands.Add($"setoption name UCI_Elo value {clampedElo}");
+        }
+
+        if (clampedSkill != activeSkillLevel)
+            commands.Add($"setoption name Skill Level value {clampedSkill}");
+
         return commands;
     }
+
+    public static IReadOnlyList<string> BuildStartupOptionCommands(
+        int multiPv,
+        int effectiveThreads,
+        int hashMb,
+        bool limitStrength,
+        int uciElo,
+        int skillLevel)
+    {
+        var clampedElo = Math.Clamp(uciElo, EngineOptions.MinUciElo, EngineOptions.MaxUciElo);
+        var clampedSkill = Math.Clamp(skillLevel, EngineOptions.MinSkillLevel, EngineOptions.MaxSkillLevel);
+
+        var commands = new List<string>(7)
+        {
+            $"setoption name MultiPV value {multiPv}",
+            $"setoption name Threads value {effectiveThreads}",
+            $"setoption name Hash value {hashMb}",
+            $"setoption name UCI_LimitStrength value {(limitStrength ? "true" : "false")}"
+        };
+
+        if (limitStrength)
+            commands.Add($"setoption name UCI_Elo value {clampedElo}");
+
+        commands.Add($"setoption name Skill Level value {clampedSkill}");
+        commands.Add("isready");
+        return commands;
+    }
+
+    internal static IReadOnlyList<string> BuildChangedUciOptionCommands(
+        int activeThreads, int desiredThreads,
+        int activeHashMb, int desiredHashMb,
+        int activeMultiPv, int desiredMultiPv) =>
+        BuildOptionCommands(
+            activeThreads, desiredThreads,
+            activeHashMb, desiredHashMb,
+            activeMultiPv, desiredMultiPv,
+            activeLimitStrength: false, desiredLimitStrength: false,
+            activeUciElo: EngineOptions.DefaultUciElo, desiredUciElo: EngineOptions.DefaultUciElo,
+            activeSkillLevel: EngineOptions.DefaultSkillLevel, desiredSkillLevel: EngineOptions.DefaultSkillLevel);
 
     internal static int ComputeReadyOkTimeoutMs(int desiredHashMb, bool hashChanged) =>
         hashChanged && desiredHashMb >= 512 ? 4000 : 2000;
@@ -459,7 +622,8 @@ public class StockfishService : IStockfishService, IDisposable
 
     internal (int MultiPv, int EffectiveThreads, int HashMb, int Depth, int MoveTimeMs, int TimeoutMs) SendStartupUciOptions()
     {
-        int multiPv, effectiveThreads, hashMb, depth, moveTimeMs, timeoutMs;
+        int multiPv, effectiveThreads, hashMb, depth, moveTimeMs, timeoutMs, uciElo, skillLevel;
+        bool limitStrength;
         lock (_optionsLock)
         {
             multiPv = _multiPv;
@@ -468,16 +632,24 @@ public class StockfishService : IStockfishService, IDisposable
             depth = _depth;
             moveTimeMs = _moveTimeMs;
             timeoutMs = _timeoutMs;
+            limitStrength = _limitStrength;
+            uciElo = _uciElo;
+            skillLevel = _skillLevel;
         }
 
-        SendCommand($"setoption name MultiPV value {multiPv}");
-        SendCommand($"setoption name Threads value {effectiveThreads}");
-        SendCommand($"setoption name Hash value {hashMb}");
-        SendCommand("isready");
+        var startupCommands = BuildStartupOptionCommands(
+            multiPv, effectiveThreads, hashMb, limitStrength, uciElo, skillLevel);
+        foreach (var cmd in startupCommands)
+        {
+            SendCommand(cmd);
+        }
 
         _activeMultiPv = multiPv;
         _activeThreads = effectiveThreads;
         _activeHashMb = hashMb;
+        _activeLimitStrength = limitStrength;
+        _activeUciElo = uciElo;
+        _activeSkillLevel = skillLevel;
 
         return (multiPv, effectiveThreads, hashMb, depth, moveTimeMs, timeoutMs);
     }
@@ -531,9 +703,12 @@ public class StockfishService : IStockfishService, IDisposable
     }
 
     public Task<List<MoveInfo>?> AnalyzeAsync(string fen, CancellationToken ct = default)
-        => AnalyzeAsync(fen, brilliantMode: false, ct);
+        => AnalyzeAsync(fen, brilliantMode: false, bulletMode: false, ct);
 
-    public async Task<List<MoveInfo>?> AnalyzeAsync(string fen, bool brilliantMode, CancellationToken ct = default)
+    public Task<List<MoveInfo>?> AnalyzeAsync(string fen, bool brilliantMode, CancellationToken ct = default)
+        => AnalyzeAsync(fen, brilliantMode, bulletMode: false, ct);
+
+    public async Task<List<MoveInfo>?> AnalyzeAsync(string fen, bool brilliantMode, bool bulletMode, CancellationToken ct = default)
     {
         if (ct.IsCancellationRequested)
         {
@@ -588,7 +763,7 @@ public class StockfishService : IStockfishService, IDisposable
             try
             {
                 linkedCt.ThrowIfCancellationRequested();
-                return await AnalyzeInternalAsync(fen, brilliantMode, linkedCt);
+                return await AnalyzeInternalAsync(fen, brilliantMode: !bulletMode && brilliantMode, bulletMode, linkedCt);
             }
             finally
             {
@@ -613,106 +788,189 @@ public class StockfishService : IStockfishService, IDisposable
         }
     }
 
-    private async Task<List<MoveInfo>?> AnalyzeInternalAsync(string fen, bool brilliantMode, CancellationToken ct)
+    public async Task<string?> AnalyzeThreatAsync(string fen, CancellationToken ct = default)
+    {
+        var flippedFen = FlipFenSideToMove(fen);
+        if (flippedFen == null)
+            return null;
+
+        ct.ThrowIfCancellationRequested();
+
+        if (!IsAlive)
+            return null;
+
+        await _lock.WaitAsync(ct);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var channel = _stdoutChannel;
+            if (channel == null || (_stdin == null && _commandSinkOverride == null))
+                return null;
+
+            SyncSearchUciOptions(
+                targetMultiPv: ThreatSearchMultiPv,
+                targetLimitStrength: false,
+                targetUciElo: EngineOptions.MaxUciElo,
+                targetSkillLevel: EngineOptions.MaxSkillLevel);
+
+            var goCommand = BuildGoCommand(ThreatSearchDepth, ThreatSearchMoveTimeMs);
+            var (moves, bestMoveToken, _, _) = await RunUciSearchAsync(
+                channel, flippedFen, goCommand, ThreatSearchTimeoutMs, cancelDrainMs: 200, ct);
+
+            var candidate = moves is { Count: > 0 } ? moves[0].Move : bestMoveToken;
+            if (string.IsNullOrWhiteSpace(candidate) ||
+                candidate.Equals("(none)", StringComparison.OrdinalIgnoreCase) ||
+                candidate.Equals("0000", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return candidate;
+        }
+        finally
+        {
+            try { _lock.Release(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    public async Task<AnalysisResult> AnalyzePositionExactAsync(
+        string fen,
+        int depth,
+        int multiPv = 3,
+        CancellationToken ct = default)
+    {
+        if (!FenValidator.IsValidFen(fen))
+            throw new ArgumentException("Invalid FEN string.", nameof(fen));
+
+        ct.ThrowIfCancellationRequested();
+
+        var clampedDepth = Math.Clamp(depth, EngineOptions.MinDepth, EngineOptions.MaxDepth);
+        var clampedMultiPv = Math.Clamp(multiPv, EngineOptions.MinMultiPv, EngineOptions.MaxMultiPv);
+
+        if (!IsAlive)
+            return new AnalysisResult { Fen = fen };
+
+        await _lock.WaitAsync(ct);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var channel = _stdoutChannel;
+            if (channel == null || (_stdin == null && _commandSinkOverride == null))
+                return new AnalysisResult { Fen = fen };
+
+            // Exact-depth review uses objective full-strength search at the requested MultiPV
+            // without mutating stored user preferences or flushing Hash.
+            SyncSearchUciOptions(
+                targetMultiPv: clampedMultiPv,
+                targetLimitStrength: false,
+                targetUciElo: EngineOptions.MaxUciElo,
+                targetSkillLevel: EngineOptions.MaxSkillLevel);
+
+            var goCommand = BuildGoCommand(clampedDepth, moveTimeMs: 0);
+            var timeoutMs = ComputeExactDepthTimeoutMs(clampedDepth);
+            var (moves, _, _, _) = await RunUciSearchAsync(
+                channel, fen, goCommand, timeoutMs, cancelDrainMs: 300, ct);
+
+            if (moves == null || moves.Count == 0)
+                return new AnalysisResult { Fen = fen };
+
+            var ordered = moves.Take(clampedMultiPv).Select(m => m.Clone()).ToList();
+            if (ChessBoard.TryParseFen(fen, out var board))
+            {
+                foreach (var m in ordered)
+                {
+                    m.San = board.ToSan(m.Move);
+                }
+            }
+
+            var parts = fen.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var activeColor = parts.Length > 1 ? parts[1] : "w";
+            var evalWhiteCp = activeColor == "b" ? -ordered[0].Score : ordered[0].Score;
+
+            return new AnalysisResult
+            {
+                Fen = fen,
+                BestMoves = ordered,
+                Evaluation = evalWhiteCp,
+                Classification = "Unknown"
+            };
+        }
+        finally
+        {
+            try { _lock.Release(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void SyncSearchUciOptions(int targetMultiPv, bool targetLimitStrength, int targetUciElo, int targetSkillLevel)
+    {
+        var cmds = BuildOptionCommands(
+            _activeThreads, _activeThreads,
+            _activeHashMb, _activeHashMb,
+            _activeMultiPv, targetMultiPv,
+            _activeLimitStrength, targetLimitStrength,
+            _activeUciElo, targetUciElo,
+            _activeSkillLevel, targetSkillLevel);
+
+        foreach (var cmd in cmds)
+        {
+            SendCommand(cmd);
+        }
+
+        _activeMultiPv = targetMultiPv;
+        _activeLimitStrength = targetLimitStrength;
+        if (targetLimitStrength)
+            _activeUciElo = Math.Clamp(targetUciElo, EngineOptions.MinUciElo, EngineOptions.MaxUciElo);
+        _activeSkillLevel = Math.Clamp(targetSkillLevel, EngineOptions.MinSkillLevel, EngineOptions.MaxSkillLevel);
+    }
+
+    private async Task<List<MoveInfo>?> AnalyzeInternalAsync(string fen, bool brilliantMode, bool bulletMode, CancellationToken ct)
     {
         var channel = _stdoutChannel;
-        var stdin = _stdin;
-        if (channel == null || stdin == null)
+        if (channel == null || (_stdin == null && _commandSinkOverride == null))
         {
             _logger.LogError("[StockfishService] Streams/channel not initialized");
             return null;
         }
 
         var sw = Stopwatch.StartNew();
-        var searchParams = ResolveSearchParameters(brilliantMode);
+        var searchParams = ResolveSearchParameters(brilliantMode, bulletMode);
+
+        bool desiredLimitStrength;
+        int desiredUciElo, desiredSkillLevel;
+        lock (_optionsLock)
+        {
+            desiredLimitStrength = _limitStrength;
+            desiredUciElo = _uciElo;
+            desiredSkillLevel = _skillLevel;
+        }
 
         try
         {
-            if (_activeMultiPv != searchParams.MultiPv)
-            {
-                SendCommand($"setoption name MultiPV value {searchParams.MultiPv}");
-                _activeMultiPv = searchParams.MultiPv;
-            }
-
-            // Sync with isready and discard any leftover info/bestmove lines before starting search
-            SendCommand("isready");
-            var ready = await WaitForReadyOkAsync(channel, 1000, ct);
-            ct.ThrowIfCancellationRequested();
-            if (!ready)
-            {
-                _logger.LogWarning("[StockfishService] Engine did not respond readyok for FEN: {Fen}", fen);
-                return null;
-            }
+            SyncSearchUciOptions(
+                searchParams.MultiPv,
+                desiredLimitStrength,
+                desiredUciElo,
+                desiredSkillLevel);
 
             var goCommand = BuildGoCommand(searchParams.Depth, searchParams.MoveTimeMs);
-            SendCommand($"position fen {fen}");
-            SendCommand(goCommand);
-
             _logger.LogDebug(
-                "[StockfishService] Search started | Brilliant={Brilliant} | MultiPV={MultiPV} | FEN: {Fen} | Cmd: {Cmd} | Timeout={Timeout}ms",
-                brilliantMode, searchParams.MultiPv, fen, goCommand, searchParams.TimeoutMs);
+                "[StockfishService] Search started | Bullet={Bullet} | Brilliant={Brilliant} | MultiPV={MultiPV} | FEN: {Fen} | Cmd: {Cmd} | Timeout={Timeout}ms",
+                bulletMode, brilliantMode, searchParams.MultiPv, fen, goCommand, searchParams.TimeoutMs);
 
-            var results = new Dictionary<int, MoveInfo>();
-            using var timeoutCts = new CancellationTokenSource(searchParams.TimeoutMs);
-            using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+            var cancelDrainMs = bulletMode ? 150 : 300;
+            var (ordered, _, timedOut, channelClosed) = await RunUciSearchAsync(
+                channel, fen, goCommand, searchParams.TimeoutMs, cancelDrainMs, ct);
 
-            var timedOut = false;
-            var searchDone = false;
-
-            try
-            {
-                while (!searchDone && await channel.Reader.WaitToReadAsync(readCts.Token))
-                {
-                    while (channel.Reader.TryRead(out var line))
-                    {
-                        if (line.StartsWith("bestmove", StringComparison.Ordinal))
-                        {
-                            searchDone = true;
-                            break;
-                        }
-
-                        if (UciParser.TryParseInfoLine(line, out var pvNum, out var moveInfo))
-                        {
-                            if (!results.TryGetValue(pvNum, out var existing) || moveInfo.Depth >= existing.Depth)
-                            {
-                                results[pvNum] = moveInfo;
-                            }
-                        }
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                SendCommand("stop");
-                await DrainUntilBestMoveAsync(channel, 300);
-                _logger.LogDebug("[StockfishService] Analysis cancelled for FEN: {Fen} after {Elapsed}ms", fen, sw.ElapsedMilliseconds);
-                throw new OperationCanceledException(ct);
-            }
-            catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
-            {
-                timedOut = true;
-                _logger.LogWarning(
-                    "[StockfishService] Search timeout reached ({Timeout}ms) for FEN: {Fen} | Partial PVs: {Count}",
-                    searchParams.TimeoutMs, fen, results.Count);
-                SendCommand("stop");
-                await DrainUntilBestMoveAsync(channel, 500);
-            }
-
-            if (ct.IsCancellationRequested)
-            {
-                SendCommand("stop");
-                await DrainUntilBestMoveAsync(channel, 300);
-                throw new OperationCanceledException(ct);
-            }
-
-            if (!searchDone && !timedOut && channel.Reader.Completion.IsCompleted)
+            if (channelClosed && !timedOut && (ordered == null || ordered.Count == 0))
             {
                 Interlocked.Increment(ref _totalErrors);
                 _logger.LogError("[StockfishService] Engine stdout closed mid-analysis for FEN: {Fen}", fen);
                 return null;
             }
 
-            if (results.Count == 0)
+            if (ordered == null || ordered.Count == 0)
             {
                 Interlocked.Increment(ref _totalErrors);
                 _logger.LogWarning(
@@ -722,7 +980,6 @@ public class StockfishService : IStockfishService, IDisposable
             }
 
             Interlocked.Increment(ref _totalAnalyzed);
-            var ordered = results.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
 
             _logger.LogDebug(
                 "[StockfishService] Analysis complete | Elapsed={Elapsed}ms | PVs={Count} | Best={Move} ({Score}cp, d{Depth})",
@@ -732,6 +989,7 @@ public class StockfishService : IStockfishService, IDisposable
         }
         catch (OperationCanceledException)
         {
+            _logger.LogDebug("[StockfishService] Analysis cancelled for FEN: {Fen} after {Elapsed}ms", fen, sw.ElapsedMilliseconds);
             throw;
         }
         catch (Exception ex)
@@ -742,6 +1000,93 @@ public class StockfishService : IStockfishService, IDisposable
                 fen, sw.ElapsedMilliseconds);
             return null;
         }
+    }
+
+    private async Task<(List<MoveInfo>? Moves, string? BestMoveToken, bool TimedOut, bool ChannelClosed)> RunUciSearchAsync(
+        Channel<string> channel,
+        string fen,
+        string goCommand,
+        int timeoutMs,
+        int cancelDrainMs,
+        CancellationToken ct)
+    {
+        // Sync with isready and discard any leftover info/bestmove lines before starting search.
+        SendCommand("isready");
+        var ready = _waitReadyOverride != null
+            ? await _waitReadyOverride(1000, ct)
+            : await WaitForReadyOkAsync(channel, 1000, ct);
+        ct.ThrowIfCancellationRequested();
+        if (!ready)
+        {
+            _logger.LogWarning("[StockfishService] Engine did not respond readyok for FEN: {Fen}", fen);
+            return (null, null, false, false);
+        }
+
+        SendCommand($"position fen {fen}");
+        SendCommand(goCommand);
+
+        var results = new Dictionary<int, MoveInfo>();
+        string? bestMoveToken = null;
+        using var timeoutCts = new CancellationTokenSource(timeoutMs);
+        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+
+        var timedOut = false;
+        var searchDone = false;
+
+        try
+        {
+            while (!searchDone && await channel.Reader.WaitToReadAsync(readCts.Token))
+            {
+                while (channel.Reader.TryRead(out var line))
+                {
+                    if (line.StartsWith("bestmove", StringComparison.Ordinal))
+                    {
+                        var tokens = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        if (tokens.Length >= 2)
+                            bestMoveToken = tokens[1];
+                        searchDone = true;
+                        break;
+                    }
+
+                    if (UciParser.TryParseInfoLine(line, out var pvNum, out var moveInfo))
+                    {
+                        if (!results.TryGetValue(pvNum, out var existing) || moveInfo.Depth >= existing.Depth)
+                        {
+                            results[pvNum] = moveInfo;
+                        }
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            SendCommand("stop");
+            await DrainUntilBestMoveAsync(channel, cancelDrainMs);
+            throw new OperationCanceledException(ct);
+        }
+        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
+        {
+            timedOut = true;
+            _logger.LogWarning(
+                "[StockfishService] Search timeout reached ({Timeout}ms) for FEN: {Fen} | Partial PVs: {Count}",
+                timeoutMs, fen, results.Count);
+            SendCommand("stop");
+            await DrainUntilBestMoveAsync(channel, 500);
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            SendCommand("stop");
+            await DrainUntilBestMoveAsync(channel, cancelDrainMs);
+            throw new OperationCanceledException(ct);
+        }
+
+        var channelClosed = !searchDone && !timedOut && channel.Reader.Completion.IsCompleted;
+        var ordered = results.Count > 0
+            ? results.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList()
+            : null;
+
+        return (ordered, bestMoveToken, timedOut, channelClosed);
     }
 
     private static async Task<bool> WaitForReadyOkAsync(Channel<string> channel, int timeoutMs, CancellationToken ct)
@@ -807,7 +1152,9 @@ public class StockfishService : IStockfishService, IDisposable
         var clamped = options.Clamp();
         var logicalCores = Math.Max(1, _logicalCoresOverride ?? Environment.ProcessorCount);
         var effectiveThreads = EngineOptions.ClampThreadsForHardware(clamped.Threads, logicalCores);
-        var effectiveTimeoutMs = clamped.ComputeEffectiveTimeoutMs(_baseTimeoutMs);
+        var effectiveTimeoutMs = string.Equals(clamped.Preset, EngineOptions.PresetBullet, StringComparison.Ordinal)
+            ? ComputeBulletTimeoutMs(clamped.MoveTimeMs)
+            : clamped.ComputeEffectiveTimeoutMs(_baseTimeoutMs);
 
         if (clamped.Threads != effectiveThreads)
         {
@@ -850,13 +1197,20 @@ public class StockfishService : IStockfishService, IDisposable
                 _moveTimeMs = clamped.MoveTimeMs;
                 _multiPv = clamped.MultiPv;
                 _timeoutMs = effectiveTimeoutMs;
+                _skillProfile = clamped.SkillProfile;
+                _limitStrength = clamped.LimitStrength;
+                _uciElo = clamped.UciElo;
+                _skillLevel = clamped.SkillLevel;
             }
 
             var hashChanged = clamped.HashMb != _activeHashMb;
-            var uciCommands = BuildChangedUciOptionCommands(
+            var uciCommands = BuildOptionCommands(
                 _activeThreads, effectiveThreads,
                 _activeHashMb, clamped.HashMb,
-                _activeMultiPv, clamped.MultiPv);
+                _activeMultiPv, clamped.MultiPv,
+                _activeLimitStrength, clamped.LimitStrength,
+                _activeUciElo, clamped.UciElo,
+                _activeSkillLevel, clamped.SkillLevel);
 
             if (uciCommands.Count > 0 && (IsAlive || _commandSinkOverride != null))
             {
@@ -868,6 +1222,10 @@ public class StockfishService : IStockfishService, IDisposable
                 _activeThreads = effectiveThreads;
                 _activeHashMb = clamped.HashMb;
                 _activeMultiPv = clamped.MultiPv;
+                _activeLimitStrength = clamped.LimitStrength;
+                if (clamped.LimitStrength)
+                    _activeUciElo = clamped.UciElo;
+                _activeSkillLevel = clamped.SkillLevel;
 
                 SendCommand("isready");
                 var readyTimeoutMs = ComputeReadyOkTimeoutMs(clamped.HashMb, hashChanged);
@@ -881,9 +1239,11 @@ public class StockfishService : IStockfishService, IDisposable
             }
 
             _logger.LogInformation(
-                "[StockfishService] Active engine options updated | Preset={Preset} | Threads={Threads} (Effective={EffThreads}) | Hash={Hash}MB | Depth={Depth} | MoveTime={MoveTime}ms | MultiPV={MultiPV} | Timeout={Timeout}ms | UciSent={UciCount}",
+                "[StockfishService] Active engine options updated | Preset={Preset} | Threads={Threads} (Effective={EffThreads}) | Hash={Hash}MB | Depth={Depth} | MoveTime={MoveTime}ms | MultiPV={MultiPV} | Skill={Skill} (Limit={Limit}, Elo={Elo}, Level={Level}) | Timeout={Timeout}ms | UciSent={UciCount}",
                 clamped.Preset, clamped.Threads, effectiveThreads, clamped.HashMb,
-                clamped.Depth, clamped.MoveTimeMs, clamped.MultiPv, effectiveTimeoutMs, uciCommands.Count);
+                clamped.Depth, clamped.MoveTimeMs, clamped.MultiPv,
+                clamped.SkillProfile, clamped.LimitStrength, clamped.UciElo, clamped.SkillLevel,
+                effectiveTimeoutMs, uciCommands.Count);
         }
         finally
         {
@@ -913,14 +1273,19 @@ public class StockfishService : IStockfishService, IDisposable
                 HashMb: _hashMb,
                 Depth: _depth,
                 MoveTimeMs: _moveTimeMs,
-                MultiPv: _multiPv);
+                MultiPv: _multiPv,
+                SkillProfile: _skillProfile,
+                LimitStrength: _limitStrength,
+                UciElo: _uciElo,
+                SkillLevel: _skillLevel);
         }
     }
 
     public object GetDiagnostics()
     {
-        string preset;
-        int multiPv, depth, moveTimeMs, threads, effectiveThreads, hashMb, timeoutMs;
+        string preset, skillProfile;
+        int multiPv, depth, moveTimeMs, threads, effectiveThreads, hashMb, timeoutMs, uciElo, skillLevel;
+        bool limitStrength;
         lock (_optionsLock)
         {
             preset = _preset;
@@ -931,6 +1296,10 @@ public class StockfishService : IStockfishService, IDisposable
             effectiveThreads = _effectiveThreads;
             hashMb = _hashMb;
             timeoutMs = _timeoutMs;
+            skillProfile = _skillProfile;
+            limitStrength = _limitStrength;
+            uciElo = _uciElo;
+            skillLevel = _skillLevel;
         }
 
         var logicalCores = Math.Max(1, _logicalCoresOverride ?? Environment.ProcessorCount);
@@ -964,6 +1333,10 @@ public class StockfishService : IStockfishService, IDisposable
                 logicalCores,
                 hashMb,
                 timeoutMs,
+                skillProfile,
+                limitStrength,
+                uciElo,
+                skillLevel
             }
         };
     }

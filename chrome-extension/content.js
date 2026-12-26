@@ -1,22 +1,23 @@
 /**
- * kazak — Content Script
+ * kazak — Content Script (strictly passive read-only board observer & overlay renderer)
  *
- * - Reads board DOM on Chess.com and Lichess
+ * - Reads board DOM and game metadata passively on Chess.com and Lichess
  * - Detects board orientation safely via classList.contains
- * - Sends FEN updates through background service worker proxy
- * - Treats superseded 499 responses cleanly as benign no-ops
- * - Applies live backend settings: showArrows, bestMoveOnly, compactHint,
- *   and purple (#a855f7) brilliant move highlighting
+ * - Sends FEN + gameMeta updates through background service worker proxy
+ * - Bullet 1-minute fast-path: 18ms observer debounce + 0ms instant SVG redraw
+ * - Supports arrow themes (classic / high-contrast / colorblind), arrowOpacity,
+ *   dashed opponent threat arrow, compact hint, and brilliant (#a855f7) highlight
  */
 
-const DEBOUNCE_MS = 200;
-const DRAW_MS     = 1000;
+const DRAW_MS = 1000;
 
 const SettingsHelper = globalThis.KazakSettings;
 
 let isEnabled         = true;
 let lastFen           = '';
 let lastPlyCount      = -1;
+let lastHref          = location.href;
+let lastGameSnapshot  = null;
 let lastRenderSig     = '';
 let lastAnalysis      = null;
 let lastSentOk        = true;
@@ -52,6 +53,283 @@ const PIECE_MAP = {
   'wp':'P','wn':'N','wb':'B','wr':'R','wq':'Q','wk':'K',
   'bp':'p','bn':'n','bb':'b','br':'r','bq':'q','bk':'k',
 };
+
+const CHESS_TITLE_PREFIX_RE = /^(?:GM|IM|FM|CM|NM|WGM|WIM|WFM|WCM|WNM|LM|AGM|AIM|AFM|ACM|BOT)\s+/i;
+
+// ─────────────────────────────────────────────────────────────
+// PLATFORM & PASSIVE METADATA SCRAPING
+// ─────────────────────────────────────────────────────────────
+function detectPlatform() {
+  const host = (location.hostname || '').toLowerCase();
+  if (host === 'chess.com' || host.endsWith('.chess.com')) return 'chess.com';
+  if (host === 'lichess.org' || host.endsWith('.lichess.org')) return 'lichess';
+  return null;
+}
+
+function parseRatingText(raw) {
+  if (typeof raw !== 'string') return null;
+  const m = raw.match(/\b([1-3]?\d{3})\b/);
+  if (!m) return null;
+  const val = parseInt(m[1], 10);
+  return (val >= 100 && val <= 4000) ? val : null;
+}
+
+function cleanUsername(raw) {
+  if (typeof raw !== 'string') return null;
+  const stripped = raw.replace(CHESS_TITLE_PREFIX_RE, '').trim();
+  const token = stripped.split(/\s+/)[0] || '';
+  return /^[A-Za-z0-9_-]{1,50}$/.test(token) ? token : null;
+}
+
+function makePlayerInfo(platform, username, rating) {
+  const clean = cleanUsername(username);
+  return {
+    username: clean,
+    rating: typeof rating === 'number' && Number.isFinite(rating) ? rating : null,
+    profileUrl: clean ? SettingsHelper.buildProfileUrl(platform, clean) : null,
+  };
+}
+
+function normalizeGameResult(text) {
+  if (typeof text !== 'string' || !text.trim()) return '*';
+  const t = text.trim();
+  if (/\b1\s*[-–]\s*0\b/.test(t) || /white\s+(?:won|wins|is\s+victorious)/i.test(t)) return '1-0';
+  if (/\b0\s*[-–]\s*1\b/.test(t) || /black\s+(?:won|wins|is\s+victorious)/i.test(t)) return '0-1';
+  if (/(?:1\/2\s*[-–]\s*1\/2|½\s*[-–]\s*½)/.test(t) || /\b(?:draw|stalemate|agreed\s+draw|repetition)\b/i.test(t)) return '1/2-1/2';
+  return '*';
+}
+
+function scrapeChessComPlayerFromContainer(container) {
+  if (!container) return { username: null, rating: null };
+  const nameEl =
+    container.querySelector('[data-cy="user-tagline-username"]') ||
+    container.querySelector('.user-username-component') ||
+    container.querySelector('a[href*="/member/"]') ||
+    container.querySelector('.player-tagline a, .player-tagline span');
+  let username = null;
+  if (nameEl) {
+    const href = nameEl.getAttribute?.('href') || '';
+    const hrefMatch = href.match(/\/member\/([A-Za-z0-9_-]+)/i);
+    username = hrefMatch ? hrefMatch[1] : cleanUsername(nameEl.textContent || '');
+  }
+  const ratingEl =
+    container.querySelector('[data-cy="user-tagline-rating"]') ||
+    container.querySelector('.user-tagline-rating') ||
+    container.querySelector('.rating');
+  const rating = parseRatingText(ratingEl?.textContent || container.textContent || '');
+  return { username, rating };
+}
+
+function scrapeChessComMeta(userColor) {
+  let topContainer = document.querySelector('#board-layout-player-top');
+  let bottomContainer = document.querySelector('#board-layout-player-bottom');
+
+  if (!topContainer || !bottomContainer) {
+    const rows = document.querySelectorAll('.player-component, .player-row-component');
+    if (rows.length >= 2) {
+      topContainer = topContainer || rows[0];
+      bottomContainer = bottomContainer || rows[rows.length - 1];
+    }
+  }
+
+  const top = scrapeChessComPlayerFromContainer(topContainer);
+  const bottom = scrapeChessComPlayerFromContainer(bottomContainer);
+
+  const whiteRaw = userColor === 'w' ? bottom : top;
+  const blackRaw = userColor === 'w' ? top : bottom;
+
+  // Game result
+  let gameResult = '*';
+  const resultEl =
+    document.querySelector('.game-over-modal-content .header-title-component') ||
+    document.querySelector('.game-over-header-header') ||
+    document.querySelector('.result-row, .move-list-result');
+  if (resultEl) {
+    gameResult = normalizeGameResult(resultEl.textContent || '');
+  }
+
+  // Time control
+  let timeControl = null;
+  const tcEl =
+    document.querySelector('[data-cy="game-time-control"]') ||
+    document.querySelector('.live-game-start-component') ||
+    document.querySelector('.game-over-header-subtitle');
+  const tcMatch = (tcEl?.textContent || '').match(/\b(\d+\s*(?:\+\s*\d+|min|m))\b/i);
+  if (tcMatch) {
+    timeControl = tcMatch[1].replace(/\s+/g, '');
+  } else {
+    const clockEl = document.querySelector('.clock-component, .clock-time-monospace');
+    const clockText = (clockEl?.textContent || '').trim();
+    if (/^\d{1,2}:\d{2}/.test(clockText)) timeControl = clockText;
+  }
+
+  return {
+    whitePlayer: makePlayerInfo('chess.com', whiteRaw.username, whiteRaw.rating),
+    blackPlayer: makePlayerInfo('chess.com', blackRaw.username, blackRaw.rating),
+    gameResult,
+    timeControl,
+  };
+}
+
+function scrapeLichessPlayerFromContainer(container) {
+  if (!container) return { username: null, rating: null };
+  const linkEl = container.querySelector('a.user-link, .user-link');
+  let username = null;
+  if (linkEl) {
+    const href = linkEl.getAttribute?.('href') || linkEl.getAttribute?.('data-href') || '';
+    const hrefMatch = href.match(/\/@\/([A-Za-z0-9_-]+)/i);
+    username = hrefMatch ? hrefMatch[1] : cleanUsername(linkEl.textContent || '');
+  }
+  const ratingEl = container.querySelector('rating');
+  const rating = parseRatingText(ratingEl?.textContent || container.textContent || '');
+  return { username, rating };
+}
+
+function scrapeLichessMeta(userColor) {
+  let whiteRaw = null;
+  let blackRaw = null;
+
+  const metaWhite = document.querySelector('.game__meta__players .player.white');
+  const metaBlack = document.querySelector('.game__meta__players .player.black');
+  if (metaWhite || metaBlack) {
+    whiteRaw = scrapeLichessPlayerFromContainer(metaWhite);
+    blackRaw = scrapeLichessPlayerFromContainer(metaBlack);
+  } else {
+    const topEl = document.querySelector('.ruser-top');
+    const bottomEl = document.querySelector('.ruser-bottom');
+    const top = scrapeLichessPlayerFromContainer(topEl);
+    const bottom = scrapeLichessPlayerFromContainer(bottomEl);
+    whiteRaw = userColor === 'w' ? bottom : top;
+    blackRaw = userColor === 'w' ? top : bottom;
+  }
+
+  let gameResult = '*';
+  const resEl = document.querySelector('.result-wrap .result, .result-wrap .status, .game__meta .status');
+  if (resEl) {
+    gameResult = normalizeGameResult(resEl.textContent || '');
+  }
+
+  let timeControl = null;
+  const setupEl = document.querySelector('.game__meta .setup, .game__meta__infos .header .setup');
+  const tcMatch = (setupEl?.textContent || '').match(/\b(\d+(?:\/2|\/4)?\s*\+\s*\d+)\b/);
+  if (tcMatch) {
+    timeControl = tcMatch[1].replace(/\s+/g, '');
+  }
+
+  return {
+    whitePlayer: makePlayerInfo('lichess', whiteRaw?.username, whiteRaw?.rating),
+    blackPlayer: makePlayerInfo('lichess', blackRaw?.username, blackRaw?.rating),
+    gameResult,
+    timeControl,
+  };
+}
+
+function parseSquareNameFromEl(el) {
+  if (!el) return null;
+  const cgKey = el.getAttribute?.('cg-key');
+  if (cgKey && /^[a-h][1-8]$/.test(cgKey)) return cgKey;
+
+  const classes = Array.from(el.classList || []);
+  const sqCls = classes.find(c => c.startsWith('square-'));
+  if (!sqCls) return null;
+  const sq = sqCls.slice(7);
+  if (/^\d{2}$/.test(sq)) {
+    const fi = parseInt(sq[0], 10) - 1;
+    const ri = parseInt(sq[1], 10);
+    if (fi >= 0 && fi <= 7 && ri >= 1 && ri <= 8) {
+      return `${String.fromCharCode(97 + fi)}${ri}`;
+    }
+  } else if (/^[a-h][1-8]$/.test(sq)) {
+    return sq;
+  }
+  return null;
+}
+
+function scrapeLastMoveUci(grid) {
+  try {
+    const board = getBoard();
+    if (!board) return null;
+    const root = board.shadowRoot || board;
+    const highlights = Array.from(
+      root.querySelectorAll('.highlight[class*="square-"], square.last-move[cg-key]')
+    );
+    if (highlights.length !== 2) return null;
+
+    const sqA = parseSquareNameFromEl(highlights[0]);
+    const sqB = parseSquareNameFromEl(highlights[1]);
+    if (!sqA || !sqB || sqA === sqB) return null;
+
+    if (grid) {
+      const hasPiece = (sq) => {
+        const fi = sq.charCodeAt(0) - 97;
+        const ri = parseInt(sq[1], 10) - 1;
+        return grid[7 - ri]?.[fi] && grid[7 - ri][fi] !== '.';
+      };
+      const aHas = hasPiece(sqA);
+      const bHas = hasPiece(sqB);
+      if (aHas && !bHas) return `${sqB}${sqA}`;
+      if (bHas && !aHas) return `${sqA}${sqB}`;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function resetGameState() {
+  lastFen = '';
+  lastRenderSig = '';
+  lastAnalysis = null;
+  lastSentOk = true;
+  if (ctxOk()) {
+    chrome.runtime.sendMessage({ type: 'RESET_REQUEST' }).catch(() => {});
+    chrome.runtime.sendMessage({ type: 'CLEAR_BADGE' }).catch(() => {});
+  }
+  clearOverlay();
+}
+
+function collectGameMeta(fen, plyCount, userColor, grid) {
+  const platform = detectPlatform();
+  const externalGameId = SettingsHelper.extractGameIdFromUrl(location.href);
+  const currSnapshot = {
+    externalGameId,
+    moveCount: plyCount,
+    userColor,
+    fen,
+    isStartpos: SettingsHelper.isStartPositionFen(fen),
+  };
+
+  const isNewGame = SettingsHelper.detectNewGameTransition(lastGameSnapshot, currSnapshot);
+  if (isNewGame) {
+    resetGameState();
+  }
+  lastGameSnapshot = currSnapshot;
+  lastHref = location.href;
+
+  let scraped = {
+    whitePlayer: { username: null, rating: null, profileUrl: null },
+    blackPlayer: { username: null, rating: null, profileUrl: null },
+    gameResult: '*',
+    timeControl: null,
+  };
+  try {
+    if (platform === 'chess.com') scraped = scrapeChessComMeta(userColor);
+    else if (platform === 'lichess') scraped = scrapeLichessMeta(userColor);
+  } catch (_) {}
+
+  return {
+    platform,
+    externalGameId,
+    whitePlayer: scraped.whitePlayer,
+    blackPlayer: scraped.blackPlayer,
+    userColor,
+    moveCount: plyCount,
+    lastMoveUci: scrapeLastMoveUci(grid),
+    gameResult: scraped.gameResult,
+    timeControl: scraped.timeControl,
+    isNewGame,
+  };
+}
 
 // ─────────────────────────────────────────────────────────────
 // FIND BOARD ELEMENT
@@ -152,15 +430,11 @@ function getPlyCount() {
 function getActiveColor() { return getPlyCount() % 2 === 0 ? 'w' : 'b'; }
 function isUserTurn()     { return getActiveColor() === getUserColor(); }
 
-// ─── New game detection ────────────────────────────────────────
+// ─── Early new-game check on ply drop ──────────────────────────
 function checkNewGame(ply) {
-  if (lastPlyCount > 4 && ply === 0) {
-    lastFen = ''; lastRenderSig = ''; lastAnalysis = null; lastPlyCount = 0; lastSentOk = true;
-    if (ctxOk()) {
-      chrome.runtime.sendMessage({ type: 'RESET_REQUEST' }).catch(() => {});
-      chrome.runtime.sendMessage({ type: 'CLEAR_BADGE' }).catch(() => {});
-    }
-    clearOverlay();
+  if (lastPlyCount >= 4 && ply <= 1) {
+    resetGameState();
+    lastPlyCount = ply;
     return true;
   }
   return false;
@@ -289,17 +563,19 @@ function applyAnalysis(data, forceRedraw) {
   } else if (plan.mode === 'arrows') {
     clearHintBox();
     const rect = getBoardRect();
-    if (rect) drawArrows(plan.arrows, rect, flipped);
+    if (rect) drawArrows(plan.arrows, rect, flipped, plan.threatArrow, plan.instant);
     else clearArrows();
   } else if (plan.mode === 'hint') {
     clearArrows();
-    renderHintBox(plan.hint, getBoardRect());
+    renderHintBox(plan.hint, getBoardRect(), plan.instant);
   }
 
   if (data.bestMoves?.length || data.brilliantMove) {
+    const eff = SettingsHelper.resolveEffectiveOverlaySettings(currentSettings);
     const userScore = typeof data.evaluation === 'number' ? data.evaluation : 0;
     const s = (Math.abs(userScore) / 100).toFixed(1);
-    const hasBrilliant = !!(data.brilliantMove && SettingsHelper.isUciMove(data.brilliantMove.move));
+    const hasBrilliant = !eff.effectiveBulletMode &&
+      !!(data.brilliantMove && SettingsHelper.isUciMove(data.brilliantMove.move));
     safeSend({
       type: 'UPDATE_BADGE',
       text: `${userScore >= 0 ? '+' : '-'}${s}`,
@@ -309,8 +585,8 @@ function applyAnalysis(data, forceRedraw) {
   }
 }
 
-// ─── Send FEN to backend via background proxy ──────────────────
-async function sendFen(fen, isWhiteBottom) {
+// ─── Send FEN + gameMeta to backend via background proxy ───────
+async function sendFen(fen, isWhiteBottom, gameMeta) {
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const response = await new Promise((resolve, reject) => {
@@ -319,7 +595,8 @@ async function sendFen(fen, isWhiteBottom) {
           type: 'ANALYZE_REQUEST',
           fen,
           bbox: getBoardBbox(),
-          isWhiteBottom
+          isWhiteBottom,
+          gameMeta,
         }, res => {
           if (chrome.runtime.lastError) {
             reject(new Error(chrome.runtime.lastError.message));
@@ -358,33 +635,42 @@ async function sendFen(fen, isWhiteBottom) {
 }
 
 // ─────────────────────────────────────────────────────────────
-// SVG ARROW OVERLAY
+// SVG ARROW OVERLAY (supports Arrow Themes, Opacity, Threat Arrow, Bullet 0ms)
 // ─────────────────────────────────────────────────────────────
 function ensureOverlay() {
   if (arrowSvg && document.body.contains(arrowSvg)) return arrowSvg;
   document.getElementById('ca-svg')?.remove();
 
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
   svg.id = 'ca-svg';
   svg.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483640;overflow:visible;';
 
-  const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-  const markers = [
-    ['ca0', '#22c55e'],
-    ['ca1', '#84cc16'],
-    ['ca2', '#94a3b8'],
-    ['cab', SettingsHelper.BRILLIANT_COLOR],
-  ];
-  markers.forEach(([id, col]) => {
-    const mk = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
-    mk.setAttribute('id', id); mk.setAttribute('markerWidth', '8');
-    mk.setAttribute('markerHeight', '6'); mk.setAttribute('refX', '7');
-    mk.setAttribute('refY', '3'); mk.setAttribute('orient', 'auto');
-    mk.setAttribute('markerUnits', 'strokeWidth');
-    const p = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-    p.setAttribute('points', '0 0,8 3,0 6'); p.setAttribute('fill', col);
-    mk.appendChild(p); defs.appendChild(mk);
+  const defs = document.createElementNS(ns, 'defs');
+  const markers = [];
+
+  Object.values(SettingsHelper.ARROW_THEMES).forEach(theme => {
+    theme.moves.forEach(st => markers.push([st.marker, st.color]));
+    if (theme.threat) markers.push([theme.threat.marker, theme.threat.color]);
   });
+  markers.push([SettingsHelper.BRILLIANT_STYLE.marker, SettingsHelper.BRILLIANT_COLOR]);
+
+  markers.forEach(([id, col]) => {
+    const mk = document.createElementNS(ns, 'marker');
+    mk.setAttribute('id', id);
+    mk.setAttribute('markerWidth', '8');
+    mk.setAttribute('markerHeight', '6');
+    mk.setAttribute('refX', '7');
+    mk.setAttribute('refY', '3');
+    mk.setAttribute('orient', 'auto');
+    mk.setAttribute('markerUnits', 'strokeWidth');
+    const p = document.createElementNS(ns, 'polygon');
+    p.setAttribute('points', '0 0,8 3,0 6');
+    p.setAttribute('fill', col);
+    mk.appendChild(p);
+    defs.appendChild(mk);
+  });
+
   svg.appendChild(defs);
   document.body.appendChild(svg);
   arrowSvg = svg;
@@ -405,9 +691,68 @@ function sqXY(file, rank, rect, flipped) {
   return { x: rect.left + (col + 0.5) * w, y: rect.top + (row + 0.5) * h };
 }
 
-function drawArrows(arrows, rect, flipped) {
+function paintSingleArrow(svg, arrow, rect, flipped, instant) {
+  const mv = arrow?.move || '';
+  if (mv.length < 4) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  const from = sqXY(mv[0], mv[1], rect, flipped);
+  const to   = sqXY(mv[2], mv[3], rect, flipped);
+
+  const c = document.createElementNS(ns, 'circle');
+  c.setAttribute('cx', from.x);
+  c.setAttribute('cy', from.y);
+  c.setAttribute('r', rect.width / 16 * (arrow.isThreat ? 0.42 : 0.48));
+  c.setAttribute('fill', 'none');
+  c.setAttribute('stroke', arrow.color);
+  c.setAttribute('stroke-width', arrow.isThreat ? '2.5' : '3');
+  c.setAttribute('stroke-opacity', String(Math.round(arrow.alpha * 70) / 100));
+  if (arrow.isThreat) {
+    c.setAttribute('stroke-dasharray', '4 3');
+  }
+  if (instant) {
+    c.style.transition = 'none';
+    c.style.animation = 'none';
+  }
+  svg.appendChild(c);
+
+  const ln = document.createElementNS(ns, 'line');
+  ln.setAttribute('x1', from.x);
+  ln.setAttribute('y1', from.y);
+  ln.setAttribute('x2', to.x);
+  ln.setAttribute('y2', to.y);
+  ln.setAttribute('stroke', arrow.color);
+  ln.setAttribute('stroke-width', String(arrow.width));
+  ln.setAttribute('stroke-opacity', String(arrow.alpha));
+  ln.setAttribute('stroke-linecap', arrow.isThreat ? 'butt' : 'round');
+  if (arrow.dashed || arrow.isThreat) {
+    ln.setAttribute('stroke-dasharray', arrow.dasharray || '10 6');
+  }
+  ln.setAttribute('marker-end', `url(#${arrow.marker})`);
+  if (instant) {
+    ln.style.transition = 'none';
+    ln.style.animation = 'none';
+  }
+  svg.appendChild(ln);
+}
+
+function drawArrows(arrows, rect, flipped, threatArrow, instant) {
   const svg = ensureOverlay();
+  if (instant) {
+    svg.style.transition = 'none';
+    svg.style.animation = 'none';
+    svg.dataset.bulletInstant = '1';
+  } else {
+    svg.style.transition = '';
+    svg.style.animation = '';
+    delete svg.dataset.bulletInstant;
+  }
+
   clearArrows();
+
+  // Paint opponent threat arrow underneath player arrows so it never collides visually
+  if (threatArrow) {
+    paintSingleArrow(svg, threatArrow, rect, flipped, !!instant);
+  }
 
   // Paint secondary arrows first, best & brilliant arrows on top
   const ordered = [
@@ -415,29 +760,7 @@ function drawArrows(arrows, rect, flipped) {
     ...arrows.filter(a => a.brilliant),
   ];
 
-  ordered.forEach((a) => {
-    const mv = a.move || '';
-    if (mv.length < 4) return;
-    const from = sqXY(mv[0], mv[1], rect, flipped);
-    const to   = sqXY(mv[2], mv[3], rect, flipped);
-
-    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    c.setAttribute('cx', from.x); c.setAttribute('cy', from.y);
-    c.setAttribute('r', rect.width / 16 * 0.48);
-    c.setAttribute('fill', 'none'); c.setAttribute('stroke', a.color);
-    c.setAttribute('stroke-width', '3'); c.setAttribute('stroke-opacity', a.alpha * 0.7);
-    svg.appendChild(c);
-
-    const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    ln.setAttribute('x1', from.x); ln.setAttribute('y1', from.y);
-    ln.setAttribute('x2', to.x);   ln.setAttribute('y2', to.y);
-    ln.setAttribute('stroke', a.color);
-    ln.setAttribute('stroke-width', String(a.width));
-    ln.setAttribute('stroke-opacity', String(a.alpha));
-    ln.setAttribute('stroke-linecap', 'round');
-    ln.setAttribute('marker-end', `url(#${a.marker})`);
-    svg.appendChild(ln);
-  });
+  ordered.forEach((a) => paintSingleArrow(svg, a, rect, flipped, !!instant));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -508,13 +831,15 @@ function clearHintBox() {
   }
 }
 
-function renderHintBox(hint, boardRect) {
+function renderHintBox(hint, boardRect, instant) {
   if (!hint || (!hint.text && !hint.brilliantText)) {
     clearHintBox();
     return;
   }
 
   const box = ensureHintBox();
+  box.style.transition = instant ? 'none' : '';
+  box.style.animation = instant ? 'none' : '';
   box.textContent = '';
 
   const hasBrilliant = !!(hint.brilliant || hint.brilliantText);
@@ -610,27 +935,37 @@ window.addEventListener('resize', () => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// CORE: board changed -> read & send FEN
+// CORE: board changed -> read & send FEN + gameMeta
 // ─────────────────────────────────────────────────────────────
 function onBoardChanged() {
   if (!isEnabled || !ctxOk()) return;
+  const debounceMs = SettingsHelper.resolveObserverDebounceMs(currentSettings);
   clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     const result = readBoard();
     if (!result) return;
 
-    const activeColor   = getActiveColor();
+    const plyCount      = getPlyCount();
+    const activeColor   = plyCount % 2 === 0 ? 'w' : 'b';
     const isWhiteBottom = !isBoardFlipped();
+    const userColor     = isWhiteBottom ? 'w' : 'b';
     const fen           = toFen(result.grid, activeColor);
+    const urlChanged    = location.href !== lastHref;
 
-    if (fen === lastFen && lastSentOk) return;
+    if (fen === lastFen && lastSentOk && !urlChanged) return;
+
+    const gameMeta = collectGameMeta(fen, plyCount, userColor, result.grid);
     lastFen = fen;
+    lastPlyCount = plyCount;
     lastSentOk = false;
 
-    console.log(`[kazak] FEN | active=${activeColor} | user=${getUserColor()} | flipped=${isBoardFlipped()} | ply=${getPlyCount()}`);
-    sendFen(fen, isWhiteBottom);
-    safeSend({ type: 'FEN_UPDATE', fen });
-  }, DEBOUNCE_MS);
+    console.log(
+      `[kazak] FEN | active=${activeColor} | user=${userColor} | flipped=${!isWhiteBottom}` +
+      ` | ply=${plyCount} | debounce=${debounceMs}ms | newGame=${gameMeta.isNewGame}`
+    );
+    sendFen(fen, isWhiteBottom, gameMeta);
+    safeSend({ type: 'FEN_UPDATE', fen, gameMeta });
+  }, debounceMs);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -732,7 +1067,7 @@ function start() {
   attachObserver();
   safeInterval(pollAndDraw, DRAW_MS);
 
-  // Fallback poll every 2s
+  // Fallback poll every 2s (also detects SPA URL changes / rematches)
   safeInterval(() => {
     if (!_cachedBoard || _cachedBoard.tagName === 'DIV') {
       const newBoard = document.querySelector('wc-chess-board') || document.querySelector('chess-board');
@@ -747,7 +1082,7 @@ function start() {
     const result = readBoard();
     if (!result) return;
     const fen = toFen(result.grid, getActiveColor());
-    if (fen !== lastFen || !lastSentOk) onBoardChanged();
+    if (fen !== lastFen || !lastSentOk || location.href !== lastHref) onBoardChanged();
   }, 2000);
 
   const flipped = isBoardFlipped();

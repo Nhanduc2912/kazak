@@ -366,4 +366,39 @@ public class SettingsTests
         var badReq = Assert.IsType<BadRequestObjectResult>(result);
         Assert.Equal(400, badReq.StatusCode);
     }
+
+    [Fact]
+    public void ProgramStartupUrl_RespectsExplicitUrlsEnvAndPersistedBackendPort()
+    {
+        // Explicit --urls or ASPNETCORE_URLS always win (returns null so Program does not override).
+        Assert.Null(Program.ResolveFallbackStartupUrl("http://localhost:5101", null, 5055));
+        Assert.Null(Program.ResolveFallbackStartupUrl(null, "http://localhost:5102", 5055));
+
+        // When neither is set, uses clamped persisted BackendPort (defaulting to 5000).
+        Assert.Equal("http://localhost:5000", Program.ResolveFallbackStartupUrl(null, null, null));
+        Assert.Equal("http://localhost:5055", Program.ResolveFallbackStartupUrl(null, null, 5055));
+        Assert.Equal("http://localhost:1024", Program.ResolveFallbackStartupUrl(null, null, 80));
+        Assert.Equal("http://localhost:65535", Program.ResolveFallbackStartupUrl(null, null, 70000));
+
+        // ReadPersistedBackendPortSafe reads valid JSON and falls back cleanly on missing/corrupt files.
+        var dir = Path.Combine(Path.GetTempPath(), $"kazak-port-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var missing = Path.Combine(dir, "missing.json");
+            Assert.Equal(5000, Program.ReadPersistedBackendPortSafe(missing));
+
+            var valid = Path.Combine(dir, "settings.json");
+            File.WriteAllText(valid, """{"backendPort": 5234}""");
+            Assert.Equal(5234, Program.ReadPersistedBackendPortSafe(valid));
+
+            var corrupt = Path.Combine(dir, "corrupt.json");
+            File.WriteAllText(corrupt, "{ broken json");
+            Assert.Equal(5000, Program.ReadPersistedBackendPortSafe(corrupt));
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
 }

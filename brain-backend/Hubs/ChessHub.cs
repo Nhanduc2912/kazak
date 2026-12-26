@@ -49,4 +49,15 @@ public class ChessHub : Hub
     {
         await hubContext.Clients.All.SendAsync("ReceiveReviewSummary", summary, ct);
     }
+
+    /// <summary>
+    /// Broadcasts real-time batch deep review progress to all connected clients.
+    /// </summary>
+    public static async Task BroadcastBatchReviewProgress(
+        IHubContext<ChessHub> hubContext,
+        BatchReviewProgress progress,
+        CancellationToken ct = default)
+    {
+        await hubContext.Clients.All.SendAsync("ReceiveBatchReviewProgress", progress, ct);
+    }
 }

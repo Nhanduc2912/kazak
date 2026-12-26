@@ -550,4 +550,92 @@ public class AnalysisControllerTests
         Assert.Contains("/api/review/last", rootResp);
         Assert.Contains("/api/review/reset", rootResp);
     }
+
+    [Fact]
+    public async Task Status_TracksOptionalExtensionVersionHeader()
+    {
+        using var factory = new TestBackendFactory();
+        using var client = factory.CreateClient();
+
+        // Initially extension.version is null.
+        using (var doc = JsonDocument.Parse(await client.GetStringAsync("/api/analyze/status")))
+        {
+            var ext = doc.RootElement.GetProperty("extension");
+            Assert.Equal(JsonValueKind.Null, ext.GetProperty("version").ValueKind);
+        }
+
+        // Extension sends X-Kazak-Client + X-Kazak-Extension-Version.
+        using (var req = new HttpRequestMessage(HttpMethod.Get, "/api/analyze/status"))
+        {
+            req.Headers.Add("X-Kazak-Client", "extension");
+            req.Headers.Add("X-Kazak-Extension-Version", "2.0.0");
+            var resp = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            var ext = doc.RootElement.GetProperty("extension");
+            Assert.True(ext.GetProperty("connected").GetBoolean());
+            Assert.Equal("2.0.0", ext.GetProperty("version").GetString());
+        }
+
+        // Diagnostics also exposes extension.version.
+        using (var diagDoc = JsonDocument.Parse(await client.GetStringAsync("/api/analyze/diagnostics")))
+        {
+            Assert.Equal("2.0.0", diagDoc.RootElement.GetProperty("extension").GetProperty("version").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Analyze_AcceptsOptionalGameMetaJsonGracefullyWithoutBreakingCallers()
+    {
+        using var factory = new TestBackendFactory();
+        using var client = factory.CreateClient();
+
+        const string payloadWithGameMeta = """
+        {
+          "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+          "bbox": { "x": 10, "y": 20, "w": 400, "h": 400 },
+          "isWhiteBottom": true,
+          "gameMeta": {
+            "platform": "chess.com",
+            "whiteName": "Alice",
+            "blackName": "Bob",
+            "whiteElo": 1520,
+            "blackElo": 1495,
+            "timeControl": "60+0",
+            "result": "*"
+          }
+        }
+        """;
+
+        var resp = await client.PostAsync(
+            "/api/analyze",
+            new StringContent(payloadWithGameMeta, System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var body = await resp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(body);
+        Assert.Equal(InitialFen, body!.Fen);
+        Assert.Equal("e2e4", body.BestMoves[0].Move);
+    }
+
+    [Fact]
+    public void AnalysisResult_CloneAndCloneWithContext_PreserveThreatMove()
+    {
+        var original = new AnalysisResult
+        {
+            Fen = InitialFen,
+            ThreatMove = "d8h4",
+            Bbox = new BoardBBox { X = 1, Y = 2, W = 300, H = 300 },
+            IsWhiteBottom = true
+        };
+
+        var cloned = original.Clone();
+        Assert.Equal("d8h4", cloned.ThreatMove);
+
+        var withContext = original.CloneWithContext(new BoardBBox { X = 9, Y = 8, W = 500, H = 500 }, isWhiteBottom: false);
+        Assert.Equal("d8h4", withContext.ThreatMove);
+        Assert.False(withContext.IsWhiteBottom);
+        Assert.Equal(9, withContext.Bbox.X);
+    }
 }

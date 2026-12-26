@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "kazak — Chess Realtime Assistant",
-  "version": "1.5.1",
+  "version": "2.0.0",
   "description": "Real-time chess analysis powered by Stockfish engine. Reads board state from Chess.com and Lichess.",
   "permissions": [
     "activeTab",
@@ -12,6 +12,10 @@
     "https://*.chess.com/*",
     "https://*.lichess.org/*",
     "http://localhost:5000/*"
+  ],
+  "optional_host_permissions": [
+    "http://localhost:*/*",
+    "http://127.0.0.1:*/*"
   ],
   "action": {
     "default_popup": "popup.html",

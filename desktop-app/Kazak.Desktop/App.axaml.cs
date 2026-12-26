@@ -14,6 +14,8 @@ public partial class App : Application
     private MainWindowViewModel? _viewModel;
     private BackendProcessManager? _processManager;
     private KazakApiClient? _apiClient;
+    private KazakHubClient? _hubClient;
+    private BrowserLauncherService? _browserLauncher;
     private AppUpdaterService? _appUpdater;
 
     public override void Initialize()
@@ -27,6 +29,8 @@ public partial class App : Application
         {
             var options = RepoLocator.ParseStartupOptions(Program.StartupArgs);
             _apiClient = new KazakApiClient(options.BackendUrl);
+            _hubClient = new KazakHubClient();
+            _browserLauncher = new BrowserLauncherService();
             _processManager = new BackendProcessManager(options, _apiClient);
             _appUpdater = new AppUpdaterService();
             var localization = new LocalizationService();
@@ -40,7 +44,9 @@ public partial class App : Application
                 onThemeChanged: ApplyTheme,
                 appUpdater: _appUpdater,
                 requestAppShutdown: () => Dispatcher.UIThread.Post(() => desktop.Shutdown()),
-                autoCheckUpdatesOnStartup: true);
+                autoCheckUpdatesOnStartup: true,
+                hubClient: _hubClient,
+                browserLauncher: _browserLauncher);
 
             ApplyTheme(_viewModel.Theme);
 
@@ -76,6 +82,9 @@ public partial class App : Application
     {
         var vm = Interlocked.Exchange(ref _viewModel, null);
         vm?.Dispose();
+
+        var hub = Interlocked.Exchange(ref _hubClient, null);
+        hub?.Dispose();
 
         var pm = Interlocked.Exchange(ref _processManager, null);
         pm?.Dispose();
