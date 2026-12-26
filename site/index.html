@@ -1305,7 +1305,7 @@
       <a class="brand" href="#hero">
         <img src="./logo.svg" alt="kazak" width="32" height="32" />
         <span>kazak</span>
-        <span class="version-chip tabular" id="nav-version">v1.5.1</span>
+        <span class="version-chip tabular" id="nav-version">v2.0.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Main navigation">
@@ -1336,7 +1336,7 @@
           <div class="hero-copy reveal-block">
             <div class="eyebrow">
               <span class="eyebrow-dot" aria-hidden="true"></span>
-              <span data-i18n="hero_eyebrow">STOCKFISH 17 • 100% CỤC BỘ • PHÂN TÍCH THỤ ĐỘNG</span>
+              <span data-i18n="hero_eyebrow">V2.0.0 • STOCKFISH 17 • BULLET 1' • 100% CỤC BỘ</span>
             </div>
 
             <h1>
@@ -1346,26 +1346,26 @@
             </h1>
 
             <p class="hero-lead" data-i18n="hero_lead">
-              Trợ lý phân tích mã nguồn mở chạy hoàn toàn trên máy bạn với Stockfish 17, ứng dụng Desktop Avalonia (.NET 9) và Chrome Extension cho Chess.com &amp; Lichess. Cài đặt 1 click — không cần PowerShell, không cần .NET SDK.
+              Trợ lý phân tích mã nguồn mở v2.0.0 chạy hoàn toàn trên máy bạn: 3-Tab Desktop App (Live SignalR, Bàn cờ ảo 10-tier, Lưu trữ SQLite), chế độ Cờ chớp 1' (18ms), 5 mức sức mạnh Stockfish 17 và mở Chrome Extension 1-click. Cài đặt nhanh — không cần PowerShell, không cần .NET SDK.
             </p>
 
             <div class="cta-row">
-              <a class="btn-primary" id="hero-download-btn" href="https://github.com/Nhanduc2912/kazak/releases/latest">
+              <a class="btn-primary" id="hero-download-btn" href="https://github.com/Nhanduc2912/kazak/releases/download/v2.0.0/kazak-Setup-v2.0.0-win-x64.exe">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                   <polyline points="7 10 12 15 17 10"></polyline>
                   <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
                 <span data-i18n="hero_cta">Tải kazak cho Windows</span>
-                <span class="btn-meta tabular" id="hero-exe-meta">.exe</span>
+                <span class="btn-meta tabular" id="hero-exe-meta">v2.0.0 · .exe</span>
               </a>
               <a class="btn-secondary" href="#download" data-i18n="hero_cta_all">Tất cả bản tải</a>
             </div>
 
             <div class="hero-specs tabular">
-              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_local">100% Cục bộ</span></span>
-              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_eco">1.101 khai cuộc ECO</span></span>
-              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_nouac">Không cần quyền Admin</span></span>
+              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_local">Bullet 1' (18ms)</span></span>
+              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_eco">277 khai cuộc VI/EN</span></span>
+              <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_nouac">617 kiểm thử tự động</span></span>
               <span><span class="spec-dot" aria-hidden="true"></span><span data-i18n="spec_mit">MIT Open Source</span></span>
             </div>
 
@@ -1450,16 +1450,16 @@
                 <div class="card-icon" aria-hidden="true">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                 </div>
-                <h3 data-i18n="f_uci_title">Tinh chỉnh UCI trực tiếp</h3>
-                <p data-i18n="f_uci_desc">Chọn nhanh Preset Nhanh / Cân bằng / Sâu hoặc chỉnh tay Luồng CPU, Hash MB và Độ sâu — áp dụng ngay lập tức không cần khởi động lại.</p>
+                <h3 data-i18n="f_uci_title">Cờ chớp 1' &amp; 5 mức sức mạnh</h3>
+                <p data-i18n="f_uci_desc">Chế độ Bullet 1' (18ms observer, MultiPV=1, 80ms, không xả Hash) kết hợp 5 preset sức mạnh Beginner ~1350 đến Max Full Stockfish 17 và tùy chỉnh UCI_Elo/Skill Level.</p>
               </article>
 
               <article class="feature-card">
                 <div class="card-icon" aria-hidden="true">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                 </div>
-                <h3 data-i18n="f_compact_title">Giao diện tinh gọn &amp; Cửa sổ nổi</h3>
-                <p data-i18n="f_compact_desc">Trạng thái xanh thu gọn thành một dòng "● Sẵn sàng" ở header; toàn bộ thông số kỹ thuật xếp gọn trong mục Nâng cao, hỗ trợ cửa sổ mini luôn nổi.</p>
+                <h3 data-i18n="f_compact_title">SignalR tức thời &amp; Arrow Themes</h3>
+                <p data-i18n="f_compact_desc">Đẩy phân tích thời gian thực qua SignalR (kèm fallback REST), hỗ trợ Threat Arrow, bảng màu mũi tên, cổng backend tùy chỉnh và cửa sổ mini luôn nổi.</p>
               </article>
             </div>
           </div>
@@ -1475,20 +1475,20 @@
 
         <div class="metric-strip tabular reveal-block">
           <div class="metric-tile">
-            <div class="metric-num crimson">SF 17</div>
-            <div class="metric-label" data-i18n="m_sf">Động cơ Stockfish 17 cục bộ</div>
+            <div class="metric-num crimson">18 ms</div>
+            <div class="metric-label" data-i18n="m_sf">Chế độ Bullet 1' siêu nhạy</div>
           </div>
           <div class="metric-tile">
-            <div class="metric-num violet">1.101</div>
-            <div class="metric-label" data-i18n="m_eco">Thế cờ khai cuộc ECO nhúng sẵn</div>
+            <div class="metric-num violet">277</div>
+            <div class="metric-label" data-i18n="m_eco">Khai cuộc VI/EN (1.101 ECO)</div>
           </div>
           <div class="metric-tile">
-            <div class="metric-num emerald">0 ms</div>
-            <div class="metric-label" data-i18n="m_cloud">Không gửi dữ liệu ra đám mây</div>
+            <div class="metric-num emerald">10-Tier</div>
+            <div class="metric-label" data-i18n="m_cloud">Badge nước đi &amp; Lưu trữ SQLite</div>
           </div>
           <div class="metric-tile">
-            <div class="metric-num">327+</div>
-            <div class="metric-label" data-i18n="m_tests">Bài kiểm thử tự động vượt qua</div>
+            <div class="metric-num">617</div>
+            <div class="metric-label" data-i18n="m_tests">Kiểm thử tự động (593 .NET + 24 JS)</div>
           </div>
         </div>
       </div>
@@ -1528,8 +1528,8 @@
                 <div class="card-icon" aria-hidden="true">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
                 </div>
-                <h3 data-i18n="f_review_title">Tổng kết sau ván (Accuracy)</h3>
-                <p data-i18n="f_review_desc">Tự động thống kê Độ chính xác %, ACPL, phân loại 6 cấp độ nước đi (Thiên tài → Sai lầm nghiêm trọng) và trích xuất 5 khoảnh khắc then chốt.</p>
+                <h3 data-i18n="f_review_title">Bàn cờ ảo (Tab 2) &amp; Lưu trữ SQLite (Tab 3)</h3>
+                <p data-i18n="f_review_desc">Bàn cờ 2D phong cách Chess.com với badge 10 cấp (!! ! ★ Book ?! ? Miss ??), Eval Graph click nhảy nước, Accuracy %, Estimated ELO, Retry Mistake, What-If Sandbox, Batch Deep Review &amp; PGN Import/Export.</p>
               </article>
 
               <article class="feature-card emerald">
@@ -1579,8 +1579,8 @@
 
           <article class="step-card">
             <span class="step-num">STEP 03</span>
-            <h3 data-i18n="s3_title">Nạp Chrome Extension 1-Click</h3>
-            <p data-i18n="s3_desc">Bấm nút "Mở thư mục Extension" ngay trong app, bật Developer mode tại <code>chrome://extensions/</code> và chọn Load unpacked. Xong!</p>
+            <h3 data-i18n="s3_title">Mở Chrome Extension 1-Click Hybrid</h3>
+            <p data-i18n="s3_desc">Bấm "Mở Chrome kèm Extension" trong app để khởi chạy hồ sơ cô lập (<code>--load-extension</code>), hoặc bật developer mode tại <code>chrome://extensions/</code> nếu nạp thủ công.</p>
           </article>
         </div>
       </div>
@@ -1596,11 +1596,15 @@
               <h2 style="margin-bottom: 0.35rem;" data-i18n="dl_title">Chọn phiên bản phù hợp máy bạn</h2>
             </div>
             <div class="release-meta tabular">
-              <span class="version-chip" id="release-tag-badge">v1.5.1</span>
+              <span class="version-chip" id="release-tag-badge">v2.0.0</span>
               <span id="release-date-text">GitHub Releases</span>
               <a id="sha256-link" href="https://github.com/Nhanduc2912/kazak/releases/latest" target="_blank" rel="noopener noreferrer" style="color: var(--crimson-soft); text-decoration: underline;">SHA256SUMS.txt</a>
             </div>
           </div>
+
+          <p class="dl-desc" style="margin: -0.65rem 0 1.25rem;" data-i18n="dl_release_notes">
+            Mới trong v2.0.0: Chế độ Cờ chớp 1' (18ms) • Trình khởi chạy Chrome Extension 1-Click Hybrid • 5 mức sức mạnh Stockfish 17 • 3-Tab App Shell (Live SignalR, Bàn cờ ảo 10-tier, Lưu trữ SQLite + PGN) • 277 khai cuộc song ngữ VI/EN • 617 kiểm thử tự động.
+          </p>
 
           <div class="download-grid">
             <!-- Featured Windows Installer -->
@@ -1627,11 +1631,11 @@
                 </ul>
               </div>
               <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 0.45rem; flex-shrink: 0;">
-                <a class="btn-primary" id="dl-win-installer" href="https://github.com/Nhanduc2912/kazak/releases/latest">
+                <a class="btn-primary" id="dl-win-installer" href="https://github.com/Nhanduc2912/kazak/releases/download/v2.0.0/kazak-Setup-v2.0.0-win-x64.exe">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                   <span data-i18n="dl_btn_installer">Tải Setup .exe</span>
                 </a>
-                <span class="dl-size tabular" id="size-win-installer">Windows 10/11 (x64)</span>
+                <span class="dl-size tabular" id="size-win-installer">kazak-Setup-v2.0.0-win-x64.exe</span>
               </div>
             </div>
 
@@ -1718,16 +1722,16 @@
           nav_features: "Tính năng",
           nav_install: "Cài đặt",
           nav_download: "Tải xuống",
-          hero_eyebrow: "STOCKFISH 17 • 100% CỤC BỘ • PHÂN TÍCH THỤ ĐỘNG",
+          hero_eyebrow: "V2.0.0 • STOCKFISH 17 • BULLET 1' • 100% CỤC BỘ",
           hero_h1_a: "Phân tích cờ vua",
           hero_h1_b: "thời gian thực",
           hero_h1_c: "với chiều sâu chiến thuật.",
-          hero_lead: "Trợ lý phân tích mã nguồn mở chạy hoàn toàn trên máy bạn với Stockfish 17, ứng dụng Desktop Avalonia (.NET 9) và Chrome Extension cho Chess.com & Lichess. Cài đặt 1 click — không cần PowerShell, không cần .NET SDK.",
+          hero_lead: "Trợ lý phân tích mã nguồn mở v2.0.0 chạy hoàn toàn trên máy bạn: 3-Tab Desktop App (Live SignalR, Bàn cờ ảo 10-tier, Lưu trữ SQLite), chế độ Cờ chớp 1' (18ms), 5 mức sức mạnh Stockfish 17 và mở Chrome Extension 1-click. Cài đặt nhanh — không cần PowerShell, không cần .NET SDK.",
           hero_cta: "Tải kazak cho Windows",
           hero_cta_all: "Tất cả bản tải",
-          spec_local: "100% Cục bộ",
-          spec_eco: "1.101 khai cuộc ECO",
-          spec_nouac: "Không cần quyền Admin",
+          spec_local: "Bullet 1' (18ms)",
+          spec_eco: "277 khai cuộc VI/EN",
+          spec_nouac: "617 kiểm thử tự động",
           spec_mit: "MIT Open Source",
           scroll_cue: "Cuộn xuống để kích hoạt không gian 3D",
           hud_ready: "Sẵn sàng",
@@ -1739,25 +1743,25 @@
           ch2_kicker: "02 · KIẾN TRÚC LÕI STOCKFISH 17",
           ch2_title: "Mọi phép tính chạy ngay trên CPU của bạn — không máy chủ, không độ trễ.",
           ch2_desc: "Cuộn trang để quan sát lõi lăng kính 3D tách lớp: ASP.NET Core 9 quản lý tiến trình Stockfish 17 với bộ đệm FEN LRU, hủy tức thì nhánh cũ khi thế cờ đổi và truyền SignalR theo thời gian thực.",
-          f_uci_title: "Tinh chỉnh UCI trực tiếp",
-          f_uci_desc: "Chọn nhanh Preset Nhanh / Cân bằng / Sâu hoặc chỉnh tay Luồng CPU, Hash MB và Độ sâu — áp dụng ngay lập tức không cần khởi động lại.",
-          f_compact_title: "Giao diện tinh gọn & Cửa sổ nổi",
-          f_compact_desc: "Trạng thái xanh thu gọn thành một dòng \"● Sẵn sàng\" ở header; toàn bộ thông số kỹ thuật xếp gọn trong mục Nâng cao, hỗ trợ cửa sổ mini luôn nổi.",
+          f_uci_title: "Cờ chớp 1' & 5 mức sức mạnh",
+          f_uci_desc: "Chế độ Bullet 1' (18ms observer, MultiPV=1, 80ms, không xả Hash) kết hợp 5 preset sức mạnh Beginner ~1350 đến Max Full Stockfish 17 và tùy chỉnh UCI_Elo/Skill Level.",
+          f_compact_title: "SignalR tức thời & Arrow Themes",
+          f_compact_desc: "Đẩy phân tích thời gian thực qua SignalR (kèm fallback REST), hỗ trợ Threat Arrow, bảng màu mũi tên, cổng backend tùy chỉnh và cửa sổ mini luôn nổi.",
           tel_scene_label: "3D STAGE · EXPLODED VIEW",
           tel_scene_sub: "Tự động nhận diện AVX2 & fallback non-AVX2",
-          m_sf: "Động cơ Stockfish 17 cục bộ",
-          m_eco: "Thế cờ khai cuộc ECO nhúng sẵn",
-          m_cloud: "Không gửi dữ liệu ra đám mây",
-          m_tests: "Bài kiểm thử tự động vượt qua",
+          m_sf: "Chế độ Bullet 1' siêu nhạy",
+          m_eco: "Khai cuộc VI/EN (1.101 ECO)",
+          m_cloud: "Badge nước đi & Lưu trữ SQLite",
+          m_tests: "Kiểm thử tự động (593 .NET + 24 JS)",
           ch3_kicker: "03 · PHÂN TÍCH CHIẾN THUẬT & TỔNG KẾT",
           ch3_title: "Nhận diện nước Thiên tài tím !!, khai cuộc ECO và báo cáo sau ván.",
           ch3_desc: "Khi cuộn vào chương này, không gian 3D chuyển sắc sang tím Brilliant — tái hiện chế độ tìm kiếm sâu phát hiện đòn hy sinh quân vẫn giữ ưu thế áp đảo.",
           f_brilliant_title: "Chế độ Thiên tài (Brilliant)",
           f_brilliant_desc: "Kết hợp tìm kiếm sâu và thuật toán SEE phát hiện nước thí quân sắc bén, làm nổi bật bằng màu tím #A855F7 đồng bộ trên cả App và Extension.",
           f_eco_title: "Sách khai cuộc ECO tức thì",
-          f_eco_desc: "Nhận diện 1.101 thế cờ A00–E99 ngoại tuyến trong chưa đầy 10 ms, giữ tên khai cuộc khi bước vào trung cuộc và tự làm mới ở ván kế tiếp.",
-          f_review_title: "Tổng kết sau ván (Accuracy)",
-          f_review_desc: "Tự động thống kê Độ chính xác %, ACPL, phân loại 6 cấp độ nước đi (Thiên tài → Sai lầm nghiêm trọng) và trích xuất 5 khoảnh khắc then chốt.",
+          f_eco_desc: "277 tên khai cuộc song ngữ VI/EN phủ trên 1.101 thế cờ A00–E99 ngoại tuyến trong chưa đầy 10 ms, giữ tên khai cuộc khi bước vào trung cuộc.",
+          f_review_title: "Bàn cờ ảo (Tab 2) & Lưu trữ SQLite (Tab 3)",
+          f_review_desc: "Bàn cờ 2D phong cách Chess.com với badge 10 cấp (!! ! ★ Book ?! ? Miss ??), Eval Graph click nhảy nước, Accuracy %, Estimated ELO, Retry Mistake, What-If Sandbox, Batch Deep Review & PGN Import/Export.",
           f_passive_title: "100% Thụ động & Minh bạch",
           f_passive_desc: "Chỉ đọc thế cờ và hiển thị gợi ý trực quan (mũi tên hoặc khung chữ ngoài bàn cờ). Tuyệt đối không có auto-play hay giả lập thao tác chuột.",
           tel_brilliant_label: "3D STAGE · BRILLIANT VORTEX",
@@ -1769,10 +1773,11 @@
           s1_desc: "Bấm đúp bộ cài chuẩn Windows. Cài đặt theo tài khoản người dùng vào AppData, không yêu cầu quyền Admin (UAC) và tự tạo shortcut.",
           s2_title: "App tự tải Stockfish 17",
           s2_desc: "Ở lần mở đầu tiên, kazak tự tải đúng bản Stockfish 17 AVX2 hoặc non-AVX2 bằng C# thuần, kiểm tra phản hồi và tự khởi động dịch vụ phân tích.",
-          s3_title: "Nạp Chrome Extension 1-Click",
-          s3_desc: "Bấm nút \"Mở thư mục Extension\" ngay trong app, bật Developer mode tại chrome://extensions/ và chọn Load unpacked. Xong!",
+          s3_title: "Mở Chrome Extension 1-Click Hybrid",
+          s3_desc: "Bấm \"Mở Chrome kèm Extension\" trong app để khởi chạy hồ sơ cô lập (--load-extension), hoặc bật Developer mode tại chrome://extensions/ nếu nạp thủ công.",
           dl_kicker: "05 · TẢI XUỐNG CHÍNH THỨC",
           dl_title: "Chọn phiên bản phù hợp máy bạn",
+          dl_release_notes: "Mới trong v2.0.0: Chế độ Cờ chớp 1' (18ms) • Trình khởi chạy Chrome Extension 1-Click Hybrid • 5 mức sức mạnh Stockfish 17 • 3-Tab App Shell (Live SignalR, Bàn cờ ảo 10-tier, Lưu trữ SQLite + PGN) • 277 khai cuộc song ngữ VI/EN • 617 kiểm thử tự động.",
           dl_win_setup_title: "Windows Installer (.exe)",
           dl_recommended: "Khuyên dùng",
           dl_win_setup_desc: "Bộ cài Inno Setup tự động — bao gồm Avalonia Desktop App, lõi phân tích .NET 9 và Chrome Extension.",
@@ -1798,16 +1803,16 @@
           nav_features: "Features",
           nav_install: "Install",
           nav_download: "Download",
-          hero_eyebrow: "STOCKFISH 17 • 100% LOCAL • PASSIVE ANALYSIS",
+          hero_eyebrow: "V2.0.0 • STOCKFISH 17 • BULLET 1' • 100% LOCAL",
           hero_h1_a: "Real-time chess",
           hero_h1_b: "tactical analysis",
           hero_h1_c: "with zero cloud lag.",
-          hero_lead: "Open-source local chess assistant powered by Stockfish 17, an Avalonia (.NET 9) Desktop App, and a Chrome Extension for Chess.com & Lichess. One-click installer — no PowerShell scripts, no .NET SDK required.",
+          hero_lead: "Open-source v2.0.0 local chess assistant: 3-Tab Desktop App (SignalR Live, 10-tier Virtual Board, SQLite Archive), Bullet 1' mode (18ms), 5-tier Stockfish 17 strength presets, and 1-click Chrome Extension launcher. No PowerShell, no .NET SDK required.",
           hero_cta: "Download kazak for Windows",
           hero_cta_all: "All downloads",
-          spec_local: "100% Local",
-          spec_eco: "1,101 ECO Openings",
-          spec_nouac: "No Admin (UAC) needed",
+          spec_local: "Bullet 1' (18ms)",
+          spec_eco: "277 VI/EN Openings",
+          spec_nouac: "617 Automated Tests",
           spec_mit: "MIT Open Source",
           scroll_cue: "Scroll down to drive the 3D scene",
           hud_ready: "Ready",
@@ -1819,27 +1824,27 @@
           ch2_kicker: "02 · STOCKFISH 17 CORE ENGINE",
           ch2_title: "Every calculation runs on your CPU — zero servers, zero latency.",
           ch2_desc: "Scroll to explode the 3D crimson prism: ASP.NET Core 9 manages Stockfish 17 with an LRU FEN cache, instant cancellation on board updates, and realtime SignalR sync.",
-          f_uci_title: "Live UCI Engine Tuning",
-          f_uci_desc: "Switch Fast / Balanced / Deep presets or tune CPU Threads, Hash MB, and Depth directly — applied immediately without restarting.",
-          f_compact_title: "Decluttered UI & Floating Mini Hint",
-          f_compact_desc: "When healthy, connection status collapses to a single \"● Ready\" header chip; technical controls stay neatly tucked inside Advanced.",
+          f_uci_title: "Bullet 1' & 5 Strength Tiers",
+          f_uci_desc: "Bullet 1' fast-path (18ms observer, MultiPV=1, 80ms, zero Hash flush) plus 5 strength presets from Beginner ~1350 to Max Full Stockfish 17 with UCI_Elo/Skill Level tuning.",
+          f_compact_title: "SignalR Push & Arrow Themes",
+          f_compact_desc: "Realtime SignalR push updates (with REST fallback), Threat Arrow toggle, synced arrow palettes/opacity, configurable backend port, and floating Mini Hint window.",
           tel_scene_label: "3D STAGE · EXPLODED VIEW",
           tel_scene_sub: "Auto-detects AVX2 with non-AVX2 fallback",
-          m_sf: "Local Stockfish 17 engine",
-          m_eco: "Embedded ECO opening positions",
-          m_cloud: "Data sent to external servers",
-          m_tests: "Automated tests passing",
+          m_sf: "Ultra-fast Bullet 1' observer",
+          m_eco: "VI/EN openings (1,101 ECO)",
+          m_cloud: "Move badges & SQLite archive",
+          m_tests: "Automated checks (593 .NET + 24 JS)",
           ch3_kicker: "03 · TACTICAL INTELLIGENCE & REVIEW",
           ch3_title: "Spot purple Brilliant !! sacrifices, ECO openings, and game accuracy.",
           ch3_desc: "Scrolling into this chapter shifts the 3D WebGL stage into Brilliant violet — reflecting deep tactical search that surfaces winning material sacrifices.",
           f_brilliant_title: "Brilliant Search Mode",
           f_brilliant_desc: "Combines deeper search with static-exchange sacrifice detection, highlighting brilliant tactics in #A855F7 purple across App and Extension.",
           f_eco_title: "Instant Offline ECO Book",
-          f_eco_desc: "Matches 1,101 A00–E99 opening positions offline in under 10 ms, keeps sticky opening context into the middlegame, and resets cleanly per game.",
-          f_review_title: "Post-Game Review Summary",
-          f_review_desc: "Passively tracks Accuracy %, ACPL, 6 move classification tiers (Brilliant through Blunder), and surfaces up to 5 Key Moments with FEN copy.",
+          f_eco_desc: "277 bilingual VI/EN opening names layered over 1,101 A00–E99 positions offline in under 10 ms, keeping sticky context into the middlegame.",
+          f_review_title: "Virtual Board (Tab 2) & SQLite Archive (Tab 3)",
+          f_review_desc: "Chess.com-style 2D board with 10-tier badges (!! ! ★ Book ?! ? Miss ??), clickable Eval Graph, Accuracy %, Estimated ELO, Retry Mistake, What-If Sandbox, Batch Deep Review & PGN Import/Export.",
           f_passive_title: "100% Passive & Transparent",
-          f_passive_desc: "Read-only board observation with visual arrows or compact off-board text hints. Zero auto-play or simulated mouse/keyboard input.",
+          f_passive_desc: "Read-only board observation with visual arrows or compact off-board text hints. Zero auto-play, zero coach prose, zero simulated input.",
           tel_brilliant_label: "3D STAGE · BRILLIANT VORTEX",
           tel_brilliant_sub: "Dynamic scroll-scrubbed shader lighting",
           ch4_kicker: "04 · ZERO-SCRIPT INSTALLATION",
@@ -1849,10 +1854,11 @@
           s1_desc: "Double-click the standard Windows installer. Installs per-user into AppData with zero UAC Admin prompts and clean Start Menu shortcuts.",
           s2_title: "Auto-Provision Stockfish 17",
           s2_desc: "On first run, kazak downloads the matching AVX2 or non-AVX2 Stockfish 17 build in pure C#, verifies UCI readiness, and starts analysis.",
-          s3_title: "1-Click Extension Setup",
-          s3_desc: "Click \"Open Extension Folder\" inside the app, enable Developer mode at chrome://extensions/, and choose Load unpacked. Done!",
+          s3_title: "1-Click Hybrid Chrome Launcher",
+          s3_desc: "Click \"Launch Chrome with Extension\" inside the app to open an isolated profile (--load-extension), or load unpacked at chrome://extensions/.",
           dl_kicker: "05 · OFFICIAL DOWNLOADS",
           dl_title: "Choose the package for your platform",
+          dl_release_notes: "New in v2.0.0: Bullet 1' mode (18ms) • 1-Click Hybrid Chrome Extension Launcher • 5-tier Stockfish 17 strength presets • 3-Tab App Shell (SignalR Live, 10-tier Virtual Board, SQLite Archive + PGN) • 277 bilingual VI/EN openings • 617 automated checks.",
           dl_win_setup_title: "Windows Installer (.exe)",
           dl_recommended: "Recommended",
           dl_win_setup_desc: "Native Inno Setup installer — includes Avalonia Desktop App, self-contained .NET 9 backend, and Chrome Extension.",

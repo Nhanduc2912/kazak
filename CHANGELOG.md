@@ -5,6 +5,26 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-26
+
+### Added
+- **Bullet 1' Mode (`⚡ Cờ chớp 1'`)**:
+  - Ultra-responsive 18ms DOM observer fast-path in `chrome-extension` paired with `MultiPV=1`, `80ms` move time, zero Hash flush, and instant SVG arrow redraw with animations disabled for fast time controls.
+- **1-Click Hybrid Chrome Extension Launcher**:
+  - `BrowserLauncherService` launches Chromium/Chrome directly with `--load-extension` in an isolated `%LOCALAPPDATA%\kazak\browser-profile` (with outdated-extension detection via `X-Kazak-Extension-Version` header), plus optional Chrome Web Store `HKCU` Registry hook in `installer/windows/kazak.iss` (`/DChromeWebStoreId=<id>`).
+- **Stockfish Intelligence & Strength Presets**:
+  - 5-tier strength presets (`Beginner ~1350`, `Club ~1800`, `Master ~2200`, `GM ~2600`, `Max Full Stockfish 17`) with native `UCI_Elo` / `Skill Level` controls tucked in Advanced settings.
+- **3-Tab App Shell, Chess.com-Style Virtual Board (Tab 2) & SQLite Archive (Tab 3)**:
+  - **Live Analysis (Tab 1)**: SignalR push client (`ReceiveAnalysis`, `ReceiveSettings`, `ReceiveReviewSummary`) with REST polling fallback, Bullet toggle, Threat Arrow toggle, Arrow Style/Opacity themes, configurable backend port, and non-destructive `EffectiveAnalysisPolicy` parent-child guard.
+  - **Board Review (Tab 2)**: Interactive 2D Chess.com-style Virtual Board with 10-tier destination badges (`!!`, `!`, `★`, `Excellent`, `Good`, `Book`, `?!`, `?`, `Miss`, `??`), clickable Eval Graph jump-to-ply, clickable White/Black player profile links (Chess.com/Lichess), Accuracy % & Estimated ELO, Game Summary Badges, Retry Mistake, What-If Sandbox, and PGN Import/Export (strictly NO coach prose, NO auto-play).
+  - **Saved Games Archive (Tab 3)**: Virtualized SQLite game archive with search, filters, inline delete confirmation, Batch Deep Review progress/cancel, and PGN Import/Export.
+- **277 Bilingual VI/EN Openings**:
+  - Localized Vietnamese/English opening names layered over the embedded 1,101-position ECO A00–E99 book.
+- **Arrow Themes, Threat Arrow & Configurable Backend Port**:
+  - Synced arrow palettes, stroke/opacity presets, opponent threat arrow visualization (via passive null-move check), and user-configurable localhost backend port in `chrome-extension` (`chrome.storage.local` + `optional_host_permissions`).
+- **Automated Verification Suite**:
+  - Expanded to **617 automated checks**: **593 .NET tests** (`BrainBackend.Tests`: 309, `Kazak.Desktop.Tests`: 284 — including policy matrix fuzz, 100-step toggle/tab/SignalR echo fuzz, and full-stack in-process System E2E) + **24 JS Extension tests** (`tests/extension.test.mjs`).
+
 ## [1.5.1] - 2026-12-25
 
 ### Changed

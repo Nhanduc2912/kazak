@@ -3,11 +3,11 @@
 ; Chrome extension bundle, Start Menu / optional Desktop shortcuts, and clean uninstaller.
 ;
 ; Build example:
-;   ISCC.exe /DAppVersion=1.5.1 /DSourceDir=..\..\artifacts\stage /DOutputDir=..\..\artifacts /DOutputBaseFilename=kazak-Setup-v1.5.1-win-x64 kazak.iss
+;   ISCC.exe /DAppVersion=2.0.0 /DSourceDir=..\..\artifacts\stage /DOutputDir=..\..\artifacts /DOutputBaseFilename=kazak-Setup-v2.0.0-win-x64 kazak.iss
 ;   Optional Chrome Web Store auto-onboarding: append /DChromeWebStoreId=<32-char-cws-id>
 
 #ifndef AppVersion
-  #define AppVersion "1.5.1"
+  #define AppVersion "2.0.0"
 #endif
 
 #ifndef SourceDir

@@ -53,14 +53,21 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 - Chạy không tương tác / CI: `START_HERE.bat --non-interactive` (hoặc `CI=true`) mặc định vào **Lite** trừ khi truyền thêm `--app`.
 - Linux & macOS (`START_HERE.sh`) giữ luồng terminal-only gọn nhẹ.
 
-### Tính năng nổi bật của ứng dụng Desktop (v1.5.1)
+### Tính năng nổi bật của ứng dụng Desktop (v2.0.0)
 
+- **Kiến trúc 3 Tab (Live • Virtual Board • Saved Games Archive)**:
+  - **Tab 1 — Live Analysis**: Đẩy dữ liệu thời gian thực qua **SignalR** (có fallback REST polling), trạng thái thu gọn thành pill **`● Sẵn sàng`** ở header, tùy chỉnh **Threat Arrow**, **Arrow Themes & Opacity**, cổng Backend tùy chỉnh và cơ chế bảo vệ chính sách cha-con `EffectiveAnalysisPolicy`.
+  - **Tab 2 — Chess.com-Style Virtual Board**: Bàn cờ 2D tương tác ngay trong app, **10 cấp độ badge nước đi** (`!!`, `!`, `★`, `Book`, `?!`, `?`, `Miss`, `??`), **Eval Graph** bấm nhảy tới từng nước, liên kết hồ sơ Trắng/Đen (Chess.com / Lichess), **Accuracy % & Estimated ELO**, **Game Summary Badges**, **Retry Mistake**, **What-If Sandbox** và **PGN Import/Export** (tuyệt đối không có văn bản bình luận coach prose, không auto-play).
+  - **Tab 3 — Virtualized SQLite Archive**: Kho lưu trữ ván cờ SQLite hiệu năng cao có tìm kiếm, bộ lọc, xóa có xác nhận inline, **Batch Deep Review** và Import/Export PGN.
+- **Chế độ Cờ chớp 1' (`⚡ Bullet 1'`)**: Quan sát DOM tốc độ cao **18ms** kết hợp `MultiPV=1`, `80ms`, không xả Hash và vẽ lại mũi tên SVG tức thì (tắt animation).
+- **Trình khởi chạy Chrome Extension 1-Click Hybrid**: Tự mở Chromium/Chrome kèm `--load-extension` trong hồ sơ cô lập `%LOCALAPPDATA%\kazak\browser-profile` (tự phát hiện extension cũ), hỗ trợ tùy chọn Chrome Web Store `HKCU` Registry hook trong bộ cài `kazak.iss`.
+- **5 mức sức mạnh Stockfish Intelligence**: Preset `Beginner (~1350)`, `Club (~1800)`, `Master (~2200)`, `GM (~2600)` và `Max (Full Stockfish 17)` cùng tùy chỉnh `UCI_Elo` / `Skill Level` trong mục **`Nâng cao`**.
+- **277 khai cuộc song ngữ VI/EN (trên nền 1.101 thế cờ ECO A00–E99)**: Nhận diện khai cuộc ngoại tuyến (`<15ms`), hiển thị đồng bộ song ngữ Việt/Anh trên Desktop App, `MiniHintWindow` và Chrome Extension.
 - **Cập nhật 1-Click trong ứng dụng (`Reset để cập nhật` / `Reset to update`)**: Tự kiểm tra bản mới nhất từ GitHub Releases (`releases/latest`) khi mở app; nút cập nhật **chỉ hiển thị ở góc dưới khi có phiên bản mới** (ẩn gọn khi đang ở bản mới nhất), đối chiếu toàn vẹn **SHA-256** với `SHA256SUMS.txt` và cài đè im lặng không mất cấu hình hay Stockfish 17.
-- **Giao diện tối giản & tập trung vào ván cờ**: Khi mọi thành phần đều xanh, trạng thái thu gọn thành một pill **`● Sẵn sàng`** ở header (chỉ tự mở rộng khi có lỗi); toàn bộ chi tiết kỹ thuật (`localhost:5000`, `Backend`, `MultiPV`, độ sâu, tinh chỉnh Stockfish, Debug Log) được xếp gọn trong mục **`Nâng cao`**.
-- **Cài đặt Stockfish 17 tự động ngay lần đầu (C# First-Run Setup)**: Khi mở ứng dụng lần đầu, `Kazak.Desktop` tự phát hiện CPU (AVX2 / non-AVX2) và tải Stockfish 17 chính thức về `%LOCALAPPDATA%\kazak\Engine` mà không cần chạy script `.ps1`/`.bat`, đồng thời tích hợp hướng dẫn nạp Chrome Extension 1-click.
+- **Kiểm thử tự động toàn diện**: **617 kiểm thử tự động** (`593` .NET tests: `309` Backend + `284` Desktop; `24` JS Extension tests).
+- **Cài đặt Stockfish 17 tự động ngay lần đầu (C# First-Run Setup)**: Khi mở ứng dụng lần đầu, `Kazak.Desktop` tự phát hiện CPU (AVX2 / non-AVX2) và tải Stockfish 17 chính thức về `%LOCALAPPDATA%\kazak\Engine` mà không cần chạy script `.ps1`/`.bat`.
 - **Tinh chỉnh Engine trực tiếp (Engine Settings)**: Chuyển đổi nhanh các preset (`Fast` / `Balanced` / `Deep` / `Custom`) hoặc tùy chỉnh `Threads`, `Hash MB`, `Depth`, `MoveTime ms`, `MultiPV` ngay trong app và đồng bộ trực tiếp tới Stockfish qua UCI `setoption`.
-- **Sách khai cuộc ECO nhúng sẵn (1.101 khai cuộc A00–E99)**: Nhận diện khai cuộc theo thời gian thực (`<15ms`), hiển thị đồng bộ trên tiêu đề Desktop App, cửa sổ Mini Hint luôn nổi và hộp gợi ý ngoài bàn cờ của Chrome Extension.
-- **Tổng kết sau ván đấu thụ động (Post-Game Review)**: Theo dõi **Accuracy%**, **ACPL**, **Win%**, phân loại 6 cấp độ nước đi (`Brilliant`, `Best`, `Good`, `Inaccuracy`, `Mistake`, `Blunder`) và liệt kê Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.
+- **Tổng kết sau ván đấu thụ động (Post-Game Review)**: Theo dõi **Accuracy%**, **ACPL**, **Win%**, **Estimated ELO**, phân loại 10 cấp độ nước đi trên Virtual Board (Tab 2) và tóm tắt Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.
 - **Chế độ tìm nước thiên tài (Brilliant Search)**: Khi bật, Stockfish phân tích sâu hơn (MultiPV 5) và đánh dấu nước đi hy sinh quân nhưng vẫn giữ đánh giá sát tuyến tối ưu bằng màu **tím (`#a855f7`)** trên cả ứng dụng lẫn Chrome Extension.
 - **Chế độ gợi ý gọn (Compact Hint) & Cửa sổ Mini luôn nổi**: Tắt mũi tên trên bàn cờ, thay bằng văn bản nước đi tốt nhất (`e2 → e4`, kèm ký hiệu SAN) hiển thị trong **MiniHintWindow** và hộp chữ nhỏ ngoài bàn cờ (`#kazak-hint-box`).
 - **Thanh đánh giá (Eval bar), Top-3 PV, Debug Log & Điều khiển mũi tên**: Bật/tắt mũi tên nước đi, chế độ chỉ hiện nước tốt nhất (`Best-move-only`), bảng Debug Log trực tiếp, và trạng thái kết nối **Backend / Stockfish / Chrome Extension**.
@@ -143,6 +150,13 @@ Default base URL: `http://localhost:5000`
 | `/api/review/current` | `GET` | Current game passive review summary (Accuracy%, ACPL, Win%, move counts, Top-5 Key Moments) |
 | `/api/review/last` | `GET` | Most recently archived game review summary |
 | `/api/review/reset` | `POST` | Reset the active game review tracker |
+| `/api/games` | `GET` | List archived games from SQLite (paginated, searchable, filterable) |
+| `/api/games/{id}` | `GET` | Fetch full archived game detail (10-tier counts, evals, player links) |
+| `/api/games/{id}/analyze` | `POST` / `DELETE` | Start or cancel Batch Deep Review for an archived game |
+| `/api/games/import-pgn` | `POST` | Import a PGN game into the local SQLite archive |
+| `/api/games/{id}/pgn` | `GET` | Export an archived game as annotated PGN |
+| `/api/games/sandbox-analyze` | `POST` | Analyze a What-If Sandbox position without mutating archived game state |
+| `/api/games/{id}` | `DELETE` | Delete an archived game from SQLite |
 | `/chessHub` | `WS` | SignalR hub broadcasting live analysis (`ReceiveAnalysis`), settings (`ReceiveSettings`), and post-game review (`ReceiveReviewSummary`) |
 
 CORS is restricted to `chrome-extension://` origins, `http(s)://localhost`, `http(s)://127.0.0.1`, and explicitly configured `Cors:AllowedOrigins`.
