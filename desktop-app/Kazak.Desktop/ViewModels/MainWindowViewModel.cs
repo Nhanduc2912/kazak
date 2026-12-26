@@ -279,6 +279,102 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public bool CanLaunchKazakBrowser => !IsLaunchingBrowser;
 
+    // ------------------------------------------------------------------
+    // Browser & Extension Setup Assistant (default browser, profile picker,
+    // manual setup folder + browser-specific URL, live step diagnostics)
+    // ------------------------------------------------------------------
+    public sealed record BrowserOptionItem(DetectedBrowser Browser, string DisplayLabel);
+    public sealed record BrowserProfileOptionItem(DetectedBrowserProfile Profile, string DisplayLabel);
+
+    [ObservableProperty]
+    private bool _isBrowserAssistantOpen;
+
+    public ObservableCollection<BrowserOptionItem> DetectedBrowsers { get; } = [];
+    public ObservableCollection<BrowserProfileOptionItem> DetectedProfiles { get; } = [];
+
+    [ObservableProperty]
+    private BrowserOptionItem? _selectedBrowserOption;
+
+    [ObservableProperty]
+    private BrowserProfileOptionItem? _selectedProfileOption;
+
+    [ObservableProperty]
+    private string _defaultBrowserBannerText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasDetectedBrowsers;
+
+    [ObservableProperty]
+    private bool _hasDefaultBrowserCandidate;
+
+    [ObservableProperty]
+    private string _selectedExtensionsUrl = "chrome://extensions/";
+
+    [ObservableProperty]
+    private string _diagnosticSummaryText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasDiagnosticWarning;
+
+    [ObservableProperty]
+    private bool _stepFolderOk;
+
+    [ObservableProperty]
+    private string _stepFolderText = string.Empty;
+
+    [ObservableProperty]
+    private bool _stepDevModeOk;
+
+    [ObservableProperty]
+    private bool _stepDevModeWarning;
+
+    [ObservableProperty]
+    private string _stepDevModeText = string.Empty;
+
+    [ObservableProperty]
+    private bool _stepInstalledOk;
+
+    [ObservableProperty]
+    private bool _stepInstalledWarning;
+
+    [ObservableProperty]
+    private string _stepInstalledText = string.Empty;
+
+    [ObservableProperty]
+    private bool _stepVersionOk;
+
+    [ObservableProperty]
+    private bool _stepVersionWarning;
+
+    [ObservableProperty]
+    private string _stepVersionText = string.Empty;
+
+    [ObservableProperty]
+    private bool _stepConnectedOk;
+
+    [ObservableProperty]
+    private string _stepConnectedText = string.Empty;
+
+    private bool _isSyncingBrowserOptions;
+
+    partial void OnSelectedBrowserOptionChanged(BrowserOptionItem? value)
+    {
+        if (_isSyncingBrowserOptions)
+            return;
+
+        SelectedExtensionsUrl = value?.Browser.ExtensionsUrl ?? "chrome://extensions/";
+        LoadProfilesForBrowser(value?.Browser);
+        RefreshBrowserDiagnostics();
+    }
+
+    partial void OnSelectedProfileOptionChanged(BrowserProfileOptionItem? value)
+    {
+        if (_isSyncingBrowserOptions)
+            return;
+
+        RefreshBrowserDiagnostics();
+    }
+
     [ObservableProperty]
     private BackendProcessState _processState;
 
@@ -1728,6 +1824,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ConnectedExtensionVersion = extVersion;
             IsExtensionOutdated = IsExtensionConnected &&
                 _browserLauncher.IsExtensionOutdated(extVersion, _appUpdater.CurrentVersion);
+            if (IsBrowserAssistantOpen)
+                RefreshBrowserDiagnostics();
 
             var reportedCores = status?.Engine?.LogicalCores ?? status?.LogicalCores ?? 0;
             if (reportedCores > 0)
@@ -2114,6 +2212,359 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
 
         ArrowTheme = normalized;
+    }
+
+    [RelayCommand]
+    private void ToggleBrowserAssistant()
+    {
+        IsBrowserAssistantOpen = !IsBrowserAssistantOpen;
+        if (IsBrowserAssistantOpen)
+        {
+            RefreshBrowserOptionsAndDiagnostics();
+        }
+    }
+
+    [RelayCommand]
+    private void CloseBrowserAssistant()
+    {
+        IsBrowserAssistantOpen = false;
+    }
+
+    [RelayCommand]
+    private void UseDefaultBrowser()
+    {
+        var def = DetectedBrowsers.FirstOrDefault(b => b.Browser.IsDefault) ?? DetectedBrowsers.FirstOrDefault();
+        if (def != null)
+        {
+            SelectedBrowserOption = def;
+        }
+    }
+
+    [RelayCommand]
+    private void RefreshBrowserDiagnostics()
+    {
+        var browser = SelectedBrowserOption?.Browser;
+        var profile = SelectedProfileOption?.Profile;
+        var appVersion = _appUpdater.CurrentVersion;
+        var diag = _browserLauncher.InspectExtensionStatus(
+            browser,
+            profile,
+            _options.RepoRoot,
+            IsExtensionConnected,
+            ConnectedExtensionVersion,
+            appVersion);
+
+        SelectedExtensionsUrl = diag.ExtensionsUrl;
+
+        // Step 1: Folder & manifest.json
+        StepFolderOk = diag.FolderReady;
+        StepFolderText = diag.FolderReady
+            ? string.Format(L["ExtStepFolderOkFmt"], diag.LocalExtensionVersion ?? appVersion)
+            : L["ExtStepFolderMissing"];
+
+        var isIsolated = profile == null || profile.IsIsolatedKazakProfile;
+
+        // Step 2: Developer mode
+        if (isIsolated)
+        {
+            StepDevModeOk = true;
+            StepDevModeWarning = false;
+            StepDevModeText = L["ExtStepDevModeIsolated"];
+        }
+        else if (diag.DeveloperModeEnabled == true)
+        {
+            StepDevModeOk = true;
+            StepDevModeWarning = false;
+            StepDevModeText = L["ExtStepDevModeOn"];
+        }
+        else if (diag.DeveloperModeEnabled == false)
+        {
+            StepDevModeOk = false;
+            StepDevModeWarning = true;
+            StepDevModeText = string.Format(L["ExtStepDevModeOffFmt"], diag.ExtensionsUrl);
+        }
+        else
+        {
+            StepDevModeOk = false;
+            StepDevModeWarning = false;
+            StepDevModeText = string.Format(L["ExtStepDevModeUnknownFmt"], diag.ExtensionsUrl);
+        }
+
+        // Step 3: Installed in profile
+        if (isIsolated)
+        {
+            StepInstalledOk = true;
+            StepInstalledWarning = false;
+            StepInstalledText = L["ExtStepInstalledIsolated"];
+        }
+        else if (diag.ExtensionInstalledInProfile == true)
+        {
+            StepInstalledOk = true;
+            StepInstalledWarning = false;
+            StepInstalledText = L["ExtStepInstalledOk"];
+        }
+        else if (diag.ExtensionInstalledInProfile == false)
+        {
+            StepInstalledOk = false;
+            StepInstalledWarning = true;
+            StepInstalledText = string.Format(L["ExtStepInstalledMissingFmt"], diag.ExtensionsUrl);
+        }
+        else
+        {
+            StepInstalledOk = false;
+            StepInstalledWarning = false;
+            StepInstalledText = L["ExtStepInstalledUnknown"];
+        }
+
+        // Step 4: Version currency
+        var reportedVersion = !string.IsNullOrWhiteSpace(diag.LiveExtensionVersion)
+            ? diag.LiveExtensionVersion
+            : diag.InstalledExtensionVersion;
+
+        if (diag.IsOutdated && !string.IsNullOrWhiteSpace(reportedVersion))
+        {
+            StepVersionOk = false;
+            StepVersionWarning = true;
+            StepVersionText = string.Format(L["ExtStepVersionOutdatedFmt"], reportedVersion, appVersion);
+        }
+        else if (!string.IsNullOrWhiteSpace(reportedVersion))
+        {
+            StepVersionOk = true;
+            StepVersionWarning = false;
+            StepVersionText = string.Format(L["ExtStepVersionOkFmt"], reportedVersion);
+        }
+        else
+        {
+            StepVersionOk = false;
+            StepVersionWarning = false;
+            StepVersionText = L["ExtStepVersionUnknown"];
+        }
+
+        // Step 5: Live connection
+        StepConnectedOk = diag.IsConnectedLive;
+        StepConnectedText = diag.IsConnectedLive
+            ? L["ExtStepConnectedOk"]
+            : L["ExtStepConnectedWaiting"];
+
+        // Overall summary
+        HasDiagnosticWarning = diag.SummaryIssueKey is "folder_missing" or "dev_mode_off" or "not_installed" or "outdated";
+        DiagnosticSummaryText = diag.SummaryIssueKey switch
+        {
+            "connected" => L["ExtDiagSummaryConnected"],
+            "folder_missing" => L["ExtDiagSummaryFolderMissing"],
+            "dev_mode_off" => L["ExtDiagSummaryDevModeOff"],
+            "not_installed" => L["ExtDiagSummaryNotInstalled"],
+            "outdated" => L["ExtDiagSummaryOutdated"],
+            _ => L["ExtDiagSummaryWaiting"]
+        };
+    }
+
+    private void RefreshBrowserOptionsAndDiagnostics()
+    {
+        var prevBrowserPath = SelectedBrowserOption?.Browser.ExecutablePath;
+        var prevProfileId = SelectedProfileOption?.Profile.Id;
+
+        _isSyncingBrowserOptions = true;
+        try
+        {
+            var browsers = _browserLauncher.DetectAllBrowsers();
+            DetectedBrowsers.Clear();
+            foreach (var b in browsers)
+            {
+                var label = b.IsDefault
+                    ? $"{b.Name} ({L["BrowserAssistantDefaultTag"]})"
+                    : b.Name;
+                DetectedBrowsers.Add(new BrowserOptionItem(b, label));
+            }
+
+            HasDetectedBrowsers = DetectedBrowsers.Count > 0;
+            var defaultItem = DetectedBrowsers.FirstOrDefault(x => x.Browser.IsDefault)
+                ?? DetectedBrowsers.FirstOrDefault();
+            HasDefaultBrowserCandidate = DetectedBrowsers.Any(x => x.Browser.IsDefault);
+
+            if (defaultItem != null)
+            {
+                DefaultBrowserBannerText = $"{L["BrowserAssistantDefaultPrefix"]} {defaultItem.Browser.Name}";
+            }
+            else
+            {
+                DefaultBrowserBannerText = L["BrowserAssistantNoBrowser"];
+            }
+
+            var keepBrowser = prevBrowserPath != null
+                ? DetectedBrowsers.FirstOrDefault(x => string.Equals(x.Browser.ExecutablePath, prevBrowserPath, StringComparison.OrdinalIgnoreCase))
+                : null;
+            SelectedBrowserOption = keepBrowser ?? defaultItem;
+            SelectedExtensionsUrl = SelectedBrowserOption?.Browser.ExtensionsUrl ?? "chrome://extensions/";
+
+            LoadProfilesForBrowser(SelectedBrowserOption?.Browser, prevProfileId);
+        }
+        finally
+        {
+            _isSyncingBrowserOptions = false;
+        }
+
+        RefreshBrowserDiagnostics();
+    }
+
+    private void LoadProfilesForBrowser(DetectedBrowser? browser, string? preferredProfileId = null)
+    {
+        var prevSync = _isSyncingBrowserOptions;
+        _isSyncingBrowserOptions = true;
+        try
+        {
+            DetectedProfiles.Clear();
+            var profiles = _browserLauncher.DetectProfiles(browser);
+            foreach (var p in profiles)
+            {
+                var label = p.IsIsolatedKazakProfile
+                    ? L["BrowserAssistantIsolatedProfile"]
+                    : p.DisplayName;
+                DetectedProfiles.Add(new BrowserProfileOptionItem(p, label));
+            }
+
+            var match = preferredProfileId != null
+                ? DetectedProfiles.FirstOrDefault(x => string.Equals(x.Profile.Id, preferredProfileId, StringComparison.OrdinalIgnoreCase))
+                : null;
+            SelectedProfileOption = match ?? DetectedProfiles.FirstOrDefault();
+        }
+        finally
+        {
+            _isSyncingBrowserOptions = prevSync;
+        }
+    }
+
+    [RelayCommand]
+    private async Task LaunchSelectedBrowserAsync()
+    {
+        if (_disposed)
+            return;
+
+        if (Interlocked.CompareExchange(ref _browserLaunchInFlight, 1, 0) != 0)
+            return;
+
+        var chosenBrowser = SelectedBrowserOption?.Browser;
+        var chosenProfile = SelectedProfileOption?.Profile;
+
+        if (chosenBrowser == null)
+        {
+            await LaunchKazakBrowserAsync().ConfigureAwait(false);
+            return;
+        }
+
+        _marshalToUi(() =>
+        {
+            IsLaunchingBrowser = true;
+            HasBrowserLaunchStatusMessage = false;
+            BrowserLaunchStatusMessage = null;
+            IsBrowserLaunchError = false;
+            OnPropertyChanged(nameof(LaunchBrowserButtonText));
+            OnPropertyChanged(nameof(CanLaunchKazakBrowser));
+        });
+
+        try
+        {
+            var result = await Task.Run(() => _browserLauncher.LaunchBrowser(chosenBrowser, chosenProfile, _options.RepoRoot)).ConfigureAwait(false);
+            _marshalToUi(() =>
+            {
+                if (result.Success)
+                {
+                    IsBrowserLaunchError = false;
+                    var msg = result.UsedIsolatedProfile
+                        ? L["BrowserLaunchSuccessNotice"]
+                        : L["BrowserLaunchUserProfileSuccessNotice"];
+                    BrowserLaunchStatusMessage = string.IsNullOrWhiteSpace(result.BrowserName)
+                        ? msg
+                        : $"{result.BrowserName} — {msg}";
+                    HasBrowserLaunchStatusMessage = true;
+                }
+                else
+                {
+                    IsBrowserLaunchError = true;
+                    BrowserLaunchStatusMessage = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                        ? L["BrowserLaunchFailedNotice"]
+                        : result.ErrorMessage;
+                    HasBrowserLaunchStatusMessage = true;
+                }
+                RefreshBrowserDiagnostics();
+            });
+        }
+        catch (Exception ex)
+        {
+            _marshalToUi(() =>
+            {
+                IsBrowserLaunchError = true;
+                BrowserLaunchStatusMessage = ex.Message;
+                HasBrowserLaunchStatusMessage = true;
+            });
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _browserLaunchInFlight, 0);
+            _marshalToUi(() =>
+            {
+                IsLaunchingBrowser = false;
+                OnPropertyChanged(nameof(LaunchBrowserButtonText));
+                OnPropertyChanged(nameof(CanLaunchKazakBrowser));
+            });
+        }
+    }
+
+    [RelayCommand]
+    private async Task ManualSetupExtensionAsync()
+    {
+        var extDir = _browserLauncher.ResolveExtensionDirectory(_options.RepoRoot)
+            ?? ResolveExtensionFolderPath(_options.RepoRoot);
+        var urlToCopy = SelectedExtensionsUrl;
+
+        if (!string.IsNullOrWhiteSpace(extDir))
+        {
+            try
+            {
+                _openFolder(extDir);
+            }
+            catch (Exception ex)
+            {
+                _marshalToUi(() =>
+                {
+                    IsBrowserLaunchError = true;
+                    BrowserLaunchStatusMessage = ex.Message;
+                    HasBrowserLaunchStatusMessage = true;
+                });
+                return;
+            }
+        }
+        else
+        {
+            _marshalToUi(() =>
+            {
+                IsBrowserLaunchError = true;
+                BrowserLaunchStatusMessage = L["ExtensionFolderMissingNotice"];
+                HasBrowserLaunchStatusMessage = true;
+            });
+            return;
+        }
+
+        try
+        {
+            await _copyToClipboard(urlToCopy).ConfigureAwait(false);
+            _marshalToUi(() =>
+            {
+                IsBrowserLaunchError = false;
+                BrowserLaunchStatusMessage = string.Format(L["BrowserAssistantCopiedUrlFmt"], urlToCopy);
+                HasBrowserLaunchStatusMessage = true;
+                RefreshBrowserDiagnostics();
+            });
+        }
+        catch (Exception ex)
+        {
+            _marshalToUi(() =>
+            {
+                IsBrowserLaunchError = true;
+                BrowserLaunchStatusMessage = ex.Message;
+                HasBrowserLaunchStatusMessage = true;
+            });
+        }
     }
 
     [RelayCommand]
@@ -3121,6 +3572,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(EvalAdvantageLabel));
         OnPropertyChanged(nameof(LaunchBrowserButtonText));
         OnPropertyChanged(nameof(LiveSyncModeTooltip));
+        if (IsBrowserAssistantOpen)
+        {
+            RefreshBrowserOptionsAndDiagnostics();
+        }
     }
 
     private void NotifyPolicyInteractivityProperties()

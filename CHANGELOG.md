@@ -5,6 +5,18 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-12-27
+
+### Added
+- **Interactive Browser & Extension Setup Assistant (`Kazak.Desktop`)**:
+  - Automatically detects the OS default Chromium browser (`UserChoice` ProgId on Windows: Chrome, Edge, Brave, Cốc Cốc, Vivaldi, Opera) and prompts the user to use the default browser or pick any installed Chromium browser.
+  - Lists real browser profiles read-only from `Local State` (`profile.info_cache`) alongside kazak's isolated auto-preloaded profile, plus a 1-click **Manual Setup (Open Folder)** action copying that browser's exact extensions URL (`chrome://extensions/`, `edge://extensions/`, `brave://extensions/`, `coccoc://extensions/`, ...).
+  - Live 5-step **Connection Steps Checklist** inspecting `manifest.json`, `Preferences`, and `Secure Preferences` read-only to identify exact missing steps: folder missing, **Developer mode OFF**, **extension not added**, **outdated extension version**, or waiting for a Chess.com/Lichess tab — with a **Re-check** button.
+
+### Fixed
+- Corrected status dot brush keys (`StatusOnlineBrush`, `StatusWarningBrush`, `StatusOfflineBrush`) and mutually-exclusive visibility conditions in the Browser & Extension checklist so green/amber/red/gray indicators render accurately in Dark and Light themes.
+- Updated `BrowserLauncherServiceTests` (+4 tests for default browser, profile discovery, real-profile launch, and 6-state diagnostics; **622/622** total automated checks passing).
+
 ## [2.0.0] - 2026-12-26
 
 ### Added

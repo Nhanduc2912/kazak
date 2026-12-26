@@ -3,7 +3,7 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v2.0.0` (`dev/v2.0.0`)
+- **Current Release**: `v2.0.1` (`main`)
 - **Download Page**: `https://nhanduc2912.github.io/kazak/`
 - **Planning & QA Docs**:
   - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
@@ -58,6 +58,10 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 ### v1.5.1 — Smart Update Button Visibility
 - Auto-hide bottom-right `Reset to update` button until a newer GitHub Release is detected.
 
+### v2.0.1 — Smart Browser & Extension Setup Assistant
+- [x] **Default Browser & Profile Picker**: Detects Windows default Chromium browser (`Chrome`, `Edge`, `Brave`, `Cốc Cốc`, `Vivaldi`, `Opera`), lists real browser profiles read-only from `Local State` alongside kazak's isolated auto-preloaded profile, and supports 1-click manual setup copying the selected browser's exact extensions URL.
+- [x] **Live 5-Step Link Diagnostics Checklist**: Read-only check of `manifest.json` and profile `Preferences`/`Secure Preferences` highlighting missing Developer mode, missing extension install, outdated version, or waiting Chess.com/Lichess tab, with **Re-check** button (**622/622** automated checks).
+
 ### v2.0.0 — 3-Tab Analysis Suite, Bullet 1' Mode, SQLite Archive & 1-Click Chrome Launcher
 - [x] **Bullet 1' Mode (`⚡ Cờ chớp 1'`)**: 18ms DOM observer + `MultiPV=1`, `80ms`, zero Hash flush, instant SVG redraw.
 - [x] **1-Click Hybrid Chrome Extension Launcher**: `--load-extension` in isolated `%LOCALAPPDATA%\kazak\browser-profile` + optional Chrome Web Store `HKCU` Registry hook in `installer/windows/kazak.iss`.
@@ -74,7 +78,7 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 
 - [x] Remove leftover `overlay-ui` mentions in `.github/ISSUE_TEMPLATE/bug_report.md` and `.github/pull_request_template.md`.
 - [x] Ship all `v1.5.0+` backlog items into `v2.0.0` (Threat Arrow, PGN Import/Export, Arrow Style & Opacity presets, Bilingual VI/EN openings, SignalR push client, Configurable backend port).
-- [ ] Merge `dev/v2.0.0` to `main` and publish `v2.0.0` release tag explicitly when approved:
+- [x] Merged `dev/v2.0.0` to `main` and published `v2.0.0` release tag & GitHub Pages (`1bb42b8`).
   ```powershell
   git push -u origin main --tags
   ```

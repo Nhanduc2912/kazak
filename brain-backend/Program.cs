@@ -122,7 +122,7 @@ app.MapHub<ChessHub>("/chessHub").RequireCors("SignalRPolicy");
 app.MapGet("/", () => Results.Ok(new
 {
     service = "Chess Brain Backend",
-    version = "2.0.0",
+    version = "2.0.1",
     status = "running",
     endpoints = new[]
     {

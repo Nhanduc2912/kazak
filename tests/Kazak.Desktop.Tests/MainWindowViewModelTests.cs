@@ -1305,10 +1305,25 @@ public sealed class MainWindowViewModelTests
         }
 
         public DetectedBrowser? DetectBrowser() => new("Google Chrome", "chrome.exe");
+        public DetectedBrowser? DetectDefaultBrowser() => new("Google Chrome", "chrome.exe", IsDefault: true);
+        public IReadOnlyList<DetectedBrowser> DetectAllBrowsers() => [new("Google Chrome", "chrome.exe", IsDefault: true)];
+        public IReadOnlyList<DetectedBrowserProfile> DetectProfiles(DetectedBrowser? browser) =>
+            [new(BrowserLauncherService.IsolatedProfileId, BrowserLauncherService.IsolatedProfileDisplayName, Path.GetTempPath(), IsIsolatedKazakProfile: true)];
+        public BrowserExtensionDiagnostics InspectExtensionStatus(
+            DetectedBrowser? browser,
+            DetectedBrowserProfile? profile,
+            string? appRoot,
+            bool isExtensionConnectedLive,
+            string? liveExtensionVersion,
+            string appVersion) =>
+            new(true, appVersion, true, true, appVersion, false, isExtensionConnectedLive, liveExtensionVersion,
+                isExtensionConnectedLive ? "connected" : "waiting_chess_tab", browser?.ExtensionsUrl ?? "chrome://extensions/");
         public string ResolveProfileDirectory() => Path.GetTempPath();
         public string? ResolveExtensionDirectory(string? appRoot = null) => appRoot;
         public System.Diagnostics.ProcessStartInfo BuildLaunchStartInfo(string browserPath, string profileDir, string extensionDir, string? startUrl = null) => new(browserPath);
+        public System.Diagnostics.ProcessStartInfo BuildUserProfileLaunchStartInfo(string browserPath, string profileId, string? startUrl = null) => new(browserPath);
         public BrowserLaunchResult LaunchIsolatedBrowser(string? appRoot = null, string? startUrl = null) => _onLaunch();
+        public BrowserLaunchResult LaunchBrowser(DetectedBrowser browser, DetectedBrowserProfile? profile = null, string? appRoot = null, string? startUrl = null) => _onLaunch();
         public bool IsExtensionOutdated(string? extensionVersion, string appVersion) =>
             !string.IsNullOrWhiteSpace(extensionVersion) && AppUpdaterService.IsNewerVersion(extensionVersion, appVersion);
         public bool TryOpenPlayerProfile(string? profileUrl) => true;

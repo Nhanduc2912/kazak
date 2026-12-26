@@ -886,13 +886,26 @@ public sealed class SavedGamesViewModelTests
         public List<string> OpenedProfileUrls { get; } = [];
 
         public DetectedBrowser? DetectBrowser() => null;
+        public DetectedBrowser? DetectDefaultBrowser() => null;
+        public IReadOnlyList<DetectedBrowser> DetectAllBrowsers() => [];
+        public IReadOnlyList<DetectedBrowserProfile> DetectProfiles(DetectedBrowser? browser) => [];
+        public BrowserExtensionDiagnostics InspectExtensionStatus(
+            DetectedBrowser? browser, DetectedBrowserProfile? profile, string? appRoot,
+            bool isExtensionConnectedLive, string? liveExtensionVersion, string appVersion)
+            => new(false, null, null, null, null, false, isExtensionConnectedLive, liveExtensionVersion, "folder_missing");
         public string ResolveProfileDirectory() => string.Empty;
         public string? ResolveExtensionDirectory(string? appRoot = null) => null;
 
         public ProcessStartInfo BuildLaunchStartInfo(string browserPath, string profileDir, string extensionDir, string? startUrl = null)
             => new(browserPath);
 
+        public ProcessStartInfo BuildUserProfileLaunchStartInfo(string browserPath, string profileId, string? startUrl = null)
+            => new(browserPath);
+
         public BrowserLaunchResult LaunchIsolatedBrowser(string? appRoot = null, string? startUrl = null)
+            => new(false);
+
+        public BrowserLaunchResult LaunchBrowser(DetectedBrowser browser, DetectedBrowserProfile? profile = null, string? appRoot = null, string? startUrl = null)
             => new(false);
 
         public bool IsExtensionOutdated(string? extensionVersion, string appVersion) => false;

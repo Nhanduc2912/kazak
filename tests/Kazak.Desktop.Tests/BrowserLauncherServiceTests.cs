@@ -27,7 +27,8 @@ public class BrowserLauncherServiceTests
         var svc = new BrowserLauncherService(
             getOsPlatform: () => OSPlatform.Windows,
             getEnvironmentVariable: env,
-            fileExists: p => existing.Contains(p));
+            fileExists: p => existing.Contains(p),
+            getDefaultBrowserProgId: () => null);
 
         var first = svc.DetectBrowser();
         Assert.NotNull(first);
@@ -314,5 +315,139 @@ public class BrowserLauncherServiceTests
         Assert.False(BrowserLauncherService.IsAllowedPlayerProfileUrl(unsafeUrl));
         Assert.False(svc.TryOpenPlayerProfile(unsafeUrl));
         Assert.False(openCalled);
+    }
+
+    [Fact]
+    public void DetectAllBrowsers_PlacesOsDefaultFirstAndIncludesCocCoc()
+    {
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            @"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+            @"C:\Program Files\CocCoc\Browser\Application\browser.exe"
+        };
+
+        var svc = new BrowserLauncherService(
+            getOsPlatform: () => OSPlatform.Windows,
+            getEnvironmentVariable: key => key switch
+            {
+                "ProgramFiles" => @"C:\Program Files",
+                "LOCALAPPDATA" => @"C:\Users\Tester\AppData\Local",
+                _ => null
+            },
+            fileExists: files.Contains,
+            getDefaultBrowserProgId: () => "BraveHTML");
+
+        var all = svc.DetectAllBrowsers();
+        Assert.Equal(3, all.Count);
+        Assert.Equal("Brave", all[0].Name);
+        Assert.True(all[0].IsDefault);
+        Assert.Equal("brave://extensions/", all[0].ExtensionsUrl);
+        Assert.Contains(all, b => b.Name == "Cốc Cốc" && b.ExtensionsUrl == "coccoc://extensions/");
+        Assert.Equal("Brave", svc.DetectDefaultBrowser()!.Name);
+    }
+
+    [Fact]
+    public void DetectProfiles_ReadsLocalStateAndIncludesIsolatedProfileFirst()
+    {
+        const string userData = @"C:\Users\Tester\AppData\Local\BraveSoftware\Brave-Browser\User Data";
+        const string localState = """
+            {
+              "profile": {
+                "info_cache": {
+                  "Default": { "name": "Personal" },
+                  "Profile 2": { "name": "Chess Work" }
+                }
+              }
+            }
+            """;
+
+        var svc = new BrowserLauncherService(
+            getOsPlatform: () => OSPlatform.Windows,
+            getEnvironmentVariable: key => key == "LOCALAPPDATA" ? @"C:\Users\Tester\AppData\Local" : null,
+            fileExists: p => p.Equals($@"{userData}\Local State", StringComparison.OrdinalIgnoreCase),
+            readAllText: p => p.Equals($@"{userData}\Local State", StringComparison.OrdinalIgnoreCase) ? localState : null);
+
+        var browser = new DetectedBrowser("Brave", "brave.exe", IsDefault: true, "brave://extensions/", userData);
+        var profiles = svc.DetectProfiles(browser);
+
+        Assert.Equal(3, profiles.Count);
+        Assert.True(profiles[0].IsIsolatedKazakProfile);
+        Assert.Equal("Default", profiles[1].Id);
+        Assert.Equal("Personal (Default)", profiles[1].DisplayName);
+        Assert.False(profiles[1].IsIsolatedKazakProfile);
+        Assert.Equal("Profile 2", profiles[2].Id);
+        Assert.Equal("Chess Work (Profile 2)", profiles[2].DisplayName);
+    }
+
+    [Fact]
+    public void LaunchBrowser_RealUserProfile_UsesProfileDirectoryWithoutLoadExtension()
+    {
+        ProcessStartInfo? captured = null;
+        var svc = new BrowserLauncherService(
+            fileExists: _ => false,
+            startProcess: psi =>
+            {
+                captured = psi;
+                return true;
+            });
+
+        var browser = new DetectedBrowser("Brave", @"C:\brave.exe", true, "brave://extensions/");
+        var profile = new DetectedBrowserProfile("Profile 2", "Chess Work", @"C:\User Data\Profile 2", IsIsolatedKazakProfile: false);
+
+        var result = svc.LaunchBrowser(browser, profile, appRoot: @"C:\kazak");
+        Assert.True(result.Success);
+        Assert.False(result.UsedIsolatedProfile);
+        Assert.NotNull(captured);
+        Assert.Contains("--profile-directory=\"Profile 2\"", captured!.Arguments);
+        Assert.DoesNotContain("--load-extension", captured.Arguments);
+        Assert.DoesNotContain("--user-data-dir", captured.Arguments);
+    }
+
+    [Fact]
+    public void InspectExtensionStatus_ReportsDevModeOffNotInstalledOutdatedAndConnected()
+    {
+        const string manifestPath = @"C:\kazak\chrome-extension\manifest.json";
+        const string profileDir = @"C:\User Data\Default";
+        const string prefsPath = @"C:\User Data\Default\Preferences";
+
+        string currentPrefs = """{ "extensions": { "ui": { "developer_mode": false }, "settings": {} } }""";
+        var svc = new BrowserLauncherService(
+            fileExists: p => p.Equals(manifestPath, StringComparison.OrdinalIgnoreCase) ||
+                             p.Equals(prefsPath, StringComparison.OrdinalIgnoreCase),
+            readAllText: p => p.Equals(manifestPath, StringComparison.OrdinalIgnoreCase)
+                ? """{ "name": "kazak", "version": "2.0.0" }"""
+                : currentPrefs);
+
+        var browser = new DetectedBrowser("Brave", "brave.exe", true, "brave://extensions/", @"C:\User Data");
+        var profile = new DetectedBrowserProfile("Default", "Default", profileDir, IsIsolatedKazakProfile: false);
+
+        // 1. Developer mode OFF
+        var d1 = svc.InspectExtensionStatus(browser, profile, @"C:\kazak", false, null, "2.0.0");
+        Assert.True(d1.FolderReady);
+        Assert.False(d1.DeveloperModeEnabled);
+        Assert.Equal("dev_mode_off", d1.SummaryIssueKey);
+
+        // 2. Developer mode ON, not installed yet
+        currentPrefs = """{ "extensions": { "ui": { "developer_mode": true }, "settings": {} } }""";
+        var d2 = svc.InspectExtensionStatus(browser, profile, @"C:\kazak", false, null, "2.0.0");
+        Assert.True(d2.DeveloperModeEnabled);
+        Assert.False(d2.ExtensionInstalledInProfile);
+        Assert.Equal("not_installed", d2.SummaryIssueKey);
+
+        // 3. Installed with older version (1.5.1 < 2.0.0)
+        currentPrefs = """
+            { "extensions": { "ui": { "developer_mode": true }, "settings": { "abc": { "path": "C:\\kazak\\chrome-extension", "manifest": { "name": "kazak", "version": "1.5.1" } } } } }
+            """;
+        var d3 = svc.InspectExtensionStatus(browser, profile, @"C:\kazak", false, null, "2.0.0");
+        Assert.True(d3.ExtensionInstalledInProfile);
+        Assert.True(d3.IsOutdated);
+        Assert.Equal("outdated", d3.SummaryIssueKey);
+
+        // 4. Installed current version and live connected
+        var d4 = svc.InspectExtensionStatus(browser, profile, @"C:\kazak", true, "2.0.0", "2.0.0");
+        Assert.False(d4.IsOutdated);
+        Assert.True(d4.IsConnectedLive);
+        Assert.Equal("connected", d4.SummaryIssueKey);
     }
 }

@@ -215,13 +215,14 @@
             </Button>
           </Grid>
 
-          <!-- 1-Click Chrome Launcher with Preloaded kazak Extension -->
+          <!-- 1-Click Browser & Extension Setup Assistant Trigger -->
           <StackPanel Spacing="6">
             <Button Classes="toolbar-btn"
+                    Classes.active="{Binding IsBrowserAssistantOpen}"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
                     IsEnabled="{Binding CanLaunchKazakBrowser}"
-                    Command="{Binding LaunchKazakBrowserCommand}"
+                    Command="{Binding ToggleBrowserAssistantCommand}"
                     ToolTip.Tip="{Binding L[LaunchKazakBrowserTooltip]}"
                     AutomationProperties.Name="{Binding LaunchBrowserButtonText}">
               <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
@@ -234,6 +235,214 @@
                            VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+
+            <!-- Inline Browser Picker, Profile Picker, Manual Setup & Live Diagnostics Checklist -->
+            <Border IsVisible="{Binding IsBrowserAssistantOpen}"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="11">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding L[BrowserAssistantTitle]}"
+                             FontSize="12"
+                             FontWeight="SemiBold"
+                             VerticalAlignment="Center" />
+                  <Button Grid.Column="1"
+                          Classes="pill"
+                          Padding="7,2"
+                          FontSize="10.5"
+                          Command="{Binding CloseBrowserAssistantCommand}"
+                          Content="{Binding L[BrowserAssistantCloseBtn]}" />
+                </Grid>
+
+                <!-- Default browser detection banner -->
+                <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Padding="8,5">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding DefaultBrowserBannerText}"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource SecondaryTextBrush}" />
+                    <Button Grid.Column="1"
+                            IsVisible="{Binding HasDefaultBrowserCandidate}"
+                            Classes="pill"
+                            Padding="7,2"
+                            FontSize="10.5"
+                            Command="{Binding UseDefaultBrowserCommand}"
+                            Content="{Binding L[BrowserAssistantUseDefault]}" />
+                  </Grid>
+                </Border>
+
+                <!-- Browser & Profile Pickers -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding HasDetectedBrowsers}">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Text="{Binding L[BrowserAssistantSelectBrowser]}"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <ComboBox ItemsSource="{Binding DetectedBrowsers}"
+                              SelectedItem="{Binding SelectedBrowserOption}"
+                              HorizontalAlignment="Stretch"
+                              FontSize="11">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+BrowserOptionItem">
+                          <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="{Binding L[BrowserAssistantSelectProfile]}"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <ComboBox ItemsSource="{Binding DetectedProfiles}"
+                              SelectedItem="{Binding SelectedProfileOption}"
+                              HorizontalAlignment="Stretch"
+                              FontSize="11">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel+BrowserProfileOptionItem">
+                          <TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+                </Grid>
+
+                <!-- Primary Action Row: Open Selected / Manual Folder / Re-check -->
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                  <Button Grid.Column="0"
+                          Classes="primary"
+                          Padding="8,5"
+                          FontSize="11"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center"
+                          IsEnabled="{Binding CanLaunchKazakBrowser}"
+                          Command="{Binding LaunchSelectedBrowserCommand}"
+                          Content="{Binding L[BrowserAssistantLaunchBtn]}" />
+                  <Button Grid.Column="1"
+                          Classes="pill"
+                          Padding="8,5"
+                          FontSize="11"
+                          Command="{Binding ManualSetupExtensionCommand}"
+                          Content="{Binding L[BrowserAssistantManualBtn]}" />
+                  <Button Grid.Column="2"
+                          Classes="pill"
+                          Padding="8,5"
+                          FontSize="11"
+                          Command="{Binding RefreshBrowserDiagnosticsCommand}"
+                          Content="{Binding L[BrowserAssistantRecheckBtn]}" />
+                </Grid>
+
+                <!-- Live Step-by-Step Link Diagnostics Checklist -->
+                <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="9,7">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding L[BrowserAssistantChecklistTitle]}"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SecondaryTextBrush}" />
+
+                    <Grid ColumnDefinitions="14,*" ColumnSpacing="6">
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusOnlineBrush}" IsVisible="{Binding StepFolderOk}" />
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusOfflineBrush}" IsVisible="{Binding !StepFolderOk}" />
+                      <TextBlock Grid.Column="1" Text="{Binding StepFolderText}" FontSize="10.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="14,*" ColumnSpacing="6">
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusOnlineBrush}" IsVisible="{Binding StepDevModeOk}" />
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusWarningBrush}" IsVisible="{Binding StepDevModeWarning}" />
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource MutedTextBrush}">
+                        <Ellipse.IsVisible>
+                          <MultiBinding Converter="{x:Static BoolConverters.And}">
+                            <Binding Path="!StepDevModeOk" />
+                            <Binding Path="!StepDevModeWarning" />
+                          </MultiBinding>
+                        </Ellipse.IsVisible>
+                      </Ellipse>
+                      <TextBlock Grid.Column="1" Text="{Binding StepDevModeText}" FontSize="10.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="14,*" ColumnSpacing="6">
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusOnlineBrush}" IsVisible="{Binding StepInstalledOk}" />
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusWarningBrush}" IsVisible="{Binding StepInstalledWarning}" />
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource MutedTextBrush}">
+                        <Ellipse.IsVisible>
+                          <MultiBinding Converter="{x:Static BoolConverters.And}">
+                            <Binding Path="!StepInstalledOk" />
+                            <Binding Path="!StepInstalledWarning" />
+                          </MultiBinding>
+                        </Ellipse.IsVisible>
+                      </Ellipse>
+                      <TextBlock Grid.Column="1" Text="{Binding StepInstalledText}" FontSize="10.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="14,*" ColumnSpacing="6">
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusOnlineBrush}" IsVisible="{Binding StepVersionOk}" />
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusWarningBrush}" IsVisible="{Binding StepVersionWarning}" />
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource MutedTextBrush}">
+                        <Ellipse.IsVisible>
+                          <MultiBinding Converter="{x:Static BoolConverters.And}">
+                            <Binding Path="!StepVersionOk" />
+                            <Binding Path="!StepVersionWarning" />
+                          </MultiBinding>
+                        </Ellipse.IsVisible>
+                      </Ellipse>
+                      <TextBlock Grid.Column="1" Text="{Binding StepVersionText}" FontSize="10.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="14,*" ColumnSpacing="6">
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource StatusOnlineBrush}" IsVisible="{Binding StepConnectedOk}" />
+                      <Ellipse Grid.Column="0" Width="7" Height="7" VerticalAlignment="Center"
+                               Fill="{DynamicResource MutedTextBrush}" IsVisible="{Binding !StepConnectedOk}" />
+                      <TextBlock Grid.Column="1" Text="{Binding StepConnectedText}" FontSize="10.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Grid>
+
+                    <TextBlock Text="{Binding DiagnosticSummaryText}"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Margin="0,3,0,0"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding HasDiagnosticWarning}"
+                               Foreground="{DynamicResource WarningTextBrush}" />
+                    <TextBlock Text="{Binding DiagnosticSummaryText}"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               Margin="0,3,0,0"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding !HasDiagnosticWarning}"
+                               Foreground="{DynamicResource StatusOnlineBrush}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
 
             <Border IsVisible="{Binding HasBrowserLaunchStatusMessage}"
                     Background="{DynamicResource SubtleSurfaceBrush}"

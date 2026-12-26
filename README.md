@@ -53,7 +53,7 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 - Chạy không tương tác / CI: `START_HERE.bat --non-interactive` (hoặc `CI=true`) mặc định vào **Lite** trừ khi truyền thêm `--app`.
 - Linux & macOS (`START_HERE.sh`) giữ luồng terminal-only gọn nhẹ.
 
-### Tính năng nổi bật của ứng dụng Desktop (v2.0.0)
+### Tính năng nổi bật của ứng dụng Desktop (v2.0.1)
 
 - **Kiến trúc 3 Tab (Live • Virtual Board • Saved Games Archive)**:
   - **Tab 1 — Live Analysis**: Đẩy dữ liệu thời gian thực qua **SignalR** (có fallback REST polling), trạng thái thu gọn thành pill **`● Sẵn sàng`** ở header, tùy chỉnh **Threat Arrow**, **Arrow Themes & Opacity**, cổng Backend tùy chỉnh và cơ chế bảo vệ chính sách cha-con `EffectiveAnalysisPolicy`.
