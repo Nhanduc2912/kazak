@@ -43,7 +43,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly Action<Action> _marshalToUi;
     private readonly Action<string>? _onThemeChanged;
     private readonly Action<string> _openFolder;
-    private readonly Func<string, Task> _copyToClipboard;
+    private Func<string, Task> _copyToClipboard;
     private readonly Action _requestAppShutdown;
     private readonly bool _autoCheckUpdatesOnStartup;
     private readonly SemaphoreSlim _settingsSaveLock = new(1, 1);
@@ -54,11 +54,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly TimeSpan _engineDebounceDelay;
     private readonly object _debounceGate = new();
     private readonly object _pollWakeGate = new();
+    private readonly object _reviewLoadGate = new();
 
     private CancellationTokenSource? _pollCts;
     private CancellationTokenSource? _pollWakeCts;
     private Task? _pollTask;
     private CancellationTokenSource? _engineDebounceCts;
+    private CancellationTokenSource? _reviewLoadCts;
     private readonly CancellationTokenSource _lifetimeCts = new();
     private CancellationTokenSource? _silentUpdateCts;
     private CancellationTokenSource? _updateCts;
@@ -67,6 +69,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private int _backendLifecycleInFlight;
     private int _backendPortApplyInFlight;
     private int _hubConnectInFlight;
+    private int _suppressAutoLoadReviewOnTabSwitch;
+    private int _savedGamesTabLoadInFlight;
+    private int _reviewAutoLoadInFlight;
     private UpdateCheckResult? _cachedUpdateCheck;
     private int _remoteSettingsSuppressDepth;
     private int _presetApplyDepth;
@@ -77,6 +82,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private int _pendingDebouncedSaves;
     private string _rawOpeningEco = string.Empty;
     private string _rawOpeningName = string.Empty;
+    private (bool ShowArrows, bool BestMoveOnly, bool BulletMode, bool ShowThreatArrow, string ArrowTheme, double ArrowOpacity, int? EngineDepth)? _lastPropagatedReviewSettings;
     private bool _disposed;
 
     private bool IsSuppressingLocalSettingsSync => Volatile.Read(ref _remoteSettingsSuppressDepth) > 0;
@@ -163,6 +169,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _isSignalRConnected = _hubClient?.IsConnected ?? false;
         _effectivePolicy = EffectiveAnalysisPolicy.Resolve(BuildSettingsSnapshot(), BoardInteractionMode.Live);
 
+        ReviewWorkspace = new GameReviewWorkspaceViewModel(
+            _apiClient,
+            _browserLauncher,
+            L,
+            hubClient: null,
+            settingsProvider: BuildSettingsSnapshot,
+            clipboardCopyAsync: text => _copyToClipboard(text),
+            uiDispatcher: _marshalToUi);
+
+        SavedGames = new SavedGamesViewModel(
+            _apiClient,
+            L,
+            _browserLauncher,
+            marshalToUi: _marshalToUi,
+            copyToClipboard: text => _copyToClipboard(text));
+
+        SavedGames.OpenGameRequested += OnSavedGameOpenRequested;
+
         _processManager.StateChanged += HandleProcessStateChanged;
         _processManager.OutputReceived += OnProcessOutputReceived;
         if (_hubClient != null)
@@ -170,6 +194,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _hubClient.AnalysisReceived += OnHubAnalysisReceived;
             _hubClient.SettingsReceived += OnHubSettingsReceived;
             _hubClient.ReviewSummaryReceived += OnHubReviewSummaryReceived;
+            _hubClient.BatchReviewProgressReceived += OnHubBatchReviewProgressReceived;
             _hubClient.ConnectionStateChanged += OnHubConnectionStateChanged;
         }
         L.PropertyChanged += (_, _) => RefreshLocalizedComputedProperties();
@@ -178,6 +203,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     public LocalizationService L { get; }
+    public GameReviewWorkspaceViewModel ReviewWorkspace { get; }
+    public SavedGamesViewModel SavedGames { get; }
+
+    /// <summary>
+    /// Allows the host window to wire Avalonia's TopLevel clipboard writer for PGN export and URL copy across all tabs.
+    /// </summary>
+    public void SetClipboardWriter(Func<string, Task>? clipboardWriter)
+    {
+        if (clipboardWriter != null)
+        {
+            _copyToClipboard = clipboardWriter;
+        }
+    }
     public long SettingsRevision => Interlocked.Read(ref _settingsRevision);
     public TimeSpan ActivePollInterval => IsSignalRConnected ? _connectedPollInterval : _fallbackPollInterval;
     public string LiveSyncModeTooltip => IsSignalRConnected ? L["LiveRealtimeTooltip"] : L["LivePollingTooltip"];
@@ -191,6 +229,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private WorkspaceTab _activeTab = WorkspaceTab.Live;
+
+    public WorkspaceTab SelectedTab
+    {
+        get => ActiveTab;
+        set => ActiveTab = value;
+    }
 
     [ObservableProperty]
     private object? _reviewBoardContent;
@@ -898,6 +942,212 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             ApplyReviewSummaries(summary, LastReview);
         });
+    }
+
+    private void OnHubBatchReviewProgressReceived(BatchReviewProgressDto progress)
+    {
+        if (_disposed || progress == null)
+            return;
+
+        _marshalToUi(() =>
+        {
+            if (_disposed)
+                return;
+
+            ReviewWorkspace.ApplyBatchReviewProgress(progress);
+            SavedGames.ApplyBatchReviewProgress(progress);
+        });
+    }
+
+    private void OnSavedGameOpenRequested(string gameId)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(gameId))
+            return;
+
+        _ = OpenGameInReviewAsync(gameId);
+    }
+
+    /// <summary>
+    /// Switches to Tab 2 (Review Board) and loads the requested archived game without dropping live state.
+    /// </summary>
+    public async Task OpenGameInReviewAsync(string gameId, CancellationToken cancellationToken = default)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(gameId))
+            return;
+
+        var trimmedId = gameId.Trim();
+        Interlocked.Increment(ref _suppressAutoLoadReviewOnTabSwitch);
+        try
+        {
+            _marshalToUi(() =>
+            {
+                if (!_disposed)
+                {
+                    ActiveTab = WorkspaceTab.ReviewBoard;
+                }
+            });
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _suppressAutoLoadReviewOnTabSwitch);
+        }
+
+        CancellationTokenSource requestCts;
+        lock (_reviewLoadGate)
+        {
+            CancelAndDisposeReviewLoadCtsLocked();
+            requestCts = cancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, cancellationToken)
+                : CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+            _reviewLoadCts = requestCts;
+        }
+
+        try
+        {
+            var detail = await _apiClient.GetArchivedGameDetailAsync(trimmedId, requestCts.Token).ConfigureAwait(false);
+            if (detail == null || requestCts.IsCancellationRequested || _disposed)
+                return;
+
+            _marshalToUi(() =>
+            {
+                if (!_disposed && !requestCts.IsCancellationRequested)
+                {
+                    ReviewWorkspace.LoadGame(detail);
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer open request or shutdown.
+        }
+        catch
+        {
+            // Keep review workspace responsive even if backend is transiently unreachable.
+        }
+        finally
+        {
+            lock (_reviewLoadGate)
+            {
+                if (ReferenceEquals(_reviewLoadCts, requestCts))
+                {
+                    _reviewLoadCts = null;
+                }
+            }
+
+            requestCts.Dispose();
+        }
+    }
+
+    private async Task TriggerSavedGamesRefreshOnTabActivatedAsync()
+    {
+        if (_disposed || SavedGames.IsLoading)
+            return;
+
+        if (Interlocked.CompareExchange(ref _savedGamesTabLoadInFlight, 1, 0) != 0)
+            return;
+
+        try
+        {
+            await SavedGames.LoadGamesAsync(_lifetimeCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown or superseded load.
+        }
+        catch
+        {
+            // SavedGamesViewModel surfaces any load error cleanly in its own state.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _savedGamesTabLoadInFlight, 0);
+        }
+    }
+
+    private async Task AutoLoadMostRecentGameIfEmptyAsync()
+    {
+        if (_disposed || ReviewWorkspace.HasLoadedGame)
+            return;
+
+        if (Interlocked.CompareExchange(ref _reviewAutoLoadInFlight, 1, 0) != 0)
+            return;
+
+        CancellationTokenSource requestCts;
+        lock (_reviewLoadGate)
+        {
+            if (_reviewLoadCts != null && !_reviewLoadCts.IsCancellationRequested)
+            {
+                Interlocked.Exchange(ref _reviewAutoLoadInFlight, 0);
+                return;
+            }
+
+            requestCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+            _reviewLoadCts = requestCts;
+        }
+
+        try
+        {
+            var recent = await _apiClient.GetArchivedGamesAsync(limit: 1, cancellationToken: requestCts.Token).ConfigureAwait(false);
+            if (_disposed || requestCts.IsCancellationRequested || ReviewWorkspace.HasLoadedGame)
+                return;
+
+            var latestId = recent?.FirstOrDefault()?.GameId;
+            if (string.IsNullOrWhiteSpace(latestId))
+                return;
+
+            var detail = await _apiClient.GetArchivedGameDetailAsync(latestId, requestCts.Token).ConfigureAwait(false);
+            if (detail == null || _disposed || requestCts.IsCancellationRequested || ReviewWorkspace.HasLoadedGame)
+                return;
+
+            _marshalToUi(() =>
+            {
+                if (!_disposed && !requestCts.IsCancellationRequested && !ReviewWorkspace.HasLoadedGame)
+                {
+                    ReviewWorkspace.LoadGame(detail);
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by explicit game selection or shutdown.
+        }
+        catch
+        {
+            // Keep clean empty/import-PGN state when archive is empty or backend is offline.
+        }
+        finally
+        {
+            lock (_reviewLoadGate)
+            {
+                if (ReferenceEquals(_reviewLoadCts, requestCts))
+                {
+                    _reviewLoadCts = null;
+                }
+            }
+
+            requestCts.Dispose();
+            Interlocked.Exchange(ref _reviewAutoLoadInFlight, 0);
+        }
+    }
+
+    private void CancelAndDisposeReviewLoadCtsLocked()
+    {
+        if (_reviewLoadCts == null)
+            return;
+
+        try
+        {
+            _reviewLoadCts.Cancel();
+        }
+        catch
+        {
+            // Ignore disposal races.
+        }
+        finally
+        {
+            _reviewLoadCts.Dispose();
+            _reviewLoadCts = null;
+        }
     }
 
     private void OnHubConnectionStateChanged(bool connected)
@@ -2315,9 +2565,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnActiveTabChanged(WorkspaceTab value)
     {
+        OnPropertyChanged(nameof(SelectedTab));
         OnPropertyChanged(nameof(IsLiveTab));
         OnPropertyChanged(nameof(IsReviewBoardTab));
         OnPropertyChanged(nameof(IsSavedGamesTab));
+
+        if (_disposed)
+            return;
+
+        if (value == WorkspaceTab.SavedGames)
+        {
+            _ = TriggerSavedGamesRefreshOnTabActivatedAsync();
+        }
+        else if (value == WorkspaceTab.ReviewBoard &&
+                 Volatile.Read(ref _suppressAutoLoadReviewOnTabSwitch) == 0 &&
+                 !ReviewWorkspace.HasLoadedGame)
+        {
+            _ = AutoLoadMostRecentGameIfEmptyAsync();
+        }
     }
 
     partial void OnReviewBoardContentChanged(object? value) =>
@@ -2682,8 +2947,24 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void RefreshEffectivePolicy()
     {
-        _effectivePolicy = EffectiveAnalysisPolicy.Resolve(BuildSettingsSnapshot(), BoardInteractionMode.Live);
+        var snapshot = BuildSettingsSnapshot();
+        _effectivePolicy = EffectiveAnalysisPolicy.Resolve(snapshot, BoardInteractionMode.Live);
         NotifyPolicyInteractivityProperties();
+
+        var reviewSettingsKey = (
+            snapshot.ShowArrows,
+            snapshot.BestMoveOnly,
+            snapshot.BulletMode,
+            snapshot.ShowThreatArrow,
+            snapshot.ArrowTheme,
+            snapshot.ArrowOpacity,
+            snapshot.EngineDepth);
+
+        if (_lastPropagatedReviewSettings != reviewSettingsKey)
+        {
+            _lastPropagatedReviewSettings = reviewSettingsKey;
+            ReviewWorkspace?.UpdateSettings(snapshot);
+        }
     }
 
     private string FormatSuspensionHint(ControlInteractivityState state)
@@ -3004,6 +3285,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
 
         _disposed = true;
+        SavedGames.OpenGameRequested -= OnSavedGameOpenRequested;
         _processManager.StateChanged -= HandleProcessStateChanged;
         _processManager.OutputReceived -= OnProcessOutputReceived;
         if (_hubClient != null)
@@ -3011,7 +3293,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _hubClient.AnalysisReceived -= OnHubAnalysisReceived;
             _hubClient.SettingsReceived -= OnHubSettingsReceived;
             _hubClient.ReviewSummaryReceived -= OnHubReviewSummaryReceived;
+            _hubClient.BatchReviewProgressReceived -= OnHubBatchReviewProgressReceived;
             _hubClient.ConnectionStateChanged -= OnHubConnectionStateChanged;
+        }
+
+        lock (_reviewLoadGate)
+        {
+            CancelAndDisposeReviewLoadCtsLocked();
         }
 
         CancelPendingDebounce();
@@ -3052,6 +3340,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _provisionLock.Dispose();
         _updateLock.Dispose();
         _lifetimeCts.Dispose();
+        ReviewWorkspace.Dispose();
+        SavedGames.Dispose();
         if (_ownsProvisioner && _stockfishProvisioner is IDisposable disposableProvisioner)
         {
             disposableProvisioner.Dispose();

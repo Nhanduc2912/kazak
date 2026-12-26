@@ -267,151 +267,160 @@ public sealed class ViewModelToggleFuzzTests
         for (var step = 0; step < 100; step++)
         {
             var action = rng.Next() % 17;
-            switch (action)
+            // Execute each step + its policy invariant assertions on the serialized UI gate
+            // (matching Avalonia's single-threaded UI dispatcher) so background PersistSettingsAsync
+            // completions cannot mutate properties mid-assertion.
+            lock (harness.UiGate)
             {
-                case 0:
-                    vm.ToggleBulletModeCommand.Execute(null);
-                    break;
-                case 1:
-                    vm.ShowArrows = !vm.ShowArrows;
-                    break;
-                case 2:
-                    vm.BestMoveOnly = !vm.BestMoveOnly;
-                    break;
-                case 3:
-                    vm.ShowThreatArrow = !vm.ShowThreatArrow;
-                    break;
-                case 4:
-                    vm.BrilliantMode = !vm.BrilliantMode;
-                    break;
-                case 5:
-                    vm.CompactHint = !vm.CompactHint;
-                    break;
-                case 6:
-                    vm.DebugLog = !vm.DebugLog;
-                    break;
-                case 7:
-                    vm.SelectSkillProfileCommand.Execute(skillProfiles[rng.Next() % (uint)skillProfiles.Length]);
-                    break;
-                case 8:
-                    vm.SelectEnginePresetCommand.Execute(presets[rng.Next() % (uint)presets.Length]);
-                    break;
-                case 9:
-                    vm.SelectArrowThemeCommand.Execute(arrowThemes[rng.Next() % (uint)arrowThemes.Length]);
-                    break;
-                case 10:
-                    vm.ArrowOpacityPercent = 40 + (int)(rng.Next() % 61);
-                    break;
-                case 11:
-                    vm.EngineLimitStrength = !vm.EngineLimitStrength;
-                    vm.EngineUciElo = 1320 + (int)(rng.Next() % 1871);
-                    vm.EngineSkillLevel = (int)(rng.Next() % 21);
-                    break;
-                case 12:
-                    vm.ToggleLanguageCommand.Execute(null);
-                    break;
-                case 13:
-                    vm.ToggleThemeCommand.Execute(null);
-                    break;
-                case 14:
+                switch (action)
                 {
-                    // Tab switch MUST NOT drop SignalR, reset live analysis, or mutate settings revision.
-                    var revBeforeTab = vm.SettingsRevision;
-                    var connectedBeforeTab = vm.IsSignalRConnected;
-                    var nextTab = tabs[rng.Next() % (uint)tabs.Length];
-                    vm.SelectWorkspaceTabCommand.Execute(nextTab);
-                    Assert.Equal(nextTab, vm.ActiveTab);
-                    Assert.Equal(revBeforeTab, vm.SettingsRevision);
-                    Assert.Equal(connectedBeforeTab, vm.IsSignalRConnected);
-                    Assert.True(vm.HasAnalysis);
-                    break;
-                }
-                case 15:
-                {
-                    // Interleaved SignalR echo MUST NEVER increment revision or cause an echo loop.
-                    var revBeforeEcho = vm.SettingsRevision;
-                    var echo = vm.BuildSettingsSnapshot();
-                    harness.Hub.EmitSettings(echo);
-                    Assert.Equal(revBeforeEcho, vm.SettingsRevision);
-                    break;
-                }
-                case 16:
-                {
-                    // Interleaved SignalR live analysis push & connection jitter.
-                    harness.Hub.SetConnected((step % 3) != 0);
-                    harness.Hub.EmitAnalysis(new AnalysisResult
+                    case 0:
+                        vm.ToggleBulletModeCommand.Execute(null);
+                        break;
+                    case 1:
+                        vm.ShowArrows = !vm.ShowArrows;
+                        break;
+                    case 2:
+                        vm.BestMoveOnly = !vm.BestMoveOnly;
+                        break;
+                    case 3:
+                        vm.ShowThreatArrow = !vm.ShowThreatArrow;
+                        break;
+                    case 4:
+                        vm.BrilliantMode = !vm.BrilliantMode;
+                        break;
+                    case 5:
+                        vm.CompactHint = !vm.CompactHint;
+                        break;
+                    case 6:
+                        vm.DebugLog = !vm.DebugLog;
+                        break;
+                    case 7:
+                        vm.SelectSkillProfileCommand.Execute(skillProfiles[rng.Next() % (uint)skillProfiles.Length]);
+                        break;
+                    case 8:
+                        vm.SelectEnginePresetCommand.Execute(presets[rng.Next() % (uint)presets.Length]);
+                        break;
+                    case 9:
+                        vm.SelectArrowThemeCommand.Execute(arrowThemes[rng.Next() % (uint)arrowThemes.Length]);
+                        break;
+                    case 10:
+                        vm.ArrowOpacityPercent = 40 + (int)(rng.Next() % 61);
+                        break;
+                    case 11:
+                        vm.EngineLimitStrength = !vm.EngineLimitStrength;
+                        vm.EngineUciElo = 1320 + (int)(rng.Next() % 1871);
+                        vm.EngineSkillLevel = (int)(rng.Next() % 21);
+                        break;
+                    case 12:
+                        vm.ToggleLanguageCommand.Execute(null);
+                        break;
+                    case 13:
+                        vm.ToggleThemeCommand.Execute(null);
+                        break;
+                    case 14:
                     {
-                        Fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
-                        Evaluation = 20 + (step % 50),
-                        Classification = "Best",
-                        ThreatMove = "g8f6",
-                        BestMoves = [new MoveInfo { Move = "g8f6", San = "Nf6", Score = -20, Depth = 15 }],
-                        Opening = new OpeningInfo { Eco = "C50", Name = "Italian Game", IsBookPosition = true, MatchedPly = 5 }
-                    });
-                    break;
+                        // Tab switch MUST NOT drop SignalR, reset live analysis, or mutate settings revision.
+                        var revBeforeTab = vm.SettingsRevision;
+                        var connectedBeforeTab = vm.IsSignalRConnected;
+                        var nextTab = tabs[rng.Next() % (uint)tabs.Length];
+                        vm.SelectWorkspaceTabCommand.Execute(nextTab);
+                        Assert.Equal(nextTab, vm.ActiveTab);
+                        Assert.Equal(revBeforeTab, vm.SettingsRevision);
+                        Assert.Equal(connectedBeforeTab, vm.IsSignalRConnected);
+                        Assert.True(vm.HasAnalysis);
+                        break;
+                    }
+                    case 15:
+                    {
+                        // Interleaved SignalR echo MUST NEVER increment revision or cause an echo loop.
+                        var revBeforeEcho = vm.SettingsRevision;
+                        var echo = vm.BuildSettingsSnapshot();
+                        harness.Hub.EmitSettings(echo);
+                        Assert.Equal(revBeforeEcho, vm.SettingsRevision);
+                        break;
+                    }
+                    case 16:
+                    {
+                        // Interleaved SignalR live analysis push & connection jitter.
+                        harness.Hub.SetConnected((step % 3) != 0);
+                        harness.Hub.EmitAnalysis(new AnalysisResult
+                        {
+                            Fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+                            Evaluation = 20 + (step % 50),
+                            Classification = "Best",
+                            ThreatMove = "g8f6",
+                            BestMoves = [new MoveInfo { Move = "g8f6", San = "Nf6", Score = -20, Depth = 15 }],
+                            Opening = new OpeningInfo { Eco = "C50", Name = "Italian Game", IsBookPosition = true, MatchedPly = 5 }
+                        });
+                        break;
+                    }
                 }
-            }
 
-            // Invariant check at every single step: ViewModel's EffectivePolicy matches pure policy resolution 1:1.
-            var expectedPolicy = EffectiveAnalysisPolicy.Resolve(vm.BuildSettingsSnapshot(), BoardInteractionMode.Live);
-            Assert.Equal(expectedPolicy.BrilliantModeControl.IsInteractive, vm.IsBrilliantInteractive);
-            Assert.Equal(expectedPolicy.BestMoveOnlyControl.IsInteractive, vm.IsBestMoveOnlyInteractive);
-            Assert.Equal(expectedPolicy.ShowThreatArrowControl.IsInteractive, vm.IsThreatArrowInteractive);
-            Assert.Equal(expectedPolicy.ArrowThemeControl.IsInteractive, vm.IsArrowThemeInteractive);
-            Assert.Equal(expectedPolicy.ArrowOpacityControl.IsInteractive, vm.IsArrowOpacityInteractive);
-            Assert.Equal(expectedPolicy.EnginePresetControl.IsInteractive, vm.IsEnginePresetInteractive);
-            Assert.Equal(expectedPolicy.EngineDepthControl.IsInteractive, vm.IsEngineDepthInteractive);
-            Assert.Equal(expectedPolicy.EngineMoveTimeControl.IsInteractive, vm.IsEngineMoveTimeInteractive);
-            Assert.Equal(expectedPolicy.EngineMultiPvControl.IsInteractive, vm.IsEngineMultiPvInteractive);
-            Assert.Equal(expectedPolicy.EngineLimitStrengthControl.IsInteractive, vm.IsEngineLimitStrengthInteractive);
-            Assert.Equal(expectedPolicy.EngineUciEloControl.IsInteractive, vm.IsEngineUciEloInteractive);
-            Assert.Equal(expectedPolicy.EngineSkillLevelControl.IsInteractive, vm.IsEngineSkillLevelInteractive);
+                // Invariant check at every single step: ViewModel's EffectivePolicy matches pure policy resolution 1:1.
+                var expectedPolicy = EffectiveAnalysisPolicy.Resolve(vm.BuildSettingsSnapshot(), BoardInteractionMode.Live);
+                Assert.Equal(expectedPolicy.BrilliantModeControl.IsInteractive, vm.IsBrilliantInteractive);
+                Assert.Equal(expectedPolicy.BestMoveOnlyControl.IsInteractive, vm.IsBestMoveOnlyInteractive);
+                Assert.Equal(expectedPolicy.ShowThreatArrowControl.IsInteractive, vm.IsThreatArrowInteractive);
+                Assert.Equal(expectedPolicy.ArrowThemeControl.IsInteractive, vm.IsArrowThemeInteractive);
+                Assert.Equal(expectedPolicy.ArrowOpacityControl.IsInteractive, vm.IsArrowOpacityInteractive);
+                Assert.Equal(expectedPolicy.EnginePresetControl.IsInteractive, vm.IsEnginePresetInteractive);
+                Assert.Equal(expectedPolicy.EngineDepthControl.IsInteractive, vm.IsEngineDepthInteractive);
+                Assert.Equal(expectedPolicy.EngineMoveTimeControl.IsInteractive, vm.IsEngineMoveTimeInteractive);
+                Assert.Equal(expectedPolicy.EngineMultiPvControl.IsInteractive, vm.IsEngineMultiPvInteractive);
+                Assert.Equal(expectedPolicy.EngineLimitStrengthControl.IsInteractive, vm.IsEngineLimitStrengthInteractive);
+                Assert.Equal(expectedPolicy.EngineUciEloControl.IsInteractive, vm.IsEngineUciEloInteractive);
+                Assert.Equal(expectedPolicy.EngineSkillLevelControl.IsInteractive, vm.IsEngineSkillLevelInteractive);
+            }
         }
 
-        // Record child preferences right before clearing all parents.
-        var savedBrilliant = vm.BrilliantMode;
-        var savedBestMoveOnly = vm.BestMoveOnly;
-        var savedThreat = vm.ShowThreatArrow;
-        var savedArrowTheme = vm.ArrowTheme;
-        var savedArrowOpacity = vm.ArrowOpacity;
-        var savedUciElo = vm.EngineUciElo;
-        var savedSkillLevel = vm.EngineSkillLevel;
-        var savedLimitStrength = vm.EngineLimitStrength;
+        // Record child preferences right before clearing all parents, and verify clearing restores all controls.
+        lock (harness.UiGate)
+        {
+            var savedBrilliant = vm.BrilliantMode;
+            var savedBestMoveOnly = vm.BestMoveOnly;
+            var savedThreat = vm.ShowThreatArrow;
+            var savedArrowTheme = vm.ArrowTheme;
+            var savedArrowOpacity = vm.ArrowOpacity;
+            var savedUciElo = vm.EngineUciElo;
+            var savedSkillLevel = vm.EngineSkillLevel;
+            var savedLimitStrength = vm.EngineLimitStrength;
 
-        // Clear ALL parents -> ZERO stuck disabled buttons and ZERO preference corruption!
-        vm.BulletMode = false;
-        vm.ShowArrows = true;
-        vm.SelectSkillProfileCommand.Execute("custom");
+            // Clear ALL parents -> ZERO stuck disabled buttons and ZERO preference corruption!
+            vm.BulletMode = false;
+            vm.ShowArrows = true;
+            vm.SelectSkillProfileCommand.Execute("custom");
 
-        Assert.True(vm.IsBrilliantInteractive);
-        Assert.True(vm.IsBestMoveOnlyInteractive);
-        Assert.True(vm.IsThreatArrowInteractive);
-        Assert.True(vm.IsArrowThemeInteractive);
-        Assert.True(vm.IsArrowOpacityInteractive);
-        Assert.True(vm.IsEnginePresetInteractive);
-        Assert.True(vm.IsEngineDepthInteractive);
-        Assert.True(vm.IsEngineMoveTimeInteractive);
-        Assert.True(vm.IsEngineMultiPvInteractive);
-        Assert.True(vm.IsEngineLimitStrengthInteractive);
-        Assert.True(vm.IsEngineUciEloInteractive);
-        Assert.True(vm.IsEngineSkillLevelInteractive);
+            Assert.True(vm.IsBrilliantInteractive);
+            Assert.True(vm.IsBestMoveOnlyInteractive);
+            Assert.True(vm.IsThreatArrowInteractive);
+            Assert.True(vm.IsArrowThemeInteractive);
+            Assert.True(vm.IsArrowOpacityInteractive);
+            Assert.True(vm.IsEnginePresetInteractive);
+            Assert.True(vm.IsEngineDepthInteractive);
+            Assert.True(vm.IsEngineMoveTimeInteractive);
+            Assert.True(vm.IsEngineMultiPvInteractive);
+            Assert.True(vm.IsEngineLimitStrengthInteractive);
+            Assert.True(vm.IsEngineUciEloInteractive);
+            Assert.True(vm.IsEngineSkillLevelInteractive);
 
-        Assert.False(vm.HasBrilliantSuspensionHint);
-        Assert.False(vm.HasBestMoveOnlySuspensionHint);
-        Assert.False(vm.HasThreatArrowSuspensionHint);
-        Assert.False(vm.HasArrowsChildSuspensionHint);
-        Assert.False(vm.HasEngineBulletSuspensionHint);
-        Assert.False(vm.HasSkillProfileSuspensionHint);
+            Assert.False(vm.HasBrilliantSuspensionHint);
+            Assert.False(vm.HasBestMoveOnlySuspensionHint);
+            Assert.False(vm.HasThreatArrowSuspensionHint);
+            Assert.False(vm.HasArrowsChildSuspensionHint);
+            Assert.False(vm.HasEngineBulletSuspensionHint);
+            Assert.False(vm.HasSkillProfileSuspensionHint);
 
-        // User's child preferences survived all 100 steps intact!
-        Assert.Equal(savedBrilliant, vm.BrilliantMode);
-        Assert.Equal(savedBestMoveOnly, vm.BestMoveOnly);
-        Assert.Equal(savedThreat, vm.ShowThreatArrow);
-        Assert.Equal(savedArrowTheme, vm.ArrowTheme);
-        Assert.Equal(savedArrowOpacity, vm.ArrowOpacity);
-        Assert.Equal(savedUciElo, vm.EngineUciElo);
-        Assert.Equal(savedSkillLevel, vm.EngineSkillLevel);
-        Assert.Equal(savedLimitStrength, vm.EngineLimitStrength);
+            // User's child preferences survived all 100 steps intact!
+            Assert.Equal(savedBrilliant, vm.BrilliantMode);
+            Assert.Equal(savedBestMoveOnly, vm.BestMoveOnly);
+            Assert.Equal(savedThreat, vm.ShowThreatArrow);
+            Assert.Equal(savedArrowTheme, vm.ArrowTheme);
+            Assert.Equal(savedArrowOpacity, vm.ArrowOpacity);
+            Assert.Equal(savedUciElo, vm.EngineUciElo);
+            Assert.Equal(savedSkillLevel, vm.EngineSkillLevel);
+            Assert.Equal(savedLimitStrength, vm.EngineLimitStrength);
+        }
 
         // Flush final settings & verify echo produces zero additional PUTs.
         await vm.PersistSettingsAsync();
@@ -426,9 +435,11 @@ public sealed class ViewModelToggleFuzzTests
 
     private sealed class ViewModelHarness : IDisposable
     {
+        private readonly object _serverGate = new();
         private int _putCount;
         private KazakSettings _serverSettings = new();
 
+        public object UiGate { get; } = new();
         public int PutCount => Volatile.Read(ref _putCount);
         public FakeHubClient Hub { get; } = new();
         public KazakApiClient Api { get; }
@@ -451,15 +462,23 @@ public sealed class ViewModelToggleFuzzTests
                 if (req.RequestUri.AbsolutePath == "/api/settings")
                 {
                     if (req.Method == HttpMethod.Get)
-                        return JsonResponse(_serverSettings);
+                    {
+                        lock (_serverGate)
+                        {
+                            return JsonResponse(_serverSettings);
+                        }
+                    }
 
                     if (req.Method == HttpMethod.Put)
                     {
                         Interlocked.Increment(ref _putCount);
                         var body = await req.Content!.ReadAsStringAsync(ct);
                         var parsed = JsonSerializer.Deserialize<KazakSettings>(body, JsonOptions)!;
-                        _serverSettings = parsed.Clone();
-                        return JsonResponse(_serverSettings);
+                        lock (_serverGate)
+                        {
+                            _serverSettings = parsed.Clone();
+                            return JsonResponse(_serverSettings);
+                        }
                     }
                 }
 
@@ -474,6 +493,13 @@ public sealed class ViewModelToggleFuzzTests
                 new AppStartupOptions { BackendUrl = "http://localhost:5109", AutoStartBackend = false },
                 Api,
                 ProcessManager,
+                marshalToUi: action =>
+                {
+                    lock (UiGate)
+                    {
+                        action();
+                    }
+                },
                 engineDebounceDelay: TimeSpan.FromMilliseconds(15),
                 hubClient: Hub);
         }

@@ -3,6 +3,7 @@
         xmlns:vm="using:Kazak.Desktop.ViewModels"
         xmlns:controls="using:Kazak.Desktop.Views.Controls"
         x:Class="Kazak.Desktop.Views.MainWindow"
+        x:CompileBindings="True"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding L[AppTitle]}"
         Icon="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
@@ -1445,86 +1446,28 @@
       </StackPanel>
     </ScrollViewer>
 
-      <!-- TAB 1: Virtual Board & Deep Review Workspace Slot (P6 plugs into ReviewBoardContent) -->
+      <!-- TAB 1: Virtual Board & Deep Review Workspace -->
       <Grid IsVisible="{Binding IsReviewBoardTab}">
         <ContentControl x:Name="ReviewBoardHost"
                         IsVisible="{Binding HasReviewBoardContent}"
                         Content="{Binding ReviewBoardContent}" />
 
-        <ScrollViewer IsVisible="{Binding !HasReviewBoardContent}"
-                      VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
-          <Border Classes="card"
-                  MaxWidth="560"
-                  Margin="24,28,24,24"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Top">
-            <StackPanel Spacing="12" HorizontalAlignment="Center">
-              <Border Classes="icon-badge" Width="40" Height="40" CornerRadius="11" HorizontalAlignment="Center">
-                <PathIcon Data="{StaticResource IconGridBoard}"
-                          Width="20"
-                          Height="20"
-                          Foreground="{DynamicResource AccentTextBrush}" />
-              </Border>
-              <TextBlock Text="{Binding L[ReviewBoardPlaceholderTitle]}"
-                         FontSize="16"
-                         FontWeight="Bold"
-                         HorizontalAlignment="Center"
-                         TextAlignment="Center" />
-              <TextBlock Text="{Binding L[ReviewBoardPlaceholderDesc]}"
-                         FontSize="12.5"
-                         TextWrapping="Wrap"
-                         TextAlignment="Center"
-                         Foreground="{DynamicResource MutedTextBrush}" />
-              <Button Classes="primary"
-                      HorizontalAlignment="Center"
-                      Command="{Binding SelectWorkspaceTabCommand}"
-                      CommandParameter="SavedGames"
-                      Content="{Binding L[ReviewBoardPlaceholderAction]}" />
-            </StackPanel>
-          </Border>
-        </ScrollViewer>
+        <Grid IsVisible="{Binding !HasReviewBoardContent}">
+          <controls:GameReviewWorkspaceView x:Name="ReviewWorkspaceView"
+                                            DataContext="{Binding ReviewWorkspace}" />
+        </Grid>
       </Grid>
 
-      <!-- TAB 2: Saved Games Archive Slot (P7 plugs into SavedGamesContent) -->
+      <!-- TAB 2: Saved Games Archive Workspace -->
       <Grid IsVisible="{Binding IsSavedGamesTab}">
         <ContentControl x:Name="SavedGamesHost"
                         IsVisible="{Binding HasSavedGamesContent}"
                         Content="{Binding SavedGamesContent}" />
 
-        <ScrollViewer IsVisible="{Binding !HasSavedGamesContent}"
-                      VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
-          <Border Classes="card"
-                  MaxWidth="560"
-                  Margin="24,28,24,24"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Top">
-            <StackPanel Spacing="12" HorizontalAlignment="Center">
-              <Border Classes="icon-badge" Width="40" Height="40" CornerRadius="11" HorizontalAlignment="Center">
-                <PathIcon Data="{StaticResource IconHistory}"
-                          Width="20"
-                          Height="20"
-                          Foreground="{DynamicResource AccentTextBrush}" />
-              </Border>
-              <TextBlock Text="{Binding L[SavedGamesPlaceholderTitle]}"
-                         FontSize="16"
-                         FontWeight="Bold"
-                         HorizontalAlignment="Center"
-                         TextAlignment="Center" />
-              <TextBlock Text="{Binding L[SavedGamesPlaceholderDesc]}"
-                         FontSize="12.5"
-                         TextWrapping="Wrap"
-                         TextAlignment="Center"
-                         Foreground="{DynamicResource MutedTextBrush}" />
-              <Button Classes="pill"
-                      HorizontalAlignment="Center"
-                      Command="{Binding SelectWorkspaceTabCommand}"
-                      CommandParameter="Live"
-                      Content="{Binding L[SavedGamesPlaceholderAction]}" />
-            </StackPanel>
-          </Border>
-        </ScrollViewer>
+        <Grid IsVisible="{Binding !HasSavedGamesContent}">
+          <controls:SavedGamesView x:Name="SavedGamesWorkspaceView"
+                                   DataContext="{Binding SavedGames}" />
+        </Grid>
       </Grid>
     </Grid>
   </DockPanel>

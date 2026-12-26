@@ -31,8 +31,23 @@ public partial class MainWindow : Window
         _lastAppliedTab = viewModel.ActiveTab;
         DataContext = viewModel;
 
+        viewModel.SetClipboardWriter(CopyToClipboardAsync);
         viewModel.MiniWindowOpenChanged += OnMiniWindowOpenChanged;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
+    }
+
+    private Task CopyToClipboardAsync(string text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return Task.CompletedTask;
+
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            return TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(text) ?? Task.CompletedTask;
+        }
+
+        return Dispatcher.UIThread.InvokeAsync(
+            () => TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(text) ?? Task.CompletedTask);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
