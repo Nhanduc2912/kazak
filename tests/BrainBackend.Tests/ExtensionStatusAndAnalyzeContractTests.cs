@@ -228,4 +228,42 @@ public class ExtensionStatusAndAnalyzeContractTests
         Assert.True(brilliantResult.Settings.BrilliantMode);
         Assert.Equal(5, brilliantResult.BestMoves.Count);
     }
+
+    [Fact]
+    public async Task Analyze_WithNullPlayerUsernamesInGameMeta_ReturnsOkAndDoesNotFailValidation()
+    {
+        using var factory = new ContractBackendFactory();
+        using var client = factory.CreateClient();
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/analyze")
+        {
+            Content = new StringContent(
+                $$"""
+                {
+                  "fen": "{{GreekGiftFen}}",
+                  "bbox": { "x": 100, "y": 100, "w": 500, "h": 500 },
+                  "isWhiteBottom": true,
+                  "gameMeta": {
+                    "platform": "chess.com",
+                    "externalGameId": "191024760952",
+                    "whitePlayer": { "username": null, "rating": null, "profileUrl": null },
+                    "blackPlayer": { "username": null, "rating": null, "profileUrl": null },
+                    "userColor": "w",
+                    "moveCount": 0,
+                    "lastMoveUci": null,
+                    "gameResult": "*",
+                    "timeControl": null,
+                    "isNewGame": false
+                  }
+                }
+                """,
+                System.Text.Encoding.UTF8,
+                "application/json")
+        };
+        req.Headers.Add(AnalysisStateService.ClientHeaderName, AnalysisStateService.ExtensionClientValue);
+        req.Headers.Add(AnalysisStateService.ExtensionVersionHeaderName, "2.0.3");
+
+        var resp = await client.SendAsync(req);
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+    }
 }

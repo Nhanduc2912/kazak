@@ -28,9 +28,9 @@ const SAMPLE_ANALYSIS = Object.freeze({
 });
 
 describe('manifest.json contract', () => {
-  it('keeps version at 2.0.2 and declares localhost optional_host_permissions', () => {
+  it('keeps version at 2.0.3 and declares localhost optional_host_permissions', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '2.0.2');
+    assert.equal(manifest.version, '2.0.3');
     assert.deepEqual(manifest.optional_host_permissions, [
       'http://localhost:*/*',
       'http://127.0.0.1:*/*',

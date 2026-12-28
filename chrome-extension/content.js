@@ -84,7 +84,7 @@ function cleanUsername(raw) {
 function makePlayerInfo(platform, username, rating) {
   const clean = cleanUsername(username);
   return {
-    username: clean,
+    username: clean || '',
     rating: typeof rating === 'number' && Number.isFinite(rating) ? rating : null,
     profileUrl: clean ? SettingsHelper.buildProfileUrl(platform, clean) : null,
   };

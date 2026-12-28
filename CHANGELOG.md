@@ -5,6 +5,14 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3] - 2026-12-29
+
+### Fixed
+- **Root-Cause Fix for `POST /api/analyze` HTTP 400 (`GameMeta.WhitePlayer.Username` / `BlackPlayer.Username`)**:
+  - Made `PlayerProfile.Username` nullable (`string?`) in `brain-backend/Models/GameArchiveModels.cs` so ASP.NET Core `[ApiController]` model validation no longer rejects `username: null` when Chess.com/Lichess player names are not yet present in the DOM (before game start or vs bots).
+  - Updated `makePlayerInfo` in `chrome-extension/content.js` to emit `username: clean || ''` instead of `null` for backward compatibility with older backends.
+  - Added regression test `Analyze_WithNullPlayerUsernamesInGameMeta_ReturnsOkAndDoesNotFailValidation` in `ExtensionStatusAndAnalyzeContractTests` (**625/625** total automated checks passing).
+
 ## [2.0.2] - 2026-12-29
 
 ### Fixed

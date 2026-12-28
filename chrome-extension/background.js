@@ -21,9 +21,9 @@ function clampPort(raw) {
 
 function getExtensionVersion() {
   try {
-    return chrome.runtime.getManifest()?.version || '2.0.2';
+    return chrome.runtime.getManifest()?.version || '2.0.3';
   } catch (_) {
-    return '2.0.2';
+    return '2.0.3';
   }
 }
 

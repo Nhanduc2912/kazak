@@ -14,7 +14,7 @@ public sealed partial class PlayerProfile
     [GeneratedRegex("^[A-Za-z0-9_-]{1,50}$", RegexOptions.CultureInvariant)]
     private static partial Regex CreateSafeUsernameRegex();
 
-    public string Username { get; set; } = string.Empty;
+    public string? Username { get; set; } = string.Empty;
     public int? Rating { get; set; }
     public string? ProfileUrl { get; set; }
     public string? Platform { get; set; }

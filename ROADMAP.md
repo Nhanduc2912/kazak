@@ -3,7 +3,7 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v2.0.2` (`main`)
+- **Current Release**: `v2.0.3` (`main`)
 - **Download Page**: `https://nhanduc2912.github.io/kazak/`
 - **Planning & QA Docs**:
   - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
@@ -57,6 +57,9 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 
 ### v1.5.1 — Smart Update Button Visibility
 - Auto-hide bottom-right `Reset to update` button until a newer GitHub Release is detected.
+
+### v2.0.3 — Null-Safe `PlayerProfile.Username` & Extension HTTP 400 Root-Cause Fix
+- [x] **Nullable `PlayerProfile.Username`**: Fixed ASP.NET Core `[ApiController]` HTTP 400 validation error when `gameMeta` has `username: null`, plus `content.js` `''` fallback and HTTP contract regression test (**625/625** automated checks).
 
 ### v2.0.2 — Chrome Extension FEN & Proxy Error Hardening
 - [x] **King-Count DOM Guard (`hasValidKings`)**: Skips mid-drag/animation DOM frames missing either king before sending FENs to `/api/analyze`, preventing `HTTP error 400` noise.
