@@ -21,9 +21,9 @@ function clampPort(raw) {
 
 function getExtensionVersion() {
   try {
-    return chrome.runtime.getManifest()?.version || '2.0.1';
+    return chrome.runtime.getManifest()?.version || '2.0.2';
   } catch (_) {
-    return '2.0.1';
+    return '2.0.2';
   }
 }
 
@@ -159,14 +159,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           return;
         }
         if (!resp.ok) {
-          sendResponse({ error: `HTTP error ${resp.status}` });
+          sendResponse({ error: `HTTP error ${resp.status}`, status: resp.status });
           return;
         }
 
         const data = await resp.json();
         sendResponse({ ok: true, data });
       } catch (err) {
-        sendResponse({ error: err?.message || String(err) });
+        sendResponse({ error: err?.message || String(err), networkError: true });
       }
     })();
     return true;
@@ -182,14 +182,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           return;
         }
         if (!resp.ok) {
-          sendResponse({ error: `HTTP error ${resp.status}` });
+          sendResponse({ error: `HTTP error ${resp.status}`, status: resp.status });
           return;
         }
 
         const data = await resp.json();
         sendResponse({ ok: true, data });
       } catch (err) {
-        sendResponse({ error: err?.message || String(err) });
+        sendResponse({ error: err?.message || String(err), networkError: true });
       }
     })();
     return true;
@@ -217,14 +217,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       try {
         const resp = await backendFetch('/api/analyze/status', { signal: AbortSignal.timeout(2000) });
         if (!resp.ok) {
-          sendResponse({ error: `HTTP error ${resp.status}` });
+          sendResponse({ error: `HTTP error ${resp.status}`, status: resp.status });
           return;
         }
 
         const data = await resp.json();
         sendResponse({ ok: true, data });
       } catch (err) {
-        sendResponse({ error: err?.message || String(err) });
+        sendResponse({ error: err?.message || String(err), networkError: true });
       }
     })();
     return true;
@@ -236,14 +236,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       try {
         const resp = await backendFetch('/api/settings', { signal: AbortSignal.timeout(2000) });
         if (!resp.ok) {
-          sendResponse({ error: `HTTP error ${resp.status}` });
+          sendResponse({ error: `HTTP error ${resp.status}`, status: resp.status });
           return;
         }
 
         const data = await resp.json();
         sendResponse({ ok: true, data });
       } catch (err) {
-        sendResponse({ error: err?.message || String(err) });
+        sendResponse({ error: err?.message || String(err), networkError: true });
       }
     })();
     return true;

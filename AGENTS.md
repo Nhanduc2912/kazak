@@ -27,6 +27,10 @@ All planning, architecture decisions, feature development, and testing for `kaza
 
 ## Engineering & CI Invariants
 
+- **Development workflow (`superpowers` + `ponytail`)**:
+  - Use **`ponytail`** (default `full`) for implementation size: make the smallest complete change that reuses existing `kazak` helpers/patterns (e.g., `CombineChild`, `EffectiveAnalysisPolicy`, `KazakHubClient`), avoid unrequested abstractions/options/dependencies, fix bugs once at the shared root cause after checking callers, never cut trust-boundary validation, security, accessibility, or data-loss handling, and close replies with 1–2 lines noting what was skipped/unchecked and any risk.
+  - Use **`superpowers`** skills for engineering discipline: `brainstorming` + `writing-plans` before new features/behavior changes, `systematic-debugging` before fixing bugs/test failures, `test-driven-development` for non-trivial logic, `dispatching-parallel-agents` / `subagent-driven-development` for independent workstreams, and `verification-before-completion` before claiming work is done.
+  - Keep plans, diffs, and abstractions minimal (`ponytail`) while keeping debugging and verification strict (`superpowers`).
 - **Zero-prerequisite setup**: Running `setup_windows.ps1` / `setup_linux.sh` must bootstrap a local `.NET 9` SDK (`.dotnet/`) and Stockfish 17 (`brain-backend/Engine/`, with non-AVX2 fallback) cleanly on machines without preinstalled toolchains.
 - **Script encoding & syntax (enforced by CI)**:
   - `*.ps1`: UTF-8 **with BOM** (`0xEF 0xBB 0xBF`), CRLF line endings, valid PowerShell AST.
@@ -40,3 +44,6 @@ All planning, architecture decisions, feature development, and testing for `kaza
   - `dotnet test kazak.sln -c Release` (all tests green)
   - `node --check` on all `chrome-extension/*.js`
   - PowerShell AST check on `*.ps1`, `bash -n` on `*.sh`
+- **Cross-platform path hygiene (Windows + Linux CI)**:
+  - Never mix `Path.Combine` with hardcoded Windows (`@"C:\..."`) paths in services or unit tests that run on `ubuntu-latest` (`CI` & `Release / Quality & Version Gates`). Use separator-preserving helpers (e.g., `CombineChild`) in production code and consistent path separators in mocked test fixtures.
+  - After pushing any release tag `vX.Y.Z`, poll GitHub Actions (`CI`, `Release`, `Deploy GitHub Pages`) until every job is green and verify the published Release assets before declaring the release complete.

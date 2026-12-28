@@ -503,7 +503,7 @@ function readBoard() {
     placed++;
   });
 
-  return placed >= 2 ? { grid, placed } : null;
+  return (placed >= 2 && SettingsHelper.hasValidKings(grid)) ? { grid, placed } : null;
 }
 
 function toFen(grid, activeColor) {
@@ -613,13 +613,31 @@ async function sendFen(fen, isWhiteBottom, gameMeta) {
         return;
       }
 
-      if (response.status === 429) {
+      if (response.status === 429 || response.status === 503) {
         await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
         continue;
       }
 
+      if (response.networkError) {
+        if (attempt < 3) {
+          await new Promise(r => setTimeout(r, 400 * (attempt + 1)));
+          continue;
+        }
+        console.warn('[kazak] Backend unreachable (retry pending):', response.error);
+        lastSentOk = false;
+        return;
+      }
+
+      if (response.status === 400) {
+        // Transient DOM/FEN mismatch during board transition; wait for next stable mutation.
+        console.warn('[kazak] Ignored transient invalid FEN (HTTP 400)');
+        lastSentOk = false;
+        return;
+      }
+
       if (response.error) {
-        console.error('[kazak] Proxy analysis error:', response.error);
+        console.warn('[kazak] Proxy analysis warning:', response.error);
+        lastSentOk = false;
         return;
       }
 
@@ -627,7 +645,12 @@ async function sendFen(fen, isWhiteBottom, gameMeta) {
       lastSentOk = true;
       return;
     } catch (e) {
-      console.error('[kazak] sendFen error:', e);
+      const msg = e?.message || String(e);
+      if (!msg.includes('Extension context invalidated') &&
+          !msg.includes('Could not establish connection') &&
+          !msg.includes('Receiving end does not exist')) {
+        console.warn('[kazak] sendFen retry:', msg);
+      }
       await new Promise(r => setTimeout(r, 500));
     }
   }

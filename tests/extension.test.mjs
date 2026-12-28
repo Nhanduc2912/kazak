@@ -28,14 +28,40 @@ const SAMPLE_ANALYSIS = Object.freeze({
 });
 
 describe('manifest.json contract', () => {
-  it('keeps version at 2.0.1 and declares localhost optional_host_permissions', () => {
+  it('keeps version at 2.0.2 and declares localhost optional_host_permissions', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '2.0.1');
+    assert.equal(manifest.version, '2.0.2');
     assert.deepEqual(manifest.optional_host_permissions, [
       'http://localhost:*/*',
       'http://127.0.0.1:*/*',
     ]);
     assert.ok(manifest.host_permissions.includes('http://localhost:5000/*'));
+  });
+});
+
+describe('hasValidKings', () => {
+  const makeEmptyGrid = () => Array.from({ length: 8 }, () => Array(8).fill('.'));
+
+  it('returns true only when exactly one white king and one black king exist', () => {
+    const grid = makeEmptyGrid();
+    grid[7][4] = 'K';
+    grid[0][4] = 'k';
+    assert.equal(KazakSettings.hasValidKings(grid), true);
+  });
+
+  it('returns false when a king is missing (e.g. mid-drag/animation DOM) or duplicated', () => {
+    const missingBlack = makeEmptyGrid();
+    missingBlack[7][4] = 'K';
+    assert.equal(KazakSettings.hasValidKings(missingBlack), false);
+
+    const dupWhite = makeEmptyGrid();
+    dupWhite[7][4] = 'K';
+    dupWhite[6][4] = 'K';
+    dupWhite[0][4] = 'k';
+    assert.equal(KazakSettings.hasValidKings(dupWhite), false);
+
+    assert.equal(KazakSettings.hasValidKings(null), false);
+    assert.equal(KazakSettings.hasValidKings([]), false);
   });
 });
 

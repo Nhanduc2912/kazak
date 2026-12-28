@@ -313,6 +313,22 @@
     return null;
   }
 
+  /** Verify a parsed 8x8 board grid has exactly 1 white king ('K') and 1 black king ('k'). */
+  function hasValidKings(grid) {
+    if (!Array.isArray(grid) || grid.length !== 8) return false;
+    let whiteKings = 0;
+    let blackKings = 0;
+    for (let r = 0; r < 8; r++) {
+      const row = grid[r];
+      if (!Array.isArray(row) || row.length !== 8) return false;
+      for (let c = 0; c < 8; c++) {
+        if (row[c] === 'K') whiteKings++;
+        else if (row[c] === 'k') blackKings++;
+      }
+    }
+    return whiteKings === 1 && blackKings === 1;
+  }
+
   /** "e2e4" -> "e2 → e4", "e7e8q" -> "e7 → e8=Q". Invalid -> ''. */
   function formatUci(mv) {
     if (!isUciMove(mv)) return '';
@@ -718,6 +734,7 @@
     formatSkillProfile,
     formatOpening,
     isUciMove,
+    hasValidKings,
     extractUciMove,
     formatUci,
     formatHintMove,

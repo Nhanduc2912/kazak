@@ -53,7 +53,7 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 - Chạy không tương tác / CI: `START_HERE.bat --non-interactive` (hoặc `CI=true`) mặc định vào **Lite** trừ khi truyền thêm `--app`.
 - Linux & macOS (`START_HERE.sh`) giữ luồng terminal-only gọn nhẹ.
 
-### Tính năng nổi bật của ứng dụng Desktop (v2.0.1)
+### Tính năng nổi bật của ứng dụng Desktop (v2.0.2)
 
 - **Kiến trúc 3 Tab (Live • Virtual Board • Saved Games Archive)**:
   - **Tab 1 — Live Analysis**: Đẩy dữ liệu thời gian thực qua **SignalR** (có fallback REST polling), trạng thái thu gọn thành pill **`● Sẵn sàng`** ở header, tùy chỉnh **Threat Arrow**, **Arrow Themes & Opacity**, cổng Backend tùy chỉnh và cơ chế bảo vệ chính sách cha-con `EffectiveAnalysisPolicy`.
@@ -64,7 +64,7 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 - **5 mức sức mạnh Stockfish Intelligence**: Preset `Beginner (~1350)`, `Club (~1800)`, `Master (~2200)`, `GM (~2600)` và `Max (Full Stockfish 17)` cùng tùy chỉnh `UCI_Elo` / `Skill Level` trong mục **`Nâng cao`**.
 - **277 khai cuộc song ngữ VI/EN (trên nền 1.101 thế cờ ECO A00–E99)**: Nhận diện khai cuộc ngoại tuyến (`<15ms`), hiển thị đồng bộ song ngữ Việt/Anh trên Desktop App, `MiniHintWindow` và Chrome Extension.
 - **Cập nhật 1-Click trong ứng dụng (`Reset để cập nhật` / `Reset to update`)**: Tự kiểm tra bản mới nhất từ GitHub Releases (`releases/latest`) khi mở app; nút cập nhật **chỉ hiển thị ở góc dưới khi có phiên bản mới** (ẩn gọn khi đang ở bản mới nhất), đối chiếu toàn vẹn **SHA-256** với `SHA256SUMS.txt` và cài đè im lặng không mất cấu hình hay Stockfish 17.
-- **Kiểm thử tự động toàn diện**: **617 kiểm thử tự động** (`593` .NET tests: `309` Backend + `284` Desktop; `24` JS Extension tests).
+- **Kiểm thử tự động toàn diện**: **624 kiểm thử tự động** (`598` .NET tests: `309` Backend + `289` Desktop; `26` JS Extension tests).
 - **Cài đặt Stockfish 17 tự động ngay lần đầu (C# First-Run Setup)**: Khi mở ứng dụng lần đầu, `Kazak.Desktop` tự phát hiện CPU (AVX2 / non-AVX2) và tải Stockfish 17 chính thức về `%LOCALAPPDATA%\kazak\Engine` mà không cần chạy script `.ps1`/`.bat`.
 - **Tinh chỉnh Engine trực tiếp (Engine Settings)**: Chuyển đổi nhanh các preset (`Fast` / `Balanced` / `Deep` / `Custom`) hoặc tùy chỉnh `Threads`, `Hash MB`, `Depth`, `MoveTime ms`, `MultiPV` ngay trong app và đồng bộ trực tiếp tới Stockfish qua UCI `setoption`.
 - **Tổng kết sau ván đấu thụ động (Post-Game Review)**: Theo dõi **Accuracy%**, **ACPL**, **Win%**, **Estimated ELO**, phân loại 10 cấp độ nước đi trên Virtual Board (Tab 2) và tóm tắt Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.

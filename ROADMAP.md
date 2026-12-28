@@ -3,7 +3,7 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v2.0.1` (`main`)
+- **Current Release**: `v2.0.2` (`main`)
 - **Download Page**: `https://nhanduc2912.github.io/kazak/`
 - **Planning & QA Docs**:
   - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
@@ -57,6 +57,10 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 
 ### v1.5.1 — Smart Update Button Visibility
 - Auto-hide bottom-right `Reset to update` button until a newer GitHub Release is detected.
+
+### v2.0.2 — Chrome Extension FEN & Proxy Error Hardening
+- [x] **King-Count DOM Guard (`hasValidKings`)**: Skips mid-drag/animation DOM frames missing either king before sending FENs to `/api/analyze`, preventing `HTTP error 400` noise.
+- [x] **Resilient Proxy Retries**: Clean backoff on transient `503`/`networkError` and non-spam warning handling in `chrome-extension/content.js` (**624/624** automated checks).
 
 ### v2.0.1 — Smart Browser & Extension Setup Assistant
 - [x] **Default Browser & Profile Picker**: Detects Windows default Chromium browser (`Chrome`, `Edge`, `Brave`, `Cốc Cốc`, `Vivaldi`, `Opera`), lists real browser profiles read-only from `Local State` alongside kazak's isolated auto-preloaded profile, and supports 1-click manual setup copying the selected browser's exact extensions URL.

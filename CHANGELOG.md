@@ -5,6 +5,14 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.2] - 2026-12-29
+
+### Fixed
+- **Chrome Extension FEN & Error Handling Hardening (`chrome-extension`)**:
+  - Added `KazakSettings.hasValidKings(grid)` and guarded `readBoard()` in `content.js` so mid-drag/animation DOM frames missing either king no longer emit incomplete FEN strings to `/api/analyze` (eliminating `HTTP error 400` entries in `chrome://extensions/`).
+  - Updated `background.js` and `content.js` `sendFen` to distinguish transient network/startup failures (`503`, `networkError`) with clean backoff retries and downgrade transient `400` / context-invalidation warnings instead of polluting the extension Error log.
+  - Added 2 unit tests for `hasValidKings` in `tests/extension.test.mjs` (**624/624** total automated checks passing).
+
 ## [2.0.1] - 2026-12-27
 
 ### Added
