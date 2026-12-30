@@ -5,6 +5,7 @@
 <h1 align="center">kazak</h1>
 
 <p align="center">
+  <a href="https://github.com/Nhanduc2912/kazak/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Release-v3.0.0-e11d48.svg" alt="Release v3.0.0" /></a>
   <a href="https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml"><img src="https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
   <a href="https://dotnet.microsoft.com/download/dotnet/9.0"><img src="https://img.shields.io/badge/.NET-9.0-purple.svg" alt=".NET 9" /></a>
@@ -13,31 +14,33 @@
   <a href="#download--tải-xuống"><img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform" /></a>
 </p>
 
-A lean, local-first real-time chess assistant built on **.NET 9**, **Stockfish 17**, an **Avalonia Desktop App**, and a **Manifest V3 Chrome Extension**. All engine evaluation runs 100% locally on your machine with zero external APIs, zero telemetry, and strictly passive analysis only (no auto-play).
+A lean, local-first real-time chess analysis companion built on **.NET 9**, **Stockfish 17**, an **Avalonia Desktop App**, and a **Manifest V3 Chrome Extension**. All engine evaluation runs 100% locally on your machine with zero external APIs, zero telemetry, clean-by-default web boards (`Alt+K` focus toggle), and strictly passive visual analysis only (no auto-play).
 
-## Download / Tải xuống
+## Download / Tải xuống (`v3.0.0`)
 
 > **Official Download Page / Trang tải chính thức:** **[https://nhanduc2912.github.io/kazak/](https://nhanduc2912.github.io/kazak/)**
-> **All GitHub Releases & Checksums (`SHA256SUMS.txt`):** **[GitHub Releases (Latest)](https://github.com/Nhanduc2912/kazak/releases/latest)**
+> **All GitHub Releases & Checksums (`SHA256SUMS.txt`):** **[GitHub Release v3.0.0](https://github.com/Nhanduc2912/kazak/releases/tag/v3.0.0)** · **[`SHA256SUMS.txt`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/SHA256SUMS.txt)**
 
-| Gói tải / Package | Tệp phát hành / Artifact | Ghi chú / Notes |
+| Gói tải / Package | Tệp phát hành / Direct Download (`v3.0.0`) | Ghi chú / Notes |
 |---|---|---|
-| **Windows Installer (`.exe`)** *(Khuyên dùng / Recommended)* | `kazak-Setup-v*-win-x64.exe` | **Không cần `.bat`/`.ps1` hay `.NET SDK`**, không cần quyền Admin. Cài đặt 1 chạm, mở app lần đầu sẽ tự tải Stockfish 17 (có AVX2/non-AVX2 fallback) và hỗ trợ nạp Chrome Extension ngay trong app. |
-| **Windows Portable (`.zip`)** | `kazak-v*-win-x64-portable.zip` | Bản giải nén chạy ngay (self-contained) gồm `Kazak.Desktop.exe`, `backend\BrainBackend.exe`, và `chrome-extension\`. |
-| **Chrome Extension (`.zip`)** | `kazak-v*-chrome-extension.zip` | Tiện ích Manifest V3 cho Chess.com & Lichess (đã đi kèm sẵn trong gói Windows). |
-| **Linux / macOS (`.tar.gz`)** | `kazak-v*-linux-x64.tar.gz` / `kazak-v*-osx-arm64.tar.gz` | Gói tự chứa cho Linux x64 và macOS Apple Silicon (ARM64) gồm Desktop App, Backend và launcher gọn nhẹ. |
+| **Windows Installer (`.exe`)** *(Khuyên dùng / Recommended)* | [`kazak-Setup-v3.0.0-win-x64.exe`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-Setup-v3.0.0-win-x64.exe) | **Không cần `.bat`/`.ps1` hay `.NET SDK`**, không cần quyền Admin. Cài đặt 1 chạm (hỗ trợ nâng cấp giữ nguyên cấu hình từ `v1.5.x`/`v2.0.x`), tự tải Stockfish 17 lần đầu và liên kết Chrome Extension ngay trong app. |
+| **Windows Portable (`.zip`)** | [`kazak-v3.0.0-win-x64-portable.zip`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-v3.0.0-win-x64-portable.zip) | Bản giải nén chạy ngay (self-contained) gồm `Kazak.Desktop.exe`, `backend\BrainBackend.exe`, và `chrome-extension\`. |
+| **Chrome Extension (`.zip`)** | [`kazak-v3.0.0-chrome-extension.zip`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-v3.0.0-chrome-extension.zip) | Tiện ích Manifest V3 cho Chess.com & Lichess (đã đi kèm sẵn trong gói Windows). |
+| **Linux x64 (`.tar.gz`)** | [`kazak-v3.0.0-linux-x64.tar.gz`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-v3.0.0-linux-x64.tar.gz) | Gói tự chứa cho Linux x64 gồm Desktop App, Backend và launcher `START_HERE.sh`. |
+| **macOS Apple Silicon (`.tar.gz`)** | [`kazak-v3.0.0-osx-arm64.tar.gz`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-v3.0.0-osx-arm64.tar.gz) | Gói tự chứa cho macOS ARM64 (M1/M2/M3/M4) gồm Desktop App, Backend và launcher `START_HERE.sh`. |
+| **SHA-256 Checksums** | [`SHA256SUMS.txt`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/SHA256SUMS.txt) | Bảng mã băm SHA-256 xác thực toàn vẹn mọi gói phát hành `v3.0.0` (dùng bởi `Reset để cập nhật`). |
 
 **3 bước bắt đầu trên Windows / 3-Step Windows Quickstart:**
-1. Tải & chạy **`kazak-Setup-v*-win-x64.exe`** từ [trang tải chính thức](https://nhanduc2912.github.io/kazak/).
+1. Tải & chạy **[`kazak-Setup-v3.0.0-win-x64.exe`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-Setup-v3.0.0-win-x64.exe)** từ [trang tải chính thức](https://nhanduc2912.github.io/kazak/).
 2. Mở **kazak** từ Desktop / Start Menu — ứng dụng tự tải **Stockfish 17** đúng kiến trúc CPU ở lần chạy đầu tiên (không cần mở PowerShell).
-3. Bấm mở thư mục Chrome Extension ngay trong app và nạp vào `chrome://extensions` (Developer mode → Load unpacked).
+3. Dùng trợ lý liên kết trình duyệt ngay trong app (hoặc nạp thư mục `chrome-extension` tại `chrome://extensions` → Developer mode → Load unpacked).
 
 ## Architecture Overview
 
 - **Core (default install & launch path)**:
-  - `brain-backend/`: ASP.NET Core 9 local API (`/api/analyze*`, `/api/settings`) and SignalR hub (`/chessHub`) backed by Stockfish 17 (MultiPV 3 / Brilliant MultiPV 5, LRU+TTL FEN cache, automatic cancellation of stale in-flight searches).
-  - `desktop-app/Kazak.Desktop/`: Lightweight Avalonia (.NET 9) desktop companion app (wired into Windows `START_HERE.bat`) for live evaluation, top-3 PV lines, mode toggles, mini hint window, connection status, and backend lifecycle control.
-  - `chrome-extension/`: Manifest V3 extension supporting Chess.com and Lichess board DOMs, displaying move arrows or compact off-board hints synchronized live with app settings.
+  - `brain-backend/`: ASP.NET Core 9 local API (`/api/analyze*`, `/api/settings`, `/api/review/*`, `/api/games*`) and SignalR hub (`/chessHub`) backed by Stockfish 17, unified live session & SQLite game archiving (`LiveGameArchiveSession`), SAN catch-up replay, WDL % & material tracking, and `<15s` Time-Trouble Turbo.
+  - `desktop-app/Kazak.Desktop/`: Monolithic frameless Avalonia (.NET 9) desktop companion app (`START_HERE.bat`) featuring an expandable 2-column Live Virtual Board + Mini Floating Board, live clocks, WDL/material bars, momentum graph, counter-attack alerts, contextual Board Review workspace, and SQLite Player Performance Insights.
+  - `chrome-extension/`: Manifest V3 extension for Chess.com and Lichess with strict lifecycle phase detection (`lobby` | `playing` | `ended`), clean-by-default web board (`ShowArrows = false`), `Alt+K` instant focus hotkey, DOM SAN `[data-figurine]` parser, live clock scraping, and bilingual VI/EN/Bot game-over detection.
 - **Optional Module** (excluded from default startup; launched via `scripts/start_full.*` or `scripts/start_mock.*`):
   - `vision-module/`: Python 3.11+ OpenCV / ONNX screen-capture board detector for non-browser chess clients.
 
@@ -53,25 +56,33 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 - Chạy không tương tác / CI: `START_HERE.bat --non-interactive` (hoặc `CI=true`) mặc định vào **Lite** trừ khi truyền thêm `--app`.
 - Linux & macOS (`START_HERE.sh`) giữ luồng terminal-only gọn nhẹ.
 
-### Tính năng nổi bật của ứng dụng Desktop (v2.0.3)
+### Tính năng nổi bật của phiên bản v3.0.0
 
-- **Kiến trúc 3 Tab (Live • Virtual Board • Saved Games Archive)**:
-  - **Tab 1 — Live Analysis**: Đẩy dữ liệu thời gian thực qua **SignalR** (có fallback REST polling), trạng thái thu gọn thành pill **`● Sẵn sàng`** ở header, tùy chỉnh **Threat Arrow**, **Arrow Themes & Opacity**, cổng Backend tùy chỉnh và cơ chế bảo vệ chính sách cha-con `EffectiveAnalysisPolicy`.
-  - **Tab 2 — Chess.com-Style Virtual Board**: Bàn cờ 2D tương tác ngay trong app, **10 cấp độ badge nước đi** (`!!`, `!`, `★`, `Book`, `?!`, `?`, `Miss`, `??`), **Eval Graph** bấm nhảy tới từng nước, liên kết hồ sơ Trắng/Đen (Chess.com / Lichess), **Accuracy % & Estimated ELO**, **Game Summary Badges**, **Retry Mistake**, **What-If Sandbox** và **PGN Import/Export** (tuyệt đối không có văn bản bình luận coach prose, không auto-play).
-  - **Tab 3 — Virtualized SQLite Archive**: Kho lưu trữ ván cờ SQLite hiệu năng cao có tìm kiếm, bộ lọc, xóa có xác nhận inline, **Batch Deep Review** và Import/Export PGN.
-- **Chế độ Cờ chớp 1' (`⚡ Bullet 1'`)**: Quan sát DOM tốc độ cao **18ms** kết hợp `MultiPV=1`, `80ms`, không xả Hash và vẽ lại mũi tên SVG tức thì (tắt animation).
-- **Trình khởi chạy Chrome Extension 1-Click Hybrid**: Tự mở Chromium/Chrome kèm `--load-extension` trong hồ sơ cô lập `%LOCALAPPDATA%\kazak\browser-profile` (tự phát hiện extension cũ), hỗ trợ tùy chọn Chrome Web Store `HKCU` Registry hook trong bộ cài `kazak.iss`.
-- **5 mức sức mạnh Stockfish Intelligence**: Preset `Beginner (~1350)`, `Club (~1800)`, `Master (~2200)`, `GM (~2600)` và `Max (Full Stockfish 17)` cùng tùy chỉnh `UCI_Elo` / `Skill Level` trong mục **`Nâng cao`**.
-- **277 khai cuộc song ngữ VI/EN (trên nền 1.101 thế cờ ECO A00–E99)**: Nhận diện khai cuộc ngoại tuyến (`<15ms`), hiển thị đồng bộ song ngữ Việt/Anh trên Desktop App, `MiniHintWindow` và Chrome Extension.
-- **Cập nhật 1-Click trong ứng dụng (`Reset để cập nhật` / `Reset to update`)**: Tự kiểm tra bản mới nhất từ GitHub Releases (`releases/latest`) khi mở app; nút cập nhật **chỉ hiển thị ở góc dưới khi có phiên bản mới** (ẩn gọn khi đang ở bản mới nhất), đối chiếu toàn vẹn **SHA-256** với `SHA256SUMS.txt` và cài đè im lặng không mất cấu hình hay Stockfish 17.
-- **Kiểm thử tự động toàn diện**: **625 kiểm thử tự động** (`599` .NET tests: `310` Backend + `289` Desktop; `26` JS Extension tests).
-- **Cài đặt Stockfish 17 tự động ngay lần đầu (C# First-Run Setup)**: Khi mở ứng dụng lần đầu, `Kazak.Desktop` tự phát hiện CPU (AVX2 / non-AVX2) và tải Stockfish 17 chính thức về `%LOCALAPPDATA%\kazak\Engine` mà không cần chạy script `.ps1`/`.bat`.
-- **Tinh chỉnh Engine trực tiếp (Engine Settings)**: Chuyển đổi nhanh các preset (`Fast` / `Balanced` / `Deep` / `Custom`) hoặc tùy chỉnh `Threads`, `Hash MB`, `Depth`, `MoveTime ms`, `MultiPV` ngay trong app và đồng bộ trực tiếp tới Stockfish qua UCI `setoption`.
-- **Tổng kết sau ván đấu thụ động (Post-Game Review)**: Theo dõi **Accuracy%**, **ACPL**, **Win%**, **Estimated ELO**, phân loại 10 cấp độ nước đi trên Virtual Board (Tab 2) và tóm tắt Top-5 khoảnh khắc bước ngoặt kèm nút sao chép FEN.
-- **Chế độ tìm nước thiên tài (Brilliant Search)**: Khi bật, Stockfish phân tích sâu hơn (MultiPV 5) và đánh dấu nước đi hy sinh quân nhưng vẫn giữ đánh giá sát tuyến tối ưu bằng màu **tím (`#a855f7`)** trên cả ứng dụng lẫn Chrome Extension.
-- **Chế độ gợi ý gọn (Compact Hint) & Cửa sổ Mini luôn nổi**: Tắt mũi tên trên bàn cờ, thay bằng văn bản nước đi tốt nhất (`e2 → e4`, kèm ký hiệu SAN) hiển thị trong **MiniHintWindow** và hộp chữ nhỏ ngoài bàn cờ (`#kazak-hint-box`).
-- **Thanh đánh giá (Eval bar), Top-3 PV, Debug Log & Điều khiển mũi tên**: Bật/tắt mũi tên nước đi, chế độ chỉ hiện nước tốt nhất (`Best-move-only`), bảng Debug Log trực tiếp, và trạng thái kết nối **Backend / Stockfish / Chrome Extension**.
-- **Giao diện Sáng / Tối & Song ngữ Việt / Anh**: Chuyển đổi tức thì giữa Light/Dark theme và Tiếng Việt / English, tự động lưu thiết lập cục bộ.
+- **Khung cửa sổ nguyên khối phong cách Antigravity (Monolithic Custom Chrome)**:
+  - Cửa sổ không viền hệ điều hành (`NoChrome`), thanh tiêu đề 42px liền khối mang tên **`kazak`** gọn sạch, pill trạng thái **`● Sẵn sàng`**, chuyển ngôn ngữ `VI/EN`, giao diện `Sáng/Tối` và cụm nút điều khiển cửa sổ vector sắc nét.
+- **Bàn cờ ảo trực tiếp 2 cột (`Bàn cờ ảo`) & Bàn cờ nổi thu gọn (`MiniHintWindow`)**:
+  - Mở rộng mượt sang bố cục 2 cột (`980px`) ngay trong tab **`Trực tiếp`**: hiển thị mũi tên nước tối ưu, Top-3 PV, nước Thiên tài `#a855f7` và mũi tên đe dọa ngay trên Bàn cờ ảo Desktop kể cả khi bàn cờ web tắt mũi tên.
+  - Tích hợp thanh tua lại nước đi ngay giữa trận (`|<`, `<`, `● Trực tiếp`, `>`, `>|`), bảng chấm điểm 10 cấp độ theo cặp nước đi Trắng/Đen và nút bung nhanh bàn cờ ảo `236px` ngay trong cửa sổ nổi luôn trên cùng (`Cửa sổ nổi`).
+- **Bàn cờ Web sạch mặc định & Phím tắt tập trung tức thì `Alt+K`**:
+  - Mặc định mới giữ bàn cờ Chess.com/Lichess sạch hoàn toàn (`ShowArrows = false`), chỉ vẽ mũi tên trên web khi bạn chủ động bật **`Mũi tên trên bàn cờ web`** hoặc kích hoạt **`⚡ Cờ chớp 1'`** trong lúc đang đấu (`playing`).
+  - Bấm **`Alt+K`** ngay trên tab trình duyệt để ẩn/hiện tức thì toàn bộ lớp phủ gợi ý kèm thông báo nhỏ tự mờ sau 1,4 giây mà không làm thay đổi cài đặt đã lưu.
+- **Bộ máy theo dõi ván đấu hợp nhất (Unified Live Match Engine)**:
+  - Khôi phục đầy đủ biên bản SAN từ DOM (bao gồm ký hiệu quân `[data-figurine]` trên Chess.com như `Nf3`, `Bb5+`) và tự bắt kịp cả các nước Bot phản hồi siêu nhanh (`<30ms`).
+  - Phân tách chặt 3 trạng thái vòng đời (`lobby` | `playing` | `ended`) để không vẽ nhầm gợi ý hay lưu rác ở trang chủ / màn chọn Bot; nhận diện chính xác kết quả tiếng Việt, tiếng Anh và đấu Bot (`"Bạn thắng!"`, `"Trắng thắng"`, `"Đen thắng"`, `"Hòa"`), tự lưu tăng dần vào SQLite `games.db` và tự mở **`Tổng kết`** 2 người chơi khi ván kết thúc.
+- **Tỉ lệ Thắng/Hòa/Thua (`WDL %`) & Chênh lệch chất (Material Imbalance)**:
+  - Thanh xác suất **Trắng % • Hòa % • Đen %** theo điểm centipawn và giai đoạn ván cờ, đi kèm dải quân đã ăn và điểm ưu thế chất (`+N`) cập nhật trực tiếp theo từng nước.
+- **Đồng hồ trực tiếp & `⚡ Turbo <15s` khi cạn giờ (Time-Trouble Turbo)**:
+  - Đọc đồng hồ hai bên theo thời gian thực; khi đồng hồ của bạn xuống dưới **15 giây**, backend tự chuyển sang ngân sách phân tích tốc độ cao tương đương Bullet (`IsTimeTroubleTurbo = true`) để phản hồi tức thì mà không ghi đè cấu hình Engine gốc.
+- **Biểu đồ thế trận trực tiếp (Live Momentum Graph) & Cảnh báo `⚡ Cơ hội phản công`**:
+  - Vẽ đường biến thiên thế trận ngay trong lúc đấu (bấm vào điểm bất kỳ để xem lại thế cờ) và bật băng rôn cảnh báo ngay khi đối thủ vừa đi nước `Inaccuracy`, `Mistake`, `Miss` hoặc `Blunder`.
+- **Điều hướng theo ngữ cảnh & Thống kê phong độ người chơi (Player Performance Insights)**:
+  - Thanh điều hướng chính tinh gọn còn 2 tab (**`Trực tiếp`** và **`Lịch sử ván đấu`**); không gian **`Bàn cờ & Xem lại`** (hỗ trợ 10 cấp độ badge `!!`, `!`, `★`, `Book`, `?!`, `?`, `Miss`, `??`, `Retry Mistake`, `What-If Sandbox`, `Batch Deep Review`, `PGN Import/Export`) chỉ mở ra đúng lúc bạn chọn ván cờ hoặc bấm từ bảng `Tổng kết`, kèm nút **`← Quay lại Lịch sử`**.
+  - Đầu mục **`Lịch sử ván đấu`** bổ sung dải **Player Performance Insights** (`/api/games/insights`): tổng số ván, tỉ lệ Thắng/Hòa/Thua, độ chính xác trung bình và khai cuộc ECO hiệu quả nhất.
+- **Chế độ Cờ chớp 1' (`⚡ Bullet 1'`), 5 mức sức mạnh Stockfish 17 & 277 khai cuộc VI/EN**:
+  - Quan sát DOM **18ms** + `MultiPV=1`, `80ms` cho cờ chớp; 5 preset sức mạnh (`Beginner ~1350` đến `Max Full Stockfish 17`); nhận diện ngoại tuyến 1.101 thế cờ ECO A00–E99 kèm 277 tên khai cuộc song ngữ Việt/Anh.
+- **Trợ lý liên kết Trình duyệt & Cập nhật 1-Click (`Reset để cập nhật`)**:
+  - Tự phát hiện trình duyệt Chromium mặc định (Chrome, Edge, Brave, Cốc Cốc, Vivaldi, Opera) với danh sách chẩn đoán 5 bước; tự tải Stockfish 17 (AVX2 / non-AVX2) ở lần mở đầu; tự kiểm tra bản mới trên GitHub Releases, đối chiếu `SHA256SUMS.txt` và nâng cấp tại chỗ giữ nguyên dữ liệu `%LOCALAPPDATA%\kazak\`.
+- **Kiểm thử tự động toàn diện**: **Hơn 630 kiểm thử tự động** bao phủ `.NET 9 Backend`, `Avalonia Desktop` và `Chrome Extension` trên cả Windows và Linux CI.
 
 ### Ảnh chụp màn hình / Screenshots
 
@@ -140,24 +151,25 @@ Default base URL: `http://localhost:5000`
 | Endpoint | Method | Description |
 |---|---|---|
 | `/` | `GET` | Root service info and endpoint map |
-| `/api/analyze` | `POST` | Analyze a FEN position (cancels any superseded in-flight search; returns `499` if cancelled; echoes active `settings` and optional `brilliantMove` / `san`) |
+| `/api/analyze` | `POST` | Analyze a FEN position + optional `gameMeta` (`gamePhase`, `moveHistorySan`, clocks, players); returns evaluation, `wdl`, `material`, `isTimeTroubleTurbo`, echoed `settings`, and optional `brilliantMove` / `san` |
 | `/api/analyze/status` | `GET` | Engine status, request/cache metrics, and Chrome extension presence (`extension.connected` / `lastSeenUtc` via `X-Kazak-Client: extension`) |
 | `/api/analyze/diagnostics` | `GET` | Engine diagnostics, resolved Stockfish path, and uptime |
 | `/api/analyze/latest` | `GET` | Most recent analysis result (includes echoed `settings`) |
 | `/api/analyze/reset` | `POST` | Cancel active search, reset evaluation baseline, and clear FEN cache |
-| `/api/settings` | `GET` | Fetch current persisted `KazakSettings` (including live engine options) |
+| `/api/settings` | `GET` | Fetch current persisted `KazakSettings` (including live engine options; fresh default `showArrows: false`) |
 | `/api/settings` | `PUT` | Validate, persist, apply UCI options, and broadcast updated `KazakSettings` via SignalR `ReceiveSettings` |
-| `/api/review/current` | `GET` | Current game passive review summary (Accuracy%, ACPL, Win%, move counts, Top-5 Key Moments) |
-| `/api/review/last` | `GET` | Most recently archived game review summary |
+| `/api/review/current` | `GET` | Unified 2-player live game review summary (White/Black Accuracy%, Est. ELO, 10-tier counts, WDL, Material, Counter-Attack alert, `liveMoves`) |
+| `/api/review/last` | `GET` | Most recently completed game review summary |
 | `/api/review/reset` | `POST` | Reset the active game review tracker |
 | `/api/games` | `GET` | List archived games from SQLite (paginated, searchable, filterable) |
+| `/api/games/insights` | `GET` | Aggregated Player Performance Insights (total/completed games, W/D/L win rate %, avg user accuracy %, strongest ECO opening) |
 | `/api/games/{id}` | `GET` | Fetch full archived game detail (10-tier counts, evals, player links) |
 | `/api/games/{id}/analyze` | `POST` / `DELETE` | Start or cancel Batch Deep Review for an archived game |
 | `/api/games/import-pgn` | `POST` | Import a PGN game into the local SQLite archive |
 | `/api/games/{id}/pgn` | `GET` | Export an archived game as annotated PGN |
 | `/api/games/sandbox-analyze` | `POST` | Analyze a What-If Sandbox position without mutating archived game state |
 | `/api/games/{id}` | `DELETE` | Delete an archived game from SQLite |
-| `/chessHub` | `WS` | SignalR hub broadcasting live analysis (`ReceiveAnalysis`), settings (`ReceiveSettings`), and post-game review (`ReceiveReviewSummary`) |
+| `/chessHub` | `WS` | SignalR hub broadcasting live analysis (`ReceiveAnalysis`), settings (`ReceiveSettings`), unified review (`ReceiveReviewSummary`), and SQLite archive updates (`ReceiveArchivedGameUpdate`) |
 
 CORS is restricted to `chrome-extension://` origins, `http(s)://localhost`, `http(s)://127.0.0.1`, and explicitly configured `Cors:AllowedOrigins`.
 
