@@ -97,7 +97,7 @@
   });
 
   const DEFAULT_SETTINGS = Object.freeze({
-    showArrows: true,
+    showArrows: false,
     bestMoveOnly: false,
     compactHint: false,
     brilliantMode: false,
@@ -127,6 +127,37 @@
     'study', 'swiss', 'team', 'terms', 'timeline', 'tournament', 'tournaments',
     'training', 'tv', 'video', 'watch',
   ]);
+
+  const CHESS_TITLE_PREFIX_RE = /^(?:\[?(?:GM|IM|FM|CM|NM|WGM|WIM|WFM|WCM|WNM|LM|AGM|AIM|AFM|ACM|BOT)\]?\s+)+(?=\S)/iu;
+  const TRAILING_RATING_RE = /\s*(?:\((?:\d{2,4}\??|unrated|chưa\s+xếp\s+hạng)\)|\[\d{2,4}\??\])\s*$/iu;
+
+  const UNSEATED_PLACEHOLDERS = new Set([
+    'opponent',
+    'đối thủ',
+    'waiting',
+    'waiting for opponent',
+    'đang chờ',
+    'đang chờ đối thủ',
+    'choose a bot',
+    'select a bot',
+    'chọn máy',
+    'chọn bot',
+    'player',
+    'người chơi',
+    'guest',
+    'bot',
+  ]);
+
+  const UNICODE_FIGURINE_MAP = Object.freeze({
+    '♔': 'K', '♚': 'K',
+    '♕': 'Q', '♛': 'Q',
+    '♖': 'R', '♜': 'R',
+    '♗': 'B', '♝': 'B',
+    '♘': 'N', '♞': 'N',
+    '♙': '',  '♟': '',
+  });
+
+  const LEGAL_SAN_RE = /^(?:O-O(?:-O)?|[KQRBN](?:[a-h]|[1-8]|[a-h][1-8])?x?[a-h][1-8]|(?:[a-h]x)?[a-h](?:[2-7]|[18]=[QRBN]))[+#]?$/;
 
   const CHESSCOM_RESERVED_PLAY_SEGMENTS = new Set([
     'computer', 'friend', 'friends', 'lobby', 'new', 'tournaments', 'watch',
@@ -227,7 +258,7 @@
   function resolveEffectiveOverlaySettings(rawSettings) {
     const s = normalizeSettings(rawSettings);
     const effectiveBulletMode = s.bulletMode;
-    const effectiveShowArrows = s.showArrows;
+    const effectiveShowArrows = s.showArrows || effectiveBulletMode;
     const effectiveCompactHint = s.compactHint;
 
     const isSuspendedByBullet = effectiveBulletMode;
@@ -561,6 +592,250 @@
   }
 
   /**
+   * Clean a scraped player display name (human or Bot, EN or VI).
+   * Strips chess title badges (GM, IM, FM, BOT, ...) and trailing rating suffixes "(1500)",
+   * preserves Unicode letters/marks, digits, spaces, '.', '-', '_' up to 50 chars,
+   * and returns '' for empty, unsafe markup, or unseated placeholders.
+   */
+  function cleanDisplayName(raw) {
+    if (typeof raw !== 'string') return '';
+    if (/[<>]/.test(raw) || /javascript\s*:/i.test(raw)) return '';
+
+    let s = raw.normalize('NFC').replace(/[\r\n\t\u00A0]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+
+    s = s.replace(CHESS_TITLE_PREFIX_RE, '').trim();
+    while (TRAILING_RATING_RE.test(s)) {
+      s = s.replace(TRAILING_RATING_RE, '').trim();
+    }
+    s = s.replace(CHESS_TITLE_PREFIX_RE, '').trim();
+
+    s = s.replace(/[^\p{L}\p{M}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim();
+    if (!s || !/[\p{L}\p{N}]/u.test(s)) return '';
+
+    const placeholderKey = s.replace(/[.…]+$/u, '').trim().toLowerCase();
+    if (!placeholderKey || UNSEATED_PLACEHOLDERS.has(placeholderKey)) return '';
+
+    return s.length > 50 ? s.slice(0, 50).trim() : s;
+  }
+
+  /**
+   * Extract a safe ASCII profile slug [A-Za-z0-9_-]{1,50} from a Chess.com /member/<slug>,
+   * Lichess /@/<slug>, or plain ASCII username. Returns null for Bots/Unicode/spaced names.
+   */
+  function extractProfileSlug(rawOrHref) {
+    if (typeof rawOrHref !== 'string') return null;
+    const s = rawOrHref.trim();
+    if (!s || /[<>]/.test(s) || /^javascript\s*:/i.test(s)) return null;
+
+    const ccMatch = s.match(/^(?:https?:\/\/(?:[a-z0-9-]+\.)?chess\.com)?\/member\/([A-Za-z0-9_-]{1,50})(?:[/?#]|$)/i);
+    if (ccMatch && ccMatch[1]) {
+      return cleanDisplayName(ccMatch[1]) ? ccMatch[1] : null;
+    }
+
+    const liMatch = s.match(/^(?:https?:\/\/(?:[a-z0-9-]+\.)?lichess\.org)?\/@\/([A-Za-z0-9_-]{1,50})(?:[/?#]|$)/i);
+    if (liMatch && liMatch[1]) {
+      return cleanDisplayName(liMatch[1]) ? liMatch[1] : null;
+    }
+
+    if (/^[A-Za-z0-9_-]{1,50}$/.test(s)) {
+      return cleanDisplayName(s) ? s : null;
+    }
+
+    return null;
+  }
+
+  function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /**
+   * Normalize game-over banner/modal text (explicit score, EN, VI, relative userColor, or named winner)
+   * into '1-0' | '0-1' | '1/2-1/2' | '*'.
+   */
+  function normalizeGameResult(text, userColor = 'w', players = null) {
+    if (typeof text !== 'string' || !text.trim()) return '*';
+    const t = text.normalize('NFC').replace(/\s+/g, ' ').trim();
+    const uColor = userColor === 'b' ? 'b' : 'w';
+    const userWin = uColor === 'b' ? '0-1' : '1-0';
+    const userLoss = uColor === 'b' ? '1-0' : '0-1';
+
+    // 1. Explicit scores
+    if (/(?:^|[^\d/])1\/2\s*[-–—]\s*1\/2(?:$|[^\d/])/.test(t) || /½\s*[-–—]\s*½/.test(t)) {
+      return '1/2-1/2';
+    }
+    if (/(?:^|[^\d/])1\s*[-–—]\s*0(?:$|[^\d/])/.test(t)) return '1-0';
+    if (/(?:^|[^\d/])0\s*[-–—]\s*1(?:$|[^\d/])/.test(t)) return '0-1';
+
+    // 2. Explicit White / Black outcomes (EN + VI)
+    if (/\bwhite\s+(?:won|wins|win|is\s+victorious)\b/i.test(t) || /\bblack\s+resigned\b/i.test(t)) {
+      return '1-0';
+    }
+    if (/\bblack\s+(?:won|wins|win|is\s+victorious)\b/i.test(t) || /\bwhite\s+resigned\b/i.test(t)) {
+      return '0-1';
+    }
+    if (/(?:^|[^\p{L}\p{N}])(?:(?:quân\s+)?trắng\s+(?:đã\s+)?thắng|(?:quân\s+)?đen\s+(?:đã\s+)?(?:đầu\s+hàng|xin\s+thua))(?=[^\p{L}\p{N}]|$)/iu.test(t)) {
+      return '1-0';
+    }
+    if (/(?:^|[^\p{L}\p{N}])(?:(?:quân\s+)?đen\s+(?:đã\s+)?thắng|(?:quân\s+)?trắng\s+(?:đã\s+)?(?:đầu\s+hàng|xin\s+thua))(?=[^\p{L}\p{N}]|$)/iu.test(t)) {
+      return '0-1';
+    }
+
+    // 3. Relative outcomes (You won/lost, Bạn thắng/thua) mapped via userColor
+    if (/\b(?:you\s+(?:won|win|are\s+victorious)|victory)\b/i.test(t)) return userWin;
+    if (/(?:^|[^\p{L}\p{N}])(?:bạn\s+(?:đã\s+)?thắng|chiến\s+thắng)(?=[^\p{L}\p{N}]|$)/iu.test(t)) {
+      return userWin;
+    }
+    if (/\b(?:you\s+(?:lost|lose)|defeat|opponent\s+(?:won|wins))\b/i.test(t)) return userLoss;
+    if (/(?:^|[^\p{L}\p{N}])(?:bạn\s+(?:đã\s+)?thua|thất\s+bại|đối\s+thủ\s+(?:đã\s+)?thắng)(?=[^\p{L}\p{N}]|$)/iu.test(t)) {
+      return userLoss;
+    }
+
+    // 4. Draw outcomes (EN + VI)
+    if (/\b(?:draw|drawn|stalemate|agreed\s+draw|threefold\s+repetition|repetition|insufficient\s+material|time\s*vs\.?\s*insufficient|timevsinsufficient|50-move\s+rule|fifty-move\s+rule|dead\s+position)\b/i.test(t)) {
+      return '1/2-1/2';
+    }
+    if (/(?:^|[^\p{L}\p{N}])(?:cờ\s+hòa|hòa\s+cờ|hòa\s+do\s+lặp\s+nước|lặp\s+lại\s+3\s+lần|bế\s+tắc|không\s+đủ\s+quân(?:\s+chiếu\s+hết)?|bất\s+phân\s+thắng\s+bại|hòa)(?=[^\p{L}\p{N}]|$)/iu.test(t)) {
+      return '1/2-1/2';
+    }
+
+    // 5. Named player/Bot winner fallback (e.g. "Nelson Thắng", "Cô giáo Mai Thắng", "Martin Won")
+    if (players && typeof players === 'object') {
+      const wName = cleanDisplayName(players.whiteName);
+      const bName = cleanDisplayName(players.blackName);
+      if (wName && (!bName || wName.toLowerCase() !== bName.toLowerCase())) {
+        const wRe = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegex(wName)}\\s+(?:đã\\s+)?(?:thắng|won|wins)(?=[^\\p{L}\\p{N}]|$)`, 'iu');
+        if (wRe.test(t)) return '1-0';
+      }
+      if (bName && (!wName || wName.toLowerCase() !== bName.toLowerCase())) {
+        const bRe = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegex(bName)}\\s+(?:đã\\s+)?(?:thắng|won|wins)(?=[^\\p{L}\\p{N}]|$)`, 'iu');
+        if (bRe.test(t)) return '0-1';
+      }
+    }
+
+    return '*';
+  }
+
+  /**
+   * Parse live clock strings ("10:00", "0:14.2", "00:09", "1:05:30") into integer seconds, or null.
+   */
+  function parseClockSeconds(raw) {
+    if (typeof raw !== 'string') return null;
+    const cleaned = raw
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .trim()
+      .replace(/\s*([:.])\s*/g, '$1');
+    if (!cleaned) return null;
+
+    const hms = cleaned.match(/^(\d{1,2}):([0-5]\d):([0-5]\d)(?:\.\d+)?$/);
+    if (hms) {
+      return parseInt(hms[1], 10) * 3600 + parseInt(hms[2], 10) * 60 + parseInt(hms[3], 10);
+    }
+
+    const ms = cleaned.match(/^(\d{1,3}):([0-5]\d)(?:\.\d+)?$/);
+    if (ms) {
+      return parseInt(ms[1], 10) * 60 + parseInt(ms[2], 10);
+    }
+
+    return null;
+  }
+
+  function normalizeFigurineLetter(rawFig) {
+    if (typeof rawFig !== 'string' || !rawFig.trim()) return '';
+    const ch = rawFig.trim();
+    if (Object.prototype.hasOwnProperty.call(UNICODE_FIGURINE_MAP, ch)) {
+      return UNICODE_FIGURINE_MAP[ch];
+    }
+    const upper = ch.toUpperCase();
+    return /^[KQRBN]$/.test(upper) ? upper : '';
+  }
+
+  /**
+   * Reconstruct an exact validated SAN move from a DOM move node's text and optional [data-figurine] piece.
+   * Handles piece figurines, promotion figurines ("e8=+" + "Q" -> "e8=Q+"), castling, Unicode glyphs,
+   * move-number prefixes, and avoids double-prefixing when text already starts with [KQRBN].
+   */
+  function extractSanFromMoveNode(rawText, figurinePiece = '') {
+    if (typeof rawText !== 'string') return null;
+
+    let s = rawText.replace(/[♔♚♕♛♖♜♗♝♘♞♙♟]/g, (m) => UNICODE_FIGURINE_MAP[m] ?? '');
+    // Strip Private-Use icon font glyphs & non-SAN noise
+    s = s.replace(/[^A-Za-z0-9+#=O0.!?\s-]/g, '').trim();
+    if (!s) return null;
+
+    // Strip leading move number ("1. e4", "12... Nf6") and trailing NAGs ("!", "!!", "?!")
+    s = s.replace(/^\d+\s*\.{1,3}\s*/, '').trim();
+    s = s.replace(/\s*e\.p\.?$/i, '').replace(/[!?]+$/, '').trim();
+    if (!s) return null;
+
+    // Normalize numeric castling
+    s = s.replace(/^0-0-0([+#]?)$/, 'O-O-O$1').replace(/^0-0([+#]?)$/, 'O-O$1');
+
+    const fig = normalizeFigurineLetter(figurinePiece);
+    if (fig && !/^O-O/.test(s)) {
+      if (s.includes('=')) {
+        // Figurine promotion DOM: e.g. "e8=+" + data-figurine="Q" -> "e8=Q+"
+        const promoMissing = s.match(/^([a-h](?:x[a-h])?[18]=)([+#]?)$/);
+        if (promoMissing && /^[QRBN]$/.test(fig)) {
+          s = `${promoMissing[1]}${fig}${promoMissing[2]}`;
+        }
+      } else if (!/^[KQRBN]/.test(s)) {
+        s = `${fig}${s}`;
+      }
+    }
+
+    return LEGAL_SAN_RE.test(s) ? s : null;
+  }
+
+  /**
+   * Classify current page lifecycle state into "lobby" | "playing" | "ended".
+   */
+  function detectGamePhase(ctx) {
+    const c = (ctx && typeof ctx === 'object') ? ctx : {};
+    const gameResult = typeof c.gameResult === 'string' ? c.gameResult.trim() : '*';
+    const isDecisiveOrDraw =
+      gameResult === '1-0' ||
+      gameResult === '0-1' ||
+      gameResult === '1/2-1/2' ||
+      gameResult === '½-½';
+
+    if (isDecisiveOrDraw || c.hasGameOverBanner === true) {
+      return 'ended';
+    }
+
+    const rawPath = typeof c.pathname === 'string' ? c.pathname.trim() : '';
+    const normPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+    if (normPath === '/' || normPath === '/home') {
+      return 'lobby';
+    }
+
+    const plyCount = (typeof c.plyCount === 'number' && Number.isFinite(c.plyCount))
+      ? Math.max(0, Math.floor(c.plyCount))
+      : 0;
+    const isStartpos = c.isStartpos !== undefined ? Boolean(c.isStartpos) : (plyCount === 0);
+    const externalGameId = (typeof c.externalGameId === 'string' && c.externalGameId.trim())
+      ? c.externalGameId.trim()
+      : null;
+    const hasBotPickerOpen = c.hasBotPickerOpen === true;
+    const hasMoveListDom = c.hasMoveListDom === true;
+    const hasActiveClocks = c.hasActiveClocks === true;
+    const whiteName = cleanDisplayName(c.whiteName);
+    const blackName = cleanDisplayName(c.blackName);
+
+    if (hasBotPickerOpen && plyCount === 0 && isStartpos) {
+      return 'lobby';
+    }
+    if (plyCount === 0 && isStartpos && !externalGameId && !hasMoveListDom && !hasActiveClocks) {
+      return 'lobby';
+    }
+    if (plyCount === 0 && isStartpos && (!whiteName || !blackName) && !externalGameId && !hasMoveListDom) {
+      return 'lobby';
+    }
+
+    return 'playing';
+  }
+
+  /**
    * Build a safe profile URL for a validated username on Chess.com or Lichess.
    * Strictly accepts alphanumeric, '_' and '-' usernames (1..50 chars); returns null otherwise.
    */
@@ -743,6 +1018,12 @@
     overlaySignature,
     isStartPositionFen,
     extractGameIdFromUrl,
+    cleanDisplayName,
+    extractProfileSlug,
+    normalizeGameResult,
+    parseClockSeconds,
+    extractSanFromMoveNode,
+    detectGamePhase,
     buildProfileUrl,
     detectNewGameTransition,
     pickHintCorner,

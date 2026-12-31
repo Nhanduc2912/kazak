@@ -14,6 +14,9 @@ const DRAW_MS = 1000;
 const SettingsHelper = globalThis.KazakSettings;
 
 let isEnabled         = true;
+let isFocusHidden     = false;
+let currentGamePhase  = 'lobby';
+let currentGameResult = '*';
 let lastFen           = '';
 let lastPlyCount      = -1;
 let lastHref          = location.href;
@@ -21,12 +24,20 @@ let lastGameSnapshot  = null;
 let lastRenderSig     = '';
 let lastAnalysis      = null;
 let lastSentOk        = true;
+let lastSentGamePhase = '';
+let lastSentGameResult = '*';
+let lastSentMoveCount = -1;
+let lastSentTimeTroubleTurbo = false;
 let currentSettings   = SettingsHelper.normalizeSettings(null);
 let arrowSvg          = null;
 let hintBox           = null;
+let focusToast        = null;
+let focusToastTimer   = null;
 let debounceTimer     = null;
 let resizeTimer       = null;
+let phaseMutTimer     = null;
 let boardObserver     = null;
+let pagePhaseObserver = null;
 let ancestorObservers = [];
 let _cachedBoard      = null;
 
@@ -54,8 +65,6 @@ const PIECE_MAP = {
   'bp':'p','bn':'n','bb':'b','br':'r','bq':'q','bk':'k',
 };
 
-const CHESS_TITLE_PREFIX_RE = /^(?:GM|IM|FM|CM|NM|WGM|WIM|WFM|WCM|WNM|LM|AGM|AIM|AFM|ACM|BOT)\s+/i;
-
 // ─────────────────────────────────────────────────────────────
 // PLATFORM & PASSIVE METADATA SCRAPING
 // ─────────────────────────────────────────────────────────────
@@ -66,58 +75,179 @@ function detectPlatform() {
   return null;
 }
 
-function parseRatingText(raw) {
+function isVisibleEl(el) {
+  if (!el) return false;
+  try {
+    const st = window.getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+  } catch (_) {}
+  return true;
+}
+
+function parseRatingText(raw, requireParens = false) {
   if (typeof raw !== 'string') return null;
-  const m = raw.match(/\b([1-3]?\d{3})\b/);
+  const m = requireParens
+    ? raw.match(/\((\d{3,4})\??\)/)
+    : raw.match(/\b(\d{3,4})\b/);
   if (!m) return null;
   const val = parseInt(m[1], 10);
   return (val >= 100 && val <= 4000) ? val : null;
 }
 
-function cleanUsername(raw) {
-  if (typeof raw !== 'string') return null;
-  const stripped = raw.replace(CHESS_TITLE_PREFIX_RE, '').trim();
-  const token = stripped.split(/\s+/)[0] || '';
-  return /^[A-Za-z0-9_-]{1,50}$/.test(token) ? token : null;
-}
-
-function makePlayerInfo(platform, username, rating) {
-  const clean = cleanUsername(username);
+function makePlayerInfo(platform, rawName, rawHrefOrSlug, rating, isBot = false) {
+  const displayName = SettingsHelper.cleanDisplayName(rawName);
+  let slug = SettingsHelper.extractProfileSlug(rawHrefOrSlug);
+  if (!slug && !isBot && displayName) {
+    slug = SettingsHelper.extractProfileSlug(displayName);
+  }
   return {
-    username: clean || '',
+    username: displayName,
     rating: typeof rating === 'number' && Number.isFinite(rating) ? rating : null,
-    profileUrl: clean ? SettingsHelper.buildProfileUrl(platform, clean) : null,
+    profileUrl: slug ? SettingsHelper.buildProfileUrl(platform, slug) : null,
   };
 }
 
-function normalizeGameResult(text) {
-  if (typeof text !== 'string' || !text.trim()) return '*';
-  const t = text.trim();
-  if (/\b1\s*[-–]\s*0\b/.test(t) || /white\s+(?:won|wins|is\s+victorious)/i.test(t)) return '1-0';
-  if (/\b0\s*[-–]\s*1\b/.test(t) || /black\s+(?:won|wins|is\s+victorious)/i.test(t)) return '0-1';
-  if (/(?:1\/2\s*[-–]\s*1\/2|½\s*[-–]\s*½)/.test(t) || /\b(?:draw|stalemate|agreed\s+draw|repetition)\b/i.test(t)) return '1/2-1/2';
-  return '*';
+function isChessComBotContainer(container) {
+  if (!container) return false;
+  if (container.querySelector('.bot-name, [data-cy="bot-tagline"], [class*="bot-component"]')) {
+    return true;
+  }
+  const titleBadge = container.querySelector('.user-chess-title, [data-cy="user-chess-title"], .cc-user-title-component');
+  if (titleBadge && /\bBOT\b/i.test(titleBadge.textContent || '')) {
+    return true;
+  }
+  return false;
 }
 
 function scrapeChessComPlayerFromContainer(container) {
-  if (!container) return { username: null, rating: null };
+  if (!container) return { name: '', href: '', rating: null, isBot: false };
   const nameEl =
+    container.querySelector('[data-test-element="user-tagline-username"]') ||
     container.querySelector('[data-cy="user-tagline-username"]') ||
+    container.querySelector('.cc-user-username-component') ||
     container.querySelector('.user-username-component') ||
+    container.querySelector('.bot-name') ||
     container.querySelector('a[href*="/member/"]') ||
+    container.querySelector('.user-tagline-component a, .user-tagline-component span') ||
     container.querySelector('.player-tagline a, .player-tagline span');
-  let username = null;
-  if (nameEl) {
-    const href = nameEl.getAttribute?.('href') || '';
-    const hrefMatch = href.match(/\/member\/([A-Za-z0-9_-]+)/i);
-    username = hrefMatch ? hrefMatch[1] : cleanUsername(nameEl.textContent || '');
-  }
+
+  const linkEl = container.querySelector('a[href*="/member/"]') || (nameEl?.tagName === 'A' ? nameEl : null);
+  const href = linkEl?.getAttribute?.('href') || '';
+  const name = nameEl ? (nameEl.textContent || '') : '';
+  const isBot = isChessComBotContainer(container);
+
   const ratingEl =
+    container.querySelector('[data-test-element="user-tagline-rating"]') ||
     container.querySelector('[data-cy="user-tagline-rating"]') ||
-    container.querySelector('.user-tagline-rating') ||
-    container.querySelector('.rating');
-  const rating = parseRatingText(ratingEl?.textContent || container.textContent || '');
-  return { username, rating };
+    container.querySelector('.cc-user-rating-white, .cc-user-rating-black') ||
+    container.querySelector('.user-tagline-rating, [class*="user-tagline-rating"]') ||
+    container.querySelector('.bot-rating, .rating');
+  const rating = ratingEl
+    ? parseRatingText(ratingEl.textContent || '', false)
+    : parseRatingText(container.textContent || '', true);
+
+  return { name, href, rating, isBot };
+}
+
+function extractClockFromEl(el) {
+  if (!el || !isVisibleEl(el)) return null;
+  const inner = el.matches?.('[data-cy="clock-time"], .clock-time-monospace, .time')
+    ? el
+    : (el.querySelector?.('[data-cy="clock-time"], .clock-time-monospace, .time') || el);
+  return SettingsHelper.parseClockSeconds(inner.textContent || '');
+}
+
+function scrapeChessComClocks(topContainer, bottomContainer, userColor) {
+  let topClockEl =
+    topContainer?.querySelector('[data-cy="clock-time"], .clock-time-monospace, .clock-component') ||
+    document.querySelector('#board-layout-player-top [data-cy="clock-time"], #board-layout-player-top .clock-time-monospace, #board-layout-player-top .clock-component, .clock-top [data-cy="clock-time"], .clock-top .clock-time-monospace, .clock-top.clock-component, .clock-top');
+  let bottomClockEl =
+    bottomContainer?.querySelector('[data-cy="clock-time"], .clock-time-monospace, .clock-component') ||
+    document.querySelector('#board-layout-player-bottom [data-cy="clock-time"], #board-layout-player-bottom .clock-time-monospace, #board-layout-player-bottom .clock-component, .clock-bottom [data-cy="clock-time"], .clock-bottom .clock-time-monospace, .clock-bottom.clock-component, .clock-bottom');
+
+  if (!topClockEl || !bottomClockEl) {
+    const allClocks = document.querySelectorAll('.clock-component, [data-cy="clock-time"], .clock-time-monospace');
+    if (allClocks.length >= 2) {
+      topClockEl = topClockEl || allClocks[0];
+      bottomClockEl = bottomClockEl || allClocks[allClocks.length - 1];
+    }
+  }
+
+  const topSec = extractClockFromEl(topClockEl);
+  const bottomSec = extractClockFromEl(bottomClockEl);
+  return {
+    whiteClockSeconds: userColor === 'w' ? bottomSec : topSec,
+    blackClockSeconds: userColor === 'w' ? topSec : bottomSec,
+  };
+}
+
+function scrapeLichessClocks(userColor) {
+  const whiteExplicit = document.querySelector('.rclock-white .time, .rclock-white');
+  const blackExplicit = document.querySelector('.rclock-black .time, .rclock-black');
+  if (whiteExplicit || blackExplicit) {
+    return {
+      whiteClockSeconds: extractClockFromEl(whiteExplicit),
+      blackClockSeconds: extractClockFromEl(blackExplicit),
+    };
+  }
+
+  const topSec = extractClockFromEl(document.querySelector('.rclock-top .time, .rclock-top'));
+  const bottomSec = extractClockFromEl(document.querySelector('.rclock-bottom .time, .rclock-bottom'));
+  return {
+    whiteClockSeconds: userColor === 'w' ? bottomSec : topSec,
+    blackClockSeconds: userColor === 'w' ? topSec : bottomSec,
+  };
+}
+
+function scrapeChessComGameOver(userColor, players) {
+  const candidates = [
+    document.querySelector('.game-over-modal-content'),
+    document.querySelector('[data-cy="game-over-modal"]'),
+    document.querySelector('.game-over-header-component'),
+    document.querySelector('.game-over-header-header'),
+    document.querySelector('.board-modal-container-container .header-title-component'),
+    document.querySelector('.result-row'),
+    document.querySelector('.move-list-result'),
+  ];
+
+  let hasGameOverBanner = false;
+  let gameResult = '*';
+
+  for (const el of candidates) {
+    if (!el || !isVisibleEl(el)) continue;
+    const text = (el.textContent || '').trim();
+    if (!text) continue;
+    hasGameOverBanner = true;
+    const parsed = SettingsHelper.normalizeGameResult(text, userColor, players);
+    if (parsed !== '*') {
+      gameResult = parsed;
+      break;
+    }
+  }
+
+  if (gameResult === '*') {
+    const titleEl = document.querySelector('.header-title-component');
+    if (titleEl && isVisibleEl(titleEl)) {
+      const parsed = SettingsHelper.normalizeGameResult(titleEl.textContent || '', userColor, players);
+      if (parsed !== '*') {
+        gameResult = parsed;
+        hasGameOverBanner = true;
+      }
+    }
+  }
+
+  if (gameResult === '*') {
+    const modalContainer = document.querySelector('.board-modal-container-container');
+    if (modalContainer && isVisibleEl(modalContainer)) {
+      const parsed = SettingsHelper.normalizeGameResult(modalContainer.textContent || '', userColor, players);
+      if (parsed !== '*') {
+        gameResult = parsed;
+        hasGameOverBanner = true;
+      }
+    }
+  }
+
+  return { gameResult, hasGameOverBanner };
 }
 
 function scrapeChessComMeta(userColor) {
@@ -125,7 +255,7 @@ function scrapeChessComMeta(userColor) {
   let bottomContainer = document.querySelector('#board-layout-player-bottom');
 
   if (!topContainer || !bottomContainer) {
-    const rows = document.querySelectorAll('.player-component, .player-row-component');
+    const rows = document.querySelectorAll('.player-component, .player-row-component, .user-tagline-component');
     if (rows.length >= 2) {
       topContainer = topContainer || rows[0];
       bottomContainer = bottomContainer || rows[rows.length - 1];
@@ -135,18 +265,24 @@ function scrapeChessComMeta(userColor) {
   const top = scrapeChessComPlayerFromContainer(topContainer);
   const bottom = scrapeChessComPlayerFromContainer(bottomContainer);
 
+  const isComputerRoute = /^\/(?:play|game)\/computer/i.test(location.pathname || '');
+  if (isComputerRoute) {
+    if (top && !top.href) top.isBot = true;
+    if (bottom && !bottom.href) bottom.isBot = true;
+  }
+
   const whiteRaw = userColor === 'w' ? bottom : top;
   const blackRaw = userColor === 'w' ? top : bottom;
 
-  // Game result
-  let gameResult = '*';
-  const resultEl =
-    document.querySelector('.game-over-modal-content .header-title-component') ||
-    document.querySelector('.game-over-header-header') ||
-    document.querySelector('.result-row, .move-list-result');
-  if (resultEl) {
-    gameResult = normalizeGameResult(resultEl.textContent || '');
-  }
+  const whitePlayer = makePlayerInfo('chess.com', whiteRaw.name, whiteRaw.href, whiteRaw.rating, whiteRaw.isBot);
+  const blackPlayer = makePlayerInfo('chess.com', blackRaw.name, blackRaw.href, blackRaw.rating, blackRaw.isBot);
+
+  const { gameResult, hasGameOverBanner } = scrapeChessComGameOver(userColor, {
+    whiteName: whitePlayer.username,
+    blackName: blackPlayer.username,
+  });
+
+  const clocks = scrapeChessComClocks(topContainer, bottomContainer, userColor);
 
   // Time control
   let timeControl = null;
@@ -158,56 +294,93 @@ function scrapeChessComMeta(userColor) {
   if (tcMatch) {
     timeControl = tcMatch[1].replace(/\s+/g, '');
   } else {
-    const clockEl = document.querySelector('.clock-component, .clock-time-monospace');
+    const clockEl = document.querySelector('.clock-component, [data-cy="clock-time"], .clock-time-monospace');
     const clockText = (clockEl?.textContent || '').trim();
     if (/^\d{1,2}:\d{2}/.test(clockText)) timeControl = clockText;
   }
 
+  const botPickerEl = document.querySelector(
+    '.bot-selection-component, .bot-selection-scroll, [data-cy="bot-selection"], [class*="bot-selection"], [data-cy="choose-bot-button"]'
+  );
+  const moveListEl = document.querySelector(
+    'wc-simple-move-list, vertical-move-list, .move-list-component, .play-controller-moves-container'
+  );
+
   return {
-    whitePlayer: makePlayerInfo('chess.com', whiteRaw.username, whiteRaw.rating),
-    blackPlayer: makePlayerInfo('chess.com', blackRaw.username, blackRaw.rating),
+    whitePlayer,
+    blackPlayer,
     gameResult,
+    hasGameOverBanner,
+    hasBotPickerOpen: isVisibleEl(botPickerEl) && !isVisibleEl(moveListEl),
+    hasMoveListDom: isVisibleEl(moveListEl),
+    whiteClockSeconds: clocks.whiteClockSeconds,
+    blackClockSeconds: clocks.blackClockSeconds,
     timeControl,
   };
 }
 
 function scrapeLichessPlayerFromContainer(container) {
-  if (!container) return { username: null, rating: null };
-  const linkEl = container.querySelector('a.user-link, .user-link');
-  let username = null;
-  if (linkEl) {
-    const href = linkEl.getAttribute?.('href') || linkEl.getAttribute?.('data-href') || '';
-    const hrefMatch = href.match(/\/@\/([A-Za-z0-9_-]+)/i);
-    username = hrefMatch ? hrefMatch[1] : cleanUsername(linkEl.textContent || '');
-  }
+  if (!container) return { name: '', href: '', rating: null, isBot: false };
+  const linkEl = container.querySelector('a.user-link, .user-link, a[href*="/@/"], .name');
+  const href = linkEl?.getAttribute?.('href') || linkEl?.getAttribute?.('data-href') || '';
+  const name = linkEl ? (linkEl.textContent || '') : (container.querySelector('.user')?.textContent || '');
+  const titleEl = container.querySelector('.utitle');
+  const isBot = !!(titleEl && /\bBOT\b/i.test(titleEl.textContent || '')) || /stockfish\s+level/i.test(name);
   const ratingEl = container.querySelector('rating');
-  const rating = parseRatingText(ratingEl?.textContent || container.textContent || '');
-  return { username, rating };
+  const rating = ratingEl
+    ? parseRatingText(ratingEl.textContent || '', false)
+    : parseRatingText(container.textContent || '', true);
+  return { name, href, rating, isBot };
 }
 
 function scrapeLichessMeta(userColor) {
   let whiteRaw = null;
   let blackRaw = null;
 
-  const metaWhite = document.querySelector('.game__meta__players .player.white');
-  const metaBlack = document.querySelector('.game__meta__players .player.black');
-  if (metaWhite || metaBlack) {
-    whiteRaw = scrapeLichessPlayerFromContainer(metaWhite);
-    blackRaw = scrapeLichessPlayerFromContainer(metaBlack);
-  } else {
-    const topEl = document.querySelector('.ruser-top');
-    const bottomEl = document.querySelector('.ruser-bottom');
+  const topEl = document.querySelector('.ruser-top');
+  const bottomEl = document.querySelector('.ruser-bottom');
+  if (topEl || bottomEl) {
     const top = scrapeLichessPlayerFromContainer(topEl);
     const bottom = scrapeLichessPlayerFromContainer(bottomEl);
     whiteRaw = userColor === 'w' ? bottom : top;
     blackRaw = userColor === 'w' ? top : bottom;
   }
 
-  let gameResult = '*';
-  const resEl = document.querySelector('.result-wrap .result, .result-wrap .status, .game__meta .status');
-  if (resEl) {
-    gameResult = normalizeGameResult(resEl.textContent || '');
+  const metaWhite = document.querySelector('.game__meta__players .player.white');
+  const metaBlack = document.querySelector('.game__meta__players .player.black');
+  if ((!whiteRaw?.name && metaWhite) || (!blackRaw?.name && metaBlack)) {
+    const mw = scrapeLichessPlayerFromContainer(metaWhite);
+    const mb = scrapeLichessPlayerFromContainer(metaBlack);
+    if (!whiteRaw?.name) whiteRaw = mw;
+    if (!blackRaw?.name) blackRaw = mb;
   }
+
+  const whitePlayer = makePlayerInfo('lichess', whiteRaw?.name || '', whiteRaw?.href || '', whiteRaw?.rating, whiteRaw?.isBot);
+  const blackPlayer = makePlayerInfo('lichess', blackRaw?.name || '', blackRaw?.href || '', blackRaw?.rating, blackRaw?.isBot);
+  const players = { whiteName: whitePlayer.username, blackName: blackPlayer.username };
+
+  let gameResult = '*';
+  let hasGameOverBanner = false;
+  const resultWrap = document.querySelector('.result-wrap');
+  if (resultWrap && isVisibleEl(resultWrap) && (resultWrap.textContent || '').trim()) {
+    hasGameOverBanner = true;
+    gameResult = SettingsHelper.normalizeGameResult(resultWrap.textContent || '', userColor, players);
+  }
+  if (gameResult === '*') {
+    const metaStatus = document.querySelector('.game__meta .result, .game__meta .status');
+    if (metaStatus && isVisibleEl(metaStatus)) {
+      const txt = (metaStatus.textContent || '').trim();
+      const parsed = SettingsHelper.normalizeGameResult(txt, userColor, players);
+      if (parsed !== '*') {
+        gameResult = parsed;
+        hasGameOverBanner = true;
+      } else if (/\b(?:aborted|checkmate|resigned|time\s*out|stalemate|draw|victorious|won|hết\s+giờ|chiếu\s+hết|đầu\s+hàng|hủy)\b/i.test(txt)) {
+        hasGameOverBanner = true;
+      }
+    }
+  }
+
+  const clocks = scrapeLichessClocks(userColor);
 
   let timeControl = null;
   const setupEl = document.querySelector('.game__meta .setup, .game__meta__infos .header .setup');
@@ -216,12 +389,110 @@ function scrapeLichessMeta(userColor) {
     timeControl = tcMatch[1].replace(/\s+/g, '');
   }
 
+  const moveListEl = document.querySelector('l4x, rml, .rmoves, .replay');
+
   return {
-    whitePlayer: makePlayerInfo('lichess', whiteRaw?.username, whiteRaw?.rating),
-    blackPlayer: makePlayerInfo('lichess', blackRaw?.username, blackRaw?.rating),
+    whitePlayer,
+    blackPlayer,
     gameResult,
+    hasGameOverBanner,
+    hasBotPickerOpen: false,
+    hasMoveListDom: isVisibleEl(moveListEl),
+    whiteClockSeconds: clocks.whiteClockSeconds,
+    blackClockSeconds: clocks.blackClockSeconds,
     timeControl,
   };
+}
+
+function readCleanMoveNodeText(el) {
+  if (!el) return '';
+  const target = el.querySelector?.('.node-highlight-content') || el;
+  let out = '';
+  for (const child of target.childNodes || []) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      out += child.nodeValue || '';
+    } else if (child.nodeType === Node.ELEMENT_NODE) {
+      const cls = typeof child.className === 'string' ? child.className : '';
+      if (/\b(?:move-time|time|clock|glyph|eval)\b/i.test(cls)) continue;
+      out += child.textContent || '';
+    }
+  }
+  return out || (target.textContent || '');
+}
+
+function scrapeMoveHistorySan(platform) {
+  const sanList = [];
+  try {
+    if (platform === 'chess.com') {
+      let nodes = Array.from(
+        document.querySelectorAll('wc-simple-move-list .main-line-row .node, vertical-move-list .main-line-row .node, .main-line-row .node')
+      );
+
+      if (nodes.length === 0) {
+        const plyEls = Array.from(
+          document.querySelectorAll('wc-simple-move-list [data-ply], vertical-move-list [data-ply], .move-list [data-ply], [data-ply]')
+        ).filter(el => !el.querySelector('[data-ply]') && !el.closest('.variation, .sub-line'));
+
+        if (plyEls.length > 0) {
+          const seenPlies = new Set();
+          plyEls.sort((a, b) => {
+            const pa = parseInt(a.getAttribute('data-ply') || '0', 10);
+            const pb = parseInt(b.getAttribute('data-ply') || '0', 10);
+            return pa - pb;
+          });
+          nodes = plyEls.filter(el => {
+            const p = el.getAttribute('data-ply');
+            if (!p || seenPlies.has(p)) return false;
+            seenPlies.add(p);
+            return true;
+          });
+        }
+      }
+
+      if (nodes.length === 0) {
+        nodes = Array.from(
+          document.querySelectorAll('wc-simple-move-list .node, vertical-move-list .node, .move-list .node, .play-controller-scrollable .node')
+        ).filter(el => !el.querySelector('.node') && !el.closest('.variation, .sub-line'));
+      }
+
+      for (const node of nodes) {
+        const contentEl = node.querySelector?.('.node-highlight-content') || node;
+        const figEl = contentEl.querySelector?.('[data-figurine]') || node.querySelector?.('[data-figurine]');
+        const fig = figEl?.getAttribute?.('data-figurine') || '';
+        const rawText = readCleanMoveNodeText(contentEl);
+        const san = SettingsHelper.extractSanFromMoveNode(rawText, fig);
+        if (san) sanList.push(san);
+      }
+      return sanList;
+    }
+
+    if (platform === 'lichess') {
+      let nodes = Array.from(document.querySelectorAll('l4x kwdb, kwdb'))
+        .filter(el => !el.closest('lines, interrupt, .variation'));
+
+      if (nodes.length === 0) {
+        nodes = Array.from(document.querySelectorAll('rml d, lila-move-list move, .moves m, .moves u'))
+          .filter(el => !el.closest('lines, interrupt, .variation'));
+      }
+
+      if (nodes.length === 0) {
+        const l4x = document.querySelector('l4x');
+        if (l4x) {
+          nodes = Array.from(l4x.children).filter(
+            el => !['I5Z', 'INTERRUPT', 'LINES'].includes(el.tagName)
+          );
+        }
+      }
+
+      for (const node of nodes) {
+        const fig = node.getAttribute?.('data-figurine') || node.querySelector?.('[data-figurine]')?.getAttribute?.('data-figurine') || '';
+        const san = SettingsHelper.extractSanFromMoveNode(node.textContent || '', fig);
+        if (san) sanList.push(san);
+      }
+      return sanList;
+    }
+  } catch (_) {}
+  return sanList;
 }
 
 function parseSquareNameFromEl(el) {
@@ -281,6 +552,10 @@ function resetGameState() {
   lastRenderSig = '';
   lastAnalysis = null;
   lastSentOk = true;
+  lastSentGamePhase = '';
+  lastSentGameResult = '*';
+  lastSentMoveCount = -1;
+  lastSentTimeTroubleTurbo = false;
   if (ctxOk()) {
     chrome.runtime.sendMessage({ type: 'RESET_REQUEST' }).catch(() => {});
     chrome.runtime.sendMessage({ type: 'CLEAR_BADGE' }).catch(() => {});
@@ -288,15 +563,87 @@ function resetGameState() {
   clearOverlay();
 }
 
-function collectGameMeta(fen, plyCount, userColor, grid) {
+function scrapeLiveDomState(userColor, isStartposFallback = false) {
   const platform = detectPlatform();
   const externalGameId = SettingsHelper.extractGameIdFromUrl(location.href);
-  const currSnapshot = {
+  const moveHistorySan = scrapeMoveHistorySan(platform);
+  const plyCount = moveHistorySan.length || getPlyCount();
+
+  let scraped = {
+    whitePlayer: { username: '', rating: null, profileUrl: null },
+    blackPlayer: { username: '', rating: null, profileUrl: null },
+    gameResult: '*',
+    hasGameOverBanner: false,
+    hasBotPickerOpen: false,
+    hasMoveListDom: moveHistorySan.length > 0,
+    whiteClockSeconds: null,
+    blackClockSeconds: null,
+    timeControl: null,
+  };
+  try {
+    if (platform === 'chess.com') scraped = scrapeChessComMeta(userColor);
+    else if (platform === 'lichess') scraped = scrapeLichessMeta(userColor);
+  } catch (_) {}
+
+  const hasActiveClocks =
+    typeof scraped.whiteClockSeconds === 'number' ||
+    typeof scraped.blackClockSeconds === 'number';
+  const hasMoveListDom = scraped.hasMoveListDom || moveHistorySan.length > 0;
+
+  const gamePhase = SettingsHelper.detectGamePhase({
+    pathname: location.pathname || '/',
     externalGameId,
+    plyCount,
+    isStartpos: isStartposFallback,
+    gameResult: scraped.gameResult,
+    hasGameOverBanner: scraped.hasGameOverBanner,
+    hasBotPickerOpen: scraped.hasBotPickerOpen,
+    hasMoveListDom,
+    hasActiveClocks,
+    whiteName: scraped.whitePlayer?.username || '',
+    blackName: scraped.blackPlayer?.username || '',
+  });
+
+  const userClockSeconds = userColor === 'w' ? scraped.whiteClockSeconds : scraped.blackClockSeconds;
+  const timeTroubleTurbo = (
+    gamePhase === 'playing' &&
+    typeof userClockSeconds === 'number' &&
+    userClockSeconds > 0 &&
+    userClockSeconds < 15
+  );
+
+  currentGamePhase = gamePhase;
+  currentGameResult = scraped.gameResult;
+
+  return {
+    platform,
+    externalGameId,
+    moveHistorySan,
+    plyCount,
+    scraped,
+    gamePhase,
+    userClockSeconds,
+    timeTroubleTurbo,
+  };
+}
+
+function refreshLiveGamePhase() {
+  const userColor = getUserColor();
+  const isStartpos = lastFen ? SettingsHelper.isStartPositionFen(lastFen) : (getPlyCount() === 0);
+  return scrapeLiveDomState(userColor, isStartpos);
+}
+
+function collectGameMeta(fen, userColor, grid, liveState) {
+  const isStartpos = SettingsHelper.isStartPositionFen(fen);
+  const state = liveState || scrapeLiveDomState(userColor, isStartpos);
+  const plyCount = state.plyCount;
+
+  const currSnapshot = {
+    externalGameId: state.externalGameId,
     moveCount: plyCount,
     userColor,
     fen,
-    isStartpos: SettingsHelper.isStartPositionFen(fen),
+    isStartpos,
   };
 
   const isNewGame = SettingsHelper.detectNewGameTransition(lastGameSnapshot, currSnapshot);
@@ -306,27 +653,21 @@ function collectGameMeta(fen, plyCount, userColor, grid) {
   lastGameSnapshot = currSnapshot;
   lastHref = location.href;
 
-  let scraped = {
-    whitePlayer: { username: null, rating: null, profileUrl: null },
-    blackPlayer: { username: null, rating: null, profileUrl: null },
-    gameResult: '*',
-    timeControl: null,
-  };
-  try {
-    if (platform === 'chess.com') scraped = scrapeChessComMeta(userColor);
-    else if (platform === 'lichess') scraped = scrapeLichessMeta(userColor);
-  } catch (_) {}
-
   return {
-    platform,
-    externalGameId,
-    whitePlayer: scraped.whitePlayer,
-    blackPlayer: scraped.blackPlayer,
+    platform: state.platform,
+    externalGameId: state.externalGameId,
+    gamePhase: state.gamePhase,
+    whitePlayer: state.scraped.whitePlayer,
+    blackPlayer: state.scraped.blackPlayer,
     userColor,
     moveCount: plyCount,
+    moveHistorySan: state.moveHistorySan,
     lastMoveUci: scrapeLastMoveUci(grid),
-    gameResult: scraped.gameResult,
-    timeControl: scraped.timeControl,
+    gameResult: state.scraped.gameResult,
+    timeControl: state.scraped.timeControl,
+    whiteClockSeconds: state.scraped.whiteClockSeconds,
+    blackClockSeconds: state.scraped.blackClockSeconds,
+    timeTroubleTurbo: state.timeTroubleTurbo,
     isNewGame,
   };
 }
@@ -374,21 +715,29 @@ function getUserColor() { return isBoardFlipped() ? 'b' : 'w'; }
 
 // ─── Ply count & active color ──────────────────────────────────
 function getPlyCount() {
+  const nonEmptyCount = (nodeList) => {
+    let count = 0;
+    for (const el of nodeList) {
+      if ((el.textContent || '').trim().length > 0 || el.querySelector?.('[data-figurine]')) count++;
+    }
+    return count;
+  };
+
   // Method 1: [data-ply] elements (live games)
-  const plyEls = document.querySelectorAll('[data-ply]');
-  if (plyEls.length > 0) return plyEls.length;
+  const plyCount1 = nonEmptyCount(document.querySelectorAll('[data-ply]'));
+  if (plyCount1 > 0) return plyCount1;
 
   // Method 1.5: Lichess move list elements
-  const lichessMoves = document.querySelectorAll('rml d, lila-move-list move, .moves u, .moves m');
-  if (lichessMoves.length > 0) return lichessMoves.length;
+  const lichessCount = nonEmptyCount(document.querySelectorAll('l4x kwdb, kwdb, rml d, lila-move-list move, .moves u, .moves m'));
+  if (lichessCount > 0) return lichessCount;
 
-  // Method 2: .node elements in move list (bot games)
-  const nodes = document.querySelectorAll('.move-list .node, .play-controller-scrollable .node');
-  if (nodes.length > 0) return nodes.length;
+  // Method 2: .node elements in move list (live & bot games)
+  const nodeCount = nonEmptyCount(document.querySelectorAll('wc-simple-move-list .node, .main-line-row .node, .move-list .node, .play-controller-scrollable .node'));
+  if (nodeCount > 0) return nodeCount;
 
   // Method 3: Vertical move list nodes
-  const vertNodes = document.querySelectorAll('vertical-move-list .node');
-  if (vertNodes.length > 0) return vertNodes.length;
+  const vertCount = nonEmptyCount(document.querySelectorAll('vertical-move-list .node'));
+  if (vertCount > 0) return vertCount;
 
   // Method 4: Parse move text from move list container
   const moveContainers = document.querySelectorAll(
@@ -427,7 +776,12 @@ function getPlyCount() {
   return 0;
 }
 
-function getActiveColor() { return getPlyCount() % 2 === 0 ? 'w' : 'b'; }
+function getCurrentPlyCount() {
+  const san = scrapeMoveHistorySan(detectPlatform());
+  return san.length || getPlyCount();
+}
+
+function getActiveColor() { return getCurrentPlyCount() % 2 === 0 ? 'w' : 'b'; }
 function isUserTurn()     { return getActiveColor() === getUserColor(); }
 
 // ─── Early new-game check on ply drop ──────────────────────────
@@ -540,6 +894,15 @@ function applyAnalysis(data, forceRedraw) {
     currentSettings = SettingsHelper.normalizeSettings(data.settings);
   }
 
+  // STRICT OVERLAY GATE: never draw web arrows or #kazak-hint-box outside active 'playing' phase
+  if (currentGamePhase !== 'playing') {
+    clearOverlay();
+    lastRenderSig = '';
+    lastAnalysis = null;
+    safeSend({ type: 'CLEAR_BADGE' });
+    return;
+  }
+
   const analysisTurn = (data.fen?.split(' ')[1]) || 'w';
   const userColor    = getUserColor();
 
@@ -550,12 +913,19 @@ function applyAnalysis(data, forceRedraw) {
     return;
   }
 
+  lastAnalysis = data;
+
+  if (isFocusHidden) {
+    clearOverlay();
+    lastRenderSig = '';
+    return;
+  }
+
   const flipped = isBoardFlipped();
   const sig = SettingsHelper.overlaySignature(data, currentSettings, flipped);
   if (!forceRedraw && sig === lastRenderSig) return;
 
   lastRenderSig = sig;
-  lastAnalysis = data;
 
   const plan = SettingsHelper.planOverlay(data, currentSettings);
   if (plan.mode === 'none') {
@@ -925,11 +1295,100 @@ function clearOverlay() {
   clearHintBox();
 }
 
+function showFocusToast(message) {
+  clearTimeout(focusToastTimer);
+  if (!focusToast || !document.body.contains(focusToast)) {
+    document.getElementById('kazak-focus-toast')?.remove();
+    const el = document.createElement('div');
+    el.id = 'kazak-focus-toast';
+    el.style.cssText = [
+      'position:fixed',
+      'top:16px',
+      'right:16px',
+      'pointer-events:none',
+      'user-select:none',
+      'z-index:2147483646',
+      'background:rgba(15,17,23,0.94)',
+      'color:#f1f5f9',
+      'border:1px solid rgba(225,29,72,0.52)',
+      'border-radius:999px',
+      'padding:6px 14px',
+      'font-family:"Segoe UI",system-ui,sans-serif',
+      'font-size:12px',
+      'font-weight:600',
+      'letter-spacing:0.2px',
+      'box-shadow:0 4px 14px rgba(0,0,0,0.45)',
+      'transition:opacity 0.2s ease',
+      'opacity:1',
+    ].join(';');
+    document.body.appendChild(el);
+    focusToast = el;
+  }
+  focusToast.textContent = message;
+  focusToast.style.opacity = '1';
+  focusToastTimer = setTimeout(() => {
+    if (focusToast) {
+      focusToast.remove();
+      focusToast = null;
+    }
+  }, 1400);
+}
+
+// ─── Alt+K Instant Focus Hotkey (temporary web overlay hide/show) ───
+window.addEventListener('keydown', (ev) => {
+  if (!isEnabled || !ctxOk()) return;
+  if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.code !== 'KeyK' || ev.repeat) return;
+
+  const target = ev.target;
+  const active = document.activeElement;
+  for (const node of [target, active]) {
+    if (!node) continue;
+    const tag = (node.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || node.isContentEditable) {
+      return;
+    }
+  }
+
+  ev.preventDefault();
+  isFocusHidden = !isFocusHidden;
+  lastRenderSig = '';
+
+  if (isFocusHidden) {
+    clearOverlay();
+    showFocusToast('kazak • Đã ẩn gợi ý web (Alt+K)');
+  } else {
+    refreshLiveGamePhase();
+    if (currentGamePhase === 'playing') {
+      if (lastAnalysis) applyAnalysis(lastAnalysis, true);
+      else pollAndDraw();
+    } else {
+      clearOverlay();
+    }
+    showFocusToast('kazak • Đã hiện gợi ý web (Alt+K)');
+  }
+});
+
 // ─────────────────────────────────────────────────────────────
 // POLL /latest -> apply live settings & draw for user's moves
 // ─────────────────────────────────────────────────────────────
 async function pollAndDraw() {
   if (!isEnabled || !ctxOk()) return;
+
+  const live = refreshLiveGamePhase();
+  if (
+    live.gamePhase !== lastSentGamePhase ||
+    (live.scraped.gameResult !== '*' && live.scraped.gameResult !== lastSentGameResult) ||
+    live.moveHistorySan.length !== lastSentMoveCount ||
+    (live.timeTroubleTurbo && !lastSentTimeTroubleTurbo)
+  ) {
+    onBoardChanged();
+  }
+
+  // STRICT OVERLAY GATE
+  if (currentGamePhase !== 'playing' || isFocusHidden) {
+    clearOverlay();
+    return;
+  }
 
   try {
     const response = await new Promise((resolve, reject) => {
@@ -950,15 +1409,17 @@ async function pollAndDraw() {
 
 // Reposition arrows / compact hint box cleanly when viewport resizes
 window.addEventListener('resize', () => {
-  if (!isEnabled || !lastAnalysis) return;
+  if (!isEnabled || !lastAnalysis || currentGamePhase !== 'playing' || isFocusHidden) return;
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    if (isEnabled && lastAnalysis) applyAnalysis(lastAnalysis, true);
+    if (isEnabled && lastAnalysis && currentGamePhase === 'playing' && !isFocusHidden) {
+      applyAnalysis(lastAnalysis, true);
+    }
   }, 150);
 });
 
 // ─────────────────────────────────────────────────────────────
-// CORE: board changed -> read & send FEN + gameMeta
+// CORE: board or lifecycle changed -> read & send FEN + gameMeta
 // ─────────────────────────────────────────────────────────────
 function onBoardChanged() {
   if (!isEnabled || !ctxOk()) return;
@@ -968,23 +1429,50 @@ function onBoardChanged() {
     const result = readBoard();
     if (!result) return;
 
-    const plyCount      = getPlyCount();
-    const activeColor   = plyCount % 2 === 0 ? 'w' : 'b';
     const isWhiteBottom = !isBoardFlipped();
     const userColor     = isWhiteBottom ? 'w' : 'b';
+    const prelimFen     = toFen(result.grid, 'w');
+    const isStartpos    = SettingsHelper.isStartPositionFen(prelimFen);
+    const liveState     = scrapeLiveDomState(userColor, isStartpos);
+    const plyCount      = liveState.plyCount;
+    const activeColor   = plyCount % 2 === 0 ? 'w' : 'b';
     const fen           = toFen(result.grid, activeColor);
     const urlChanged    = location.href !== lastHref;
 
-    if (fen === lastFen && lastSentOk && !urlChanged) return;
+    if (currentGamePhase !== 'playing' || isFocusHidden) {
+      clearOverlay();
+    }
 
-    const gameMeta = collectGameMeta(fen, plyCount, userColor, result.grid);
+    const phaseChanged  = liveState.gamePhase !== lastSentGamePhase;
+    const resultChanged = liveState.scraped.gameResult !== '*' && liveState.scraped.gameResult !== lastSentGameResult;
+    const movesChanged  = liveState.moveHistorySan.length !== lastSentMoveCount;
+    const turboActivated = liveState.timeTroubleTurbo && !lastSentTimeTroubleTurbo;
+
+    if (
+      fen === lastFen &&
+      lastSentOk &&
+      !urlChanged &&
+      !phaseChanged &&
+      !resultChanged &&
+      !movesChanged &&
+      !turboActivated
+    ) {
+      return;
+    }
+
+    const gameMeta = collectGameMeta(fen, userColor, result.grid, liveState);
     lastFen = fen;
     lastPlyCount = plyCount;
+    lastSentGamePhase = gameMeta.gamePhase;
+    lastSentGameResult = gameMeta.gameResult;
+    lastSentMoveCount = gameMeta.moveHistorySan.length;
+    lastSentTimeTroubleTurbo = gameMeta.timeTroubleTurbo;
     lastSentOk = false;
 
     console.log(
-      `[kazak] FEN | active=${activeColor} | user=${userColor} | flipped=${!isWhiteBottom}` +
-      ` | ply=${plyCount} | debounce=${debounceMs}ms | newGame=${gameMeta.isNewGame}`
+      `[kazak] FEN | phase=${gameMeta.gamePhase} | active=${activeColor} | user=${userColor}` +
+      ` | ply=${plyCount} | result=${gameMeta.gameResult} | turbo=${gameMeta.timeTroubleTurbo}` +
+      ` | debounce=${debounceMs}ms | newGame=${gameMeta.isNewGame}`
     );
     sendFen(fen, isWhiteBottom, gameMeta);
     safeSend({ type: 'FEN_UPDATE', fen, gameMeta });
@@ -994,10 +1482,58 @@ function onBoardChanged() {
 // ─────────────────────────────────────────────────────────────
 // MutationObserver: watch board DOM for changes
 // ─────────────────────────────────────────────────────────────
+const LIFECYCLE_MUTATION_SELECTOR = [
+  '.game-over-modal-content',
+  '[data-cy="game-over-modal"]',
+  '.game-over-header-component',
+  '.header-title-component',
+  '.board-modal-container-container',
+  '.result-row',
+  '.move-list-result',
+  '.result-wrap',
+  '.game__meta .status',
+  'wc-simple-move-list',
+  'vertical-move-list',
+  'l4x',
+  'kwdb',
+  '.bot-selection-component',
+].join(',');
+
+function nodeTouchesLifecycleDom(node) {
+  if (!node || node.nodeType !== Node.ELEMENT_NODE) return false;
+  if (node.id === 'ca-svg' || node.id === 'kazak-hint-box' || node.id === 'kazak-focus-toast') return false;
+  return !!(node.matches?.(LIFECYCLE_MUTATION_SELECTOR) || node.querySelector?.(LIFECYCLE_MUTATION_SELECTOR));
+}
+
+function attachPagePhaseObserver() {
+  if (pagePhaseObserver || !document.body) return;
+  pagePhaseObserver = new MutationObserver((mutations) => {
+    if (!ctxOk()) { pagePhaseObserver?.disconnect(); pagePhaseObserver = null; return; }
+    let relevant = false;
+    for (const m of mutations) {
+      for (const n of m.addedNodes) {
+        if (nodeTouchesLifecycleDom(n)) { relevant = true; break; }
+      }
+      if (relevant) break;
+      for (const n of m.removedNodes) {
+        if (nodeTouchesLifecycleDom(n)) { relevant = true; break; }
+      }
+      if (relevant) break;
+    }
+    if (!relevant) return;
+    clearTimeout(phaseMutTimer);
+    phaseMutTimer = setTimeout(() => {
+      onBoardChanged();
+    }, 80);
+  });
+  pagePhaseObserver.observe(document.body, { childList: true, subtree: true });
+}
+
 function attachObserver() {
   boardObserver?.disconnect();
   ancestorObservers.forEach(obs => obs.disconnect());
   ancestorObservers = [];
+  attachPagePhaseObserver();
 
   const boardEl = getBoard();
   if (!boardEl) return false;
@@ -1005,7 +1541,7 @@ function attachObserver() {
   const root = boardEl.shadowRoot || boardEl;
   boardObserver = new MutationObserver(() => {
     if (!ctxOk()) { boardObserver?.disconnect(); boardObserver = null; return; }
-    const ply = getPlyCount();
+    const ply = getCurrentPlyCount();
     checkNewGame(ply);
     lastPlyCount = ply;
     onBoardChanged();
@@ -1052,15 +1588,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       reply({ ok: true, isEnabled });
     } else if (msg?.type === 'GET_STATUS') {
       const r = readBoard();
+      const live = refreshLiveGamePhase();
       reply({
-        isEnabled, lastFen,
+        isEnabled,
+        isFocusHidden,
+        lastFen,
         boardDetected : !!r,
         pieceCount    : r?.placed ?? 0,
         flipped       : isBoardFlipped(),
         userColor     : getUserColor(),
         activeColor   : getActiveColor(),
         isUserTurn    : isUserTurn(),
-        plyCount      : getPlyCount(),
+        plyCount      : live.plyCount,
+        gamePhase     : live.gamePhase,
+        gameResult    : live.scraped.gameResult,
+        timeTroubleTurbo: live.timeTroubleTurbo,
         settings      : currentSettings,
       });
     }
@@ -1104,9 +1646,22 @@ function start() {
     if (!boardObserver) attachObserver();
     const result = readBoard();
     if (!result) return;
-    const fen = toFen(result.grid, getActiveColor());
-    if (fen !== lastFen || !lastSentOk || location.href !== lastHref) onBoardChanged();
+    const live = refreshLiveGamePhase();
+    const activeColor = live.plyCount % 2 === 0 ? 'w' : 'b';
+    const fen = toFen(result.grid, activeColor);
+    if (
+      fen !== lastFen ||
+      !lastSentOk ||
+      location.href !== lastHref ||
+      live.gamePhase !== lastSentGamePhase ||
+      (live.scraped.gameResult !== '*' && live.scraped.gameResult !== lastSentGameResult) ||
+      live.moveHistorySan.length !== lastSentMoveCount
+    ) {
+      onBoardChanged();
+    }
   }, 2000);
+
+  onBoardChanged();
 
   const flipped = isBoardFlipped();
   console.log(

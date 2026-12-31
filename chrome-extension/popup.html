@@ -99,9 +99,52 @@
     .dot.green { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
     .dot.red   { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
     .dot.yellow{ background: #eab308; box-shadow: 0 0 6px #eab308; }
-    .status-text { color: #cbd5e1; font-size: 12px; }
+    .status-text { color: #cbd5e1; font-size: 12px; flex: 1; min-width: 0; }
+    .phase-badge {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .phase-badge[hidden] { display: none; }
+    .phase-badge.lobby {
+      background: rgba(148,163,184,0.14);
+      border: 1px solid rgba(148,163,184,0.32);
+      color: #cbd5e1;
+    }
+    .phase-badge.playing {
+      background: rgba(34,197,94,0.16);
+      border: 1px solid rgba(34,197,94,0.40);
+      color: #86efac;
+    }
+    .phase-badge.ended {
+      background: rgba(225,29,72,0.16);
+      border: 1px solid rgba(225,29,72,0.42);
+      color: #fda4af;
+    }
     .board-status { color: #94a3b8; font-size: 11px; padding-left: 16px; }
     .board-status:empty { display: none; }
+    .shortcut-note {
+      margin-top: 6px;
+      font-size: 10px;
+      color: #64748b;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .shortcut-kbd {
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: #cbd5e1;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 10px;
+      font-weight: 600;
+    }
 
     /* Read-only mode flags */
     .modes-bar {
@@ -461,6 +504,7 @@
     <div class="status-line">
       <div class="dot" id="engineDot"></div>
       <span class="status-text" id="engineStatus">Checking backend...</span>
+      <span class="phase-badge" id="gamePhaseBadge" hidden>Lobby</span>
     </div>
     <div class="board-status" id="boardStatus"></div>
   </div>
@@ -491,6 +535,10 @@
       </div>
       <div class="port-feedback" id="portFeedback"></div>
     </details>
+    <div class="shortcut-note">
+      <span>Instant Web Focus Toggle</span>
+      <kbd class="shortcut-kbd">Alt+K</kbd>
+    </div>
   </div>
 
   <div id="mainContent">
@@ -501,7 +549,7 @@
   </div>
 
   <div class="footer" id="footerVersion">
-    kazak v2.0.3 • Powered by Stockfish
+    kazak v3.0.0 • Powered by Stockfish
   </div>
 
   <script src="kazak-settings.js"></script>

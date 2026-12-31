@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import KazakSettings from '../chrome-extension/kazak-settings.js';
 
@@ -27,15 +28,48 @@ const SAMPLE_ANALYSIS = Object.freeze({
   opening: { eco: 'C50', name: 'Italian Game', isBookPosition: true },
 });
 
-describe('manifest.json contract', () => {
-  it('keeps version at 2.0.3 and declares localhost optional_host_permissions', () => {
+describe('manifest.json & v3.0.0 version sync contract', () => {
+  it('syncs version 3.0.0 across manifest.json, background.js, and popup.html', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '2.0.3');
+    assert.equal(manifest.version, '3.0.0');
     assert.deepEqual(manifest.optional_host_permissions, [
       'http://localhost:*/*',
       'http://127.0.0.1:*/*',
     ]);
     assert.ok(manifest.host_permissions.includes('http://localhost:5000/*'));
+
+    const bgSrc = fs.readFileSync(path.join(EXT_DIR, 'background.js'), 'utf8');
+    assert.match(bgSrc, /'3\.0\.0'/);
+    assert.doesNotMatch(bgSrc, /2\.0\.3/);
+
+    const popupHtml = fs.readFileSync(path.join(EXT_DIR, 'popup.html'), 'utf8');
+    assert.match(popupHtml, /v3\.0\.0/);
+    assert.match(popupHtml, /Alt\+K/);
+    assert.doesNotMatch(popupHtml, /2\.0\.3/);
+  });
+});
+
+describe('v3.0.0 default clean web board & Bullet override', () => {
+  it('defaults showArrows to false so web board stays clean until enabled or bulletMode is active', () => {
+    assert.equal(KazakSettings.DEFAULT_SETTINGS.showArrows, false);
+    assert.equal(KazakSettings.normalizeSettings(null).showArrows, false);
+    assert.equal(KazakSettings.normalizeSettings({}).showArrows, false);
+
+    const defaultPlan = KazakSettings.planOverlay(SAMPLE_ANALYSIS, null);
+    assert.equal(defaultPlan.mode, 'none');
+    assert.equal(defaultPlan.arrows.length, 0);
+
+    const bulletOverrideEff = KazakSettings.resolveEffectiveOverlaySettings({ bulletMode: true });
+    assert.equal(bulletOverrideEff.raw.showArrows, false);
+    assert.equal(bulletOverrideEff.effectiveShowArrows, true);
+    assert.equal(bulletOverrideEff.effectiveBestMoveOnly, true);
+
+    const bulletPlan = KazakSettings.planOverlay(SAMPLE_ANALYSIS, { bulletMode: true });
+    assert.equal(bulletPlan.mode, 'arrows');
+    assert.equal(bulletPlan.instant, true);
+    assert.equal(bulletPlan.arrows.length, 1);
+    assert.equal(bulletPlan.arrows[0].move, 'c1g5');
+    assert.equal(bulletPlan.threatArrow, null);
   });
 });
 
@@ -100,15 +134,16 @@ describe('resolveEffectiveOverlaySettings parent-child matrix', () => {
                 // Input preferences are never mutated
                 assert.deepEqual(input, snapshot);
 
+                const expectedEffectiveArrows = showArrows || bulletMode;
                 assert.equal(eff.effectiveBulletMode, bulletMode);
-                assert.equal(eff.effectiveShowArrows, showArrows);
+                assert.equal(eff.effectiveShowArrows, expectedEffectiveArrows);
                 assert.equal(eff.effectiveCompactHint, compactHint);
                 assert.equal(eff.disableAnimations, bulletMode);
                 assert.equal(eff.observerDebounceMs, bulletMode ? 18 : 100);
                 assert.equal(eff.isSuspendedByBullet, bulletMode);
-                assert.equal(eff.isSuspendedByArrowsOff, !showArrows);
+                assert.equal(eff.isSuspendedByArrowsOff, !expectedEffectiveArrows);
 
-                if (!showArrows) {
+                if (!expectedEffectiveArrows) {
                   assert.equal(eff.effectiveBestMoveOnly, false);
                   assert.equal(eff.effectiveShowThreatArrow, false);
                 } else if (bulletMode) {
@@ -507,5 +542,592 @@ describe('backend port clamping & popup descriptors', () => {
     assert.equal(byKey.brilliantMode.suspended, true);
     assert.equal(byKey.showThreatArrow.effectiveOn, false);
     assert.equal(byKey.showThreatArrow.suspended, true);
+  });
+});
+
+describe('cleanDisplayName', () => {
+  it('strips chess title prefixes and trailing ratings while preserving Unicode, Bot, and ASCII names', () => {
+    assert.equal(KazakSettings.cleanDisplayName('GM Hikaru (3215)'), 'Hikaru');
+    assert.equal(KazakSettings.cleanDisplayName('IM Levy_Rozman (2410)'), 'Levy_Rozman');
+    assert.equal(KazakSettings.cleanDisplayName('WGM Anna-Maja'), 'Anna-Maja');
+    assert.equal(KazakSettings.cleanDisplayName('BOT Nelson (1300)'), 'Nelson');
+    assert.equal(KazakSettings.cleanDisplayName('[BOT] Martin (250)'), 'Martin');
+    assert.equal(KazakSettings.cleanDisplayName('Cô giáo Mai (1500)'), 'Cô giáo Mai');
+    assert.equal(KazakSettings.cleanDisplayName('Cô giáo Mai'), 'Cô giáo Mai');
+    assert.equal(KazakSettings.cleanDisplayName('Nhanduc2912'), 'Nhanduc2912');
+    assert.equal(KazakSettings.cleanDisplayName('Dr. Wolf'), 'Dr. Wolf');
+    assert.equal(KazakSettings.cleanDisplayName('Guest849201'), 'Guest849201');
+  });
+
+  it('truncates overlong names to 50 chars and rejects placeholders or unsafe markup', () => {
+    const longName = 'A'.repeat(65);
+    assert.equal(KazakSettings.cleanDisplayName(longName).length, 50);
+
+    const placeholders = [
+      '',
+      '   ',
+      'Opponent',
+      'opponent',
+      'Đối thủ',
+      'Waiting',
+      'Waiting...',
+      'Waiting…',
+      'Đang chờ',
+      'Đang chờ...',
+      'Choose a Bot',
+      'Chọn máy',
+      'Player',
+      'Guest',
+      '...',
+      '<script>alert(1)</script>',
+      null,
+      undefined,
+    ];
+    for (const p of placeholders) {
+      assert.equal(KazakSettings.cleanDisplayName(p), '', `Expected empty string for placeholder: ${String(p)}`);
+    }
+  });
+});
+
+describe('extractProfileSlug', () => {
+  it('extracts safe ASCII username slugs from Chess.com /member/, Lichess /@/, or plain usernames', () => {
+    assert.equal(KazakSettings.extractProfileSlug('/member/Nhanduc2912'), 'Nhanduc2912');
+    assert.equal(
+      KazakSettings.extractProfileSlug('https://www.chess.com/member/Hikaru_99-GM?tab=games'),
+      'Hikaru_99-GM'
+    );
+    assert.equal(KazakSettings.extractProfileSlug('/@/DrNykterstein'), 'DrNykterstein');
+    assert.equal(
+      KazakSettings.extractProfileSlug('https://lichess.org/@/DrNykterstein/all'),
+      'DrNykterstein'
+    );
+    assert.equal(KazakSettings.extractProfileSlug('Nhanduc2912'), 'Nhanduc2912');
+  });
+
+  it('returns null for Bot/Unicode/spaced display names, placeholders, and unsafe URLs', () => {
+    const nonSlugs = [
+      'Cô giáo Mai',
+      'Coach Danny',
+      'BOT Nelson',
+      'Dr. Wolf',
+      'Opponent',
+      'Waiting...',
+      'Đối thủ',
+      'Choose a Bot',
+      '/member/../admin',
+      'https://evil.com/member/Nhanduc2912',
+      'javascript:alert(1)',
+      '<script>alert(1)</script>',
+      '',
+      null,
+      undefined,
+    ];
+    for (const raw of nonSlugs) {
+      assert.equal(KazakSettings.extractProfileSlug(raw), null, `Expected null slug for: ${String(raw)}`);
+    }
+  });
+});
+
+describe('normalizeGameResult', () => {
+  it('parses explicit scores, English results, and Vietnamese results', () => {
+    assert.equal(KazakSettings.normalizeGameResult('1-0'), '1-0');
+    assert.equal(KazakSettings.normalizeGameResult('0-1'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('1/2-1/2'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('½-½'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('White won by checkmate'), '1-0');
+    assert.equal(KazakSettings.normalizeGameResult('Black won on time'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('Draw by repetition'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('Stalemate'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('Insufficient material'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('TimeVsInsufficient'), '1/2-1/2');
+
+    assert.equal(KazakSettings.normalizeGameResult('Trắng thắng'), '1-0');
+    assert.equal(KazakSettings.normalizeGameResult('Đen thắng do đầu hàng'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('Hòa'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('Cờ hòa'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('Bế tắc'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('Hòa do lặp nước'), '1/2-1/2');
+    assert.equal(KazakSettings.normalizeGameResult('Không đủ quân chiếu hết'), '1/2-1/2');
+  });
+
+  it('maps relative outcomes (You won/lost, Bạn thắng/thua) via userColor', () => {
+    assert.equal(KazakSettings.normalizeGameResult('You won!', 'w'), '1-0');
+    assert.equal(KazakSettings.normalizeGameResult('You Win', 'b'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('Victory', 'b'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('You lost', 'w'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('Defeat', 'b'), '1-0');
+
+    assert.equal(KazakSettings.normalizeGameResult('Bạn thắng!', 'w'), '1-0');
+    assert.equal(KazakSettings.normalizeGameResult('Bạn thắng!', 'b'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('Bạn đã thắng • Chiếu hết', 'b'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('Chiến thắng', 'w'), '1-0');
+    assert.equal(KazakSettings.normalizeGameResult('Bạn thua', 'w'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('Bạn đã thua • Hết giờ', 'b'), '1-0');
+    assert.equal(KazakSettings.normalizeGameResult('Thất bại', 'w'), '0-1');
+  });
+
+  it('returns * for ambiguous reason-only text unless paired with winner/score', () => {
+    assert.equal(KazakSettings.normalizeGameResult('Chiếu hết', 'w'), '*');
+    assert.equal(KazakSettings.normalizeGameResult('Hết giờ', 'b'), '*');
+    assert.equal(KazakSettings.normalizeGameResult('Đầu hàng', 'w'), '*');
+    assert.equal(KazakSettings.normalizeGameResult('Checkmate', 'w'), '*');
+
+    assert.equal(KazakSettings.normalizeGameResult('Chiếu hết • 0-1', 'w'), '0-1');
+    assert.equal(KazakSettings.normalizeGameResult('Bạn thắng! bằng Chiếu hết', 'b'), '0-1');
+    assert.equal(
+      KazakSettings.normalizeGameResult('Nelson Thắng bằng Chiếu hết', 'w', {
+        whiteName: 'Nhanduc2912',
+        blackName: 'Nelson',
+      }),
+      '0-1'
+    );
+  });
+});
+
+describe('parseClockSeconds', () => {
+  it('parses MM:SS, M:SS.t, and H:MM:SS clocks into integer seconds', () => {
+    assert.equal(KazakSettings.parseClockSeconds('10:00'), 600);
+    assert.equal(KazakSettings.parseClockSeconds('0:14.2'), 14);
+    assert.equal(KazakSettings.parseClockSeconds('00:09'), 9);
+    assert.equal(KazakSettings.parseClockSeconds('1:05:30'), 3930);
+    assert.equal(KazakSettings.parseClockSeconds('09:42'), 582);
+    assert.equal(KazakSettings.parseClockSeconds('00 : 14 . 8'), 14);
+  });
+
+  it('returns null for invalid clock strings', () => {
+    assert.equal(KazakSettings.parseClockSeconds(''), null);
+    assert.equal(KazakSettings.parseClockSeconds('1500'), null);
+    assert.equal(KazakSettings.parseClockSeconds('10:75'), null);
+    assert.equal(KazakSettings.parseClockSeconds('-0:10'), null);
+    assert.equal(KazakSettings.parseClockSeconds(null), null);
+    assert.equal(KazakSettings.parseClockSeconds(undefined), null);
+  });
+});
+
+describe('extractSanFromMoveNode', () => {
+  it('reconstructs piece SAN with figurinePiece, pawn promotions, castling, and avoids double-prefixing', () => {
+    assert.equal(KazakSettings.extractSanFromMoveNode('f3', 'N'), 'Nf3');
+    assert.equal(KazakSettings.extractSanFromMoveNode('xd5+', 'Q'), 'Qxd5+');
+    assert.equal(KazakSettings.extractSanFromMoveNode('ae1', 'R'), 'Rae1');
+    assert.equal(KazakSettings.extractSanFromMoveNode('xf7+', 'B'), 'Bxf7+');
+    assert.equal(KazakSettings.extractSanFromMoveNode('Nf3', 'N'), 'Nf3');
+    assert.equal(KazakSettings.extractSanFromMoveNode('Qxd5+', 'Q'), 'Qxd5+');
+    assert.equal(KazakSettings.extractSanFromMoveNode('O-O', ''), 'O-O');
+    assert.equal(KazakSettings.extractSanFromMoveNode('O-O-O+', ''), 'O-O-O+');
+    assert.equal(KazakSettings.extractSanFromMoveNode('0-0'), 'O-O');
+    assert.equal(KazakSettings.extractSanFromMoveNode('e8=Q#'), 'e8=Q#');
+    assert.equal(KazakSettings.extractSanFromMoveNode('e8=+', 'Q'), 'e8=Q+');
+    assert.equal(KazakSettings.extractSanFromMoveNode('exd8=#', 'N'), 'exd8=N#');
+    assert.equal(KazakSettings.extractSanFromMoveNode('e4'), 'e4');
+    assert.equal(KazakSettings.extractSanFromMoveNode('1. e4'), 'e4');
+    assert.equal(KazakSettings.extractSanFromMoveNode('♘f3!'), 'Nf3');
+  });
+
+  it('returns null for illegal or non-move tokens', () => {
+    assert.equal(KazakSettings.extractSanFromMoveNode('xd5+', ''), null);
+    assert.equal(KazakSettings.extractSanFromMoveNode('NNf3', ''), null);
+    assert.equal(KazakSettings.extractSanFromMoveNode('1-0', ''), null);
+    assert.equal(KazakSettings.extractSanFromMoveNode('...', ''), null);
+    assert.equal(KazakSettings.extractSanFromMoveNode('e8', ''), null);
+    assert.equal(KazakSettings.extractSanFromMoveNode('', ''), null);
+    assert.equal(KazakSettings.extractSanFromMoveNode(null, 'N'), null);
+  });
+});
+
+describe('detectGamePhase', () => {
+  it('classifies lobby, playing, and ended phases across home, bot picker, matchmaking, live, and finished games', () => {
+    // Ended via result or banner
+    assert.equal(
+      KazakSettings.detectGamePhase({ pathname: '/game/live/123', plyCount: 42, isStartpos: false, gameResult: '1-0' }),
+      'ended'
+    );
+    assert.equal(
+      KazakSettings.detectGamePhase({ pathname: '/play/computer', plyCount: 30, isStartpos: false, gameResult: '*', hasGameOverBanner: true }),
+      'ended'
+    );
+
+    // Home routes
+    assert.equal(
+      KazakSettings.detectGamePhase({ pathname: '/', plyCount: 0, isStartpos: true, gameResult: '*' }),
+      'lobby'
+    );
+    assert.equal(
+      KazakSettings.detectGamePhase({ pathname: '/home', plyCount: 0, isStartpos: true, gameResult: '*' }),
+      'lobby'
+    );
+
+    // Bot picker open on /play/computer before clicking Play
+    assert.equal(
+      KazakSettings.detectGamePhase({
+        pathname: '/play/computer',
+        externalGameId: null,
+        plyCount: 0,
+        isStartpos: true,
+        gameResult: '*',
+        hasGameOverBanner: false,
+        hasBotPickerOpen: true,
+        hasMoveListDom: false,
+        hasActiveClocks: false,
+        whiteName: 'Nhanduc2912',
+        blackName: 'Nelson',
+      }),
+      'lobby'
+    );
+
+    // Unpaired seek / decorative startpos board without move list or clocks or game ID
+    assert.equal(
+      KazakSettings.detectGamePhase({
+        pathname: '/play/online',
+        externalGameId: null,
+        plyCount: 0,
+        isStartpos: true,
+        gameResult: '*',
+        hasGameOverBanner: false,
+        hasBotPickerOpen: false,
+        hasMoveListDom: false,
+        hasActiveClocks: false,
+        whiteName: 'Nhanduc2912',
+        blackName: 'Hikaru',
+      }),
+      'lobby'
+    );
+
+    // Matchmaking preview with clock visible, but opponent still unseated ("Opponent" / "Waiting...")
+    assert.equal(
+      KazakSettings.detectGamePhase({
+        pathname: '/play/online',
+        externalGameId: null,
+        plyCount: 0,
+        isStartpos: true,
+        gameResult: '*',
+        hasGameOverBanner: false,
+        hasBotPickerOpen: false,
+        hasMoveListDom: false,
+        hasActiveClocks: true,
+        whiteName: 'Nhanduc2912',
+        blackName: 'Waiting...',
+      }),
+      'lobby'
+    );
+
+    // Bot game after clicking Play (bot picker closed, move list mounted, both names seated)
+    assert.equal(
+      KazakSettings.detectGamePhase({
+        pathname: '/play/computer',
+        externalGameId: null,
+        plyCount: 0,
+        isStartpos: true,
+        gameResult: '*',
+        hasGameOverBanner: false,
+        hasBotPickerOpen: false,
+        hasMoveListDom: true,
+        hasActiveClocks: false,
+        whiteName: 'Nhanduc2912',
+        blackName: 'Cô giáo Mai',
+      }),
+      'playing'
+    );
+
+    // Live game URL at move 0
+    assert.equal(
+      KazakSettings.detectGamePhase({
+        pathname: '/game/live/9988776655',
+        externalGameId: '9988776655',
+        plyCount: 0,
+        isStartpos: true,
+        gameResult: '*',
+      }),
+      'playing'
+    );
+
+    // Mid-game
+    assert.equal(
+      KazakSettings.detectGamePhase({
+        pathname: '/play/computer',
+        externalGameId: null,
+        plyCount: 2,
+        isStartpos: false,
+        gameResult: '*',
+      }),
+      'playing'
+    );
+  });
+});
+
+describe('content.js v3.0.0 runtime contracts (overlay gate, Alt+K focus hotkey, gameMeta fields)', () => {
+  it('includes strict overlay gating, Alt+K focus toast, and v3.0.0 gameMeta payload fields without auto-play', () => {
+    const contentSrc = fs.readFileSync(path.join(EXT_DIR, 'content.js'), 'utf8');
+    assert.match(contentSrc, /KeyK/);
+    assert.match(contentSrc, /kazak-focus-toast/);
+    assert.match(contentSrc, /kazak • Đã ẩn gợi ý web \(Alt\+K\)/);
+    assert.match(contentSrc, /kazak • Đã hiện gợi ý web \(Alt\+K\)/);
+    assert.match(contentSrc, /isContentEditable/);
+    assert.match(contentSrc, /gamePhase/);
+    assert.match(contentSrc, /moveHistorySan/);
+    assert.match(contentSrc, /whiteClockSeconds/);
+    assert.match(contentSrc, /blackClockSeconds/);
+    assert.match(contentSrc, /timeTroubleTurbo/);
+
+    // Hard scope boundary: never dispatch synthetic clicks or mouse events on boards
+    assert.doesNotMatch(contentSrc, /dispatchEvent\s*\(\s*new\s+(?:Mouse|Pointer|Keyboard)Event/);
+  });
+
+  it('executes Alt+K focus toggle, strict phase overlay gating, figurine SAN scraping, and <15s turbo in VM harness', async () => {
+    const windowListeners = new Map();
+    const sentMessages = [];
+    const appendedEls = new Map();
+
+    const makeStubEl = (tag = 'DIV', opts = {}) => {
+      const children = [];
+      const attrs = new Map(Object.entries(opts.attrs || {}));
+      const el = {
+        nodeType: 1,
+        tagName: tag.toUpperCase(),
+        id: opts.id || '',
+        className: opts.className || '',
+        textContent: opts.textContent || '',
+        isContentEditable: !!opts.isContentEditable,
+        style: {},
+        dataset: {},
+        classList: {
+          contains: (cls) => (opts.classes || []).includes(cls),
+          [Symbol.iterator]: function* () { yield* (opts.classes || []); },
+        },
+        parentElement: null,
+        childNodes: opts.childNodes || [],
+        children,
+        getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+        setAttribute: (k, v) => { if (k === 'id') el.id = String(v); attrs.set(k, String(v)); },
+        appendChild: (c) => { c.parentElement = el; children.push(c); if (c.id) appendedEls.set(c.id, c); return c; },
+        remove: () => {
+          if (el.parentElement) {
+            const idx = el.parentElement.children.indexOf(el);
+            if (idx >= 0) el.parentElement.children.splice(idx, 1);
+          }
+          if (el.id) appendedEls.delete(el.id);
+        },
+        querySelectorAll: (sel) => {
+          if (sel.includes('line,circle')) {
+            return children.filter(c => c.tagName === 'LINE' || c.tagName === 'CIRCLE');
+          }
+          return opts.queryAll ? (opts.queryAll(sel) || []) : [];
+        },
+        querySelector: (sel) => (opts.query ? opts.query(sel) : null),
+        matches: (sel) => (opts.matches ? opts.matches(sel) : false),
+        closest: () => null,
+        getBoundingClientRect: () => ({ left: 100, top: 100, width: 400, height: 400 }),
+      };
+      return el;
+    };
+
+    // Build 4-ply board (1. e4 e5 2. Nf3 Nc6) with both kings + pieces
+    const boardPieces = [
+      makeStubEl('DIV', { classes: ['piece', 'wk', 'square-51'] }),
+      makeStubEl('DIV', { classes: ['piece', 'bk', 'square-58'] }),
+      makeStubEl('DIV', { classes: ['piece', 'wp', 'square-54'] }),
+      makeStubEl('DIV', { classes: ['piece', 'bp', 'square-55'] }),
+      makeStubEl('DIV', { classes: ['piece', 'wn', 'square-63'] }),
+      makeStubEl('DIV', { classes: ['piece', 'bn', 'square-36'] }),
+    ];
+    const boardEl = makeStubEl('WC-CHESS-BOARD', {
+      queryAll: (sel) => (sel.includes('piece') ? boardPieces : []),
+    });
+
+    const makeMoveNode = (ply, text, fig = '') => {
+      const figSpan = fig ? makeStubEl('SPAN', { attrs: { 'data-figurine': fig } }) : null;
+      const textNode = { nodeType: 3, nodeValue: text };
+      return makeStubEl('DIV', {
+        attrs: { 'data-ply': String(ply) },
+        textContent: text,
+        childNodes: figSpan ? [figSpan, textNode] : [textNode],
+        query: (sel) => (sel === '[data-figurine]' ? figSpan : null),
+      });
+    };
+    const moveNodes = [
+      makeMoveNode(1, 'e4'),
+      makeMoveNode(2, 'e5'),
+      makeMoveNode(3, 'f3', 'N'),
+      makeMoveNode(4, 'c6', 'N'),
+    ];
+
+    const topPlayer = makeStubEl('DIV', {
+      textContent: 'BOT Cô giáo Mai (1500)',
+      query: (sel) => {
+        if (sel.includes('bot-name')) return makeStubEl('SPAN', { textContent: 'Cô giáo Mai' });
+        if (sel.includes('rating')) return makeStubEl('SPAN', { textContent: '(1500)' });
+        if (sel.includes('clock')) return makeStubEl('SPAN', { textContent: '04:52', matches: () => true });
+        return null;
+      },
+    });
+    const bottomPlayer = makeStubEl('DIV', {
+      textContent: 'Nhanduc2912 (1620)',
+      query: (sel) => {
+        if (sel.includes('user-tagline-username')) return makeStubEl('A', { textContent: 'Nhanduc2912', attrs: { href: '/member/Nhanduc2912' } });
+        if (sel.includes('href*="/member/"')) return makeStubEl('A', { textContent: 'Nhanduc2912', attrs: { href: '/member/Nhanduc2912' } });
+        if (sel.includes('rating')) return makeStubEl('SPAN', { textContent: '(1620)' });
+        if (sel.includes('clock')) return makeStubEl('SPAN', { textContent: '0:12.4', matches: () => true });
+        return null;
+      },
+    });
+    const moveListContainer = makeStubEl('WC-SIMPLE-MOVE-LIST', { textContent: '1. e4 e5 2. Nf3 Nc6' });
+    let gameOverModal = null;
+
+    const documentStub = {
+      activeElement: null,
+      body: {
+        contains: (el) => !!el && (el === boardEl || appendedEls.has(el.id)),
+        appendChild: (el) => { if (el.id) appendedEls.set(el.id, el); return el; },
+      },
+      getElementById: (id) => appendedEls.get(id) || null,
+      createElement: (tag) => makeStubEl(tag),
+      createElementNS: (_ns, tag) => makeStubEl(tag),
+      querySelector: (sel) => {
+        if (sel === 'wc-chess-board') return boardEl;
+        if (sel === '#board-layout-player-top') return topPlayer;
+        if (sel === '#board-layout-player-bottom') return bottomPlayer;
+        if (sel.includes('wc-simple-move-list')) return moveListContainer;
+        if (sel === '.game-over-modal-content' && gameOverModal) return gameOverModal;
+        return null;
+      },
+      querySelectorAll: (sel) => {
+        if (sel.includes('.main-line-row .node')) return moveNodes;
+        if (sel.includes('[data-ply]')) return moveNodes;
+        return [];
+      },
+    };
+
+    let analyzeHandlerSettings = { showArrows: false, bulletMode: true };
+    let runtimeListener = null;
+    let nextTimerId = 1;
+    const pendingTimers = new Map();
+    const flushTimers = () => {
+      const entries = [...pendingTimers.entries()];
+      pendingTimers.clear();
+      for (const [, fn] of entries) fn();
+    };
+
+    const sandbox = {
+      KazakSettings,
+      Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 },
+      MutationObserver: class { observe() {} disconnect() {} },
+      location: { href: 'https://www.chess.com/play/computer', hostname: 'www.chess.com', pathname: '/play/computer' },
+      window: {
+        innerWidth: 1280,
+        innerHeight: 800,
+        screenX: 0,
+        screenY: 0,
+        getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
+        addEventListener: (ev, fn) => windowListeners.set(ev, fn),
+      },
+      document: documentStub,
+      console: { log() {}, warn() {}, error() {} },
+      setTimeout: (fn) => {
+        const id = nextTimerId++;
+        pendingTimers.set(id, fn);
+        return id;
+      },
+      clearTimeout: (id) => pendingTimers.delete(id),
+      setInterval: () => 1,
+      clearInterval: () => {},
+      chrome: {
+        runtime: {
+          id: 'kazak-test-ext-id',
+          lastError: null,
+          onMessage: { addListener: (fn) => { runtimeListener = fn; } },
+          sendMessage: (msg, cb) => {
+            sentMessages.push(msg);
+            if (msg.type === 'ANALYZE_REQUEST' && cb) {
+              cb({
+                ok: true,
+                data: {
+                  fen: msg.fen,
+                  evaluation: 45,
+                  bestMoves: [{ move: 'f1c4', san: 'Bc4', score: 45, depth: 12 }],
+                  settings: analyzeHandlerSettings,
+                },
+              });
+            }
+            return Promise.resolve();
+          },
+        },
+      },
+    };
+    sandbox.globalThis = sandbox;
+
+    const contentCode = fs.readFileSync(path.join(EXT_DIR, 'content.js'), 'utf8');
+    vm.runInNewContext(contentCode, sandbox);
+
+    // Flush start() timer, then flush debounced onBoardChanged() timer + microtasks
+    flushTimers();
+    flushTimers();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const analyzeReq = sentMessages.find((m) => m.type === 'ANALYZE_REQUEST');
+    assert.ok(analyzeReq, 'Expected ANALYZE_REQUEST to be sent');
+    assert.equal(analyzeReq.gameMeta.gamePhase, 'playing');
+    assert.deepEqual([...analyzeReq.gameMeta.moveHistorySan], ['e4', 'e5', 'Nf3', 'Nc6']);
+    assert.equal(analyzeReq.gameMeta.whitePlayer.username, 'Nhanduc2912');
+    assert.equal(analyzeReq.gameMeta.whitePlayer.profileUrl, 'https://www.chess.com/member/Nhanduc2912');
+    assert.equal(analyzeReq.gameMeta.blackPlayer.username, 'Cô giáo Mai');
+    assert.equal(analyzeReq.gameMeta.blackPlayer.profileUrl, null);
+    assert.equal(analyzeReq.gameMeta.whiteClockSeconds, 12);
+    assert.equal(analyzeReq.gameMeta.blackClockSeconds, 292);
+    assert.equal(analyzeReq.gameMeta.timeTroubleTurbo, true);
+
+    // Bullet override drew 1 arrow even though showArrows=false
+    const svg = appendedEls.get('ca-svg');
+    assert.ok(svg, 'Expected ca-svg overlay during active Bullet game');
+    assert.ok(svg.querySelectorAll('line,circle').length > 0, 'Expected drawn arrow elements');
+
+    // Alt+K inside an INPUT must be ignored
+    const keydown = windowListeners.get('keydown');
+    assert.ok(keydown, 'Expected keydown listener');
+    keydown({
+      altKey: true, ctrlKey: false, metaKey: false, code: 'KeyK', repeat: false,
+      target: { tagName: 'INPUT', isContentEditable: false },
+      preventDefault() {},
+    });
+    assert.ok(svg.querySelectorAll('line,circle').length > 0, 'Alt+K in INPUT must not hide arrows');
+
+    // Alt+K on board hides web overlay and shows focus toast
+    let prevented = false;
+    keydown({
+      altKey: true, ctrlKey: false, metaKey: false, code: 'KeyK', repeat: false,
+      target: { tagName: 'DIV', isContentEditable: false },
+      preventDefault() { prevented = true; },
+    });
+    assert.equal(prevented, true);
+    assert.equal(svg.querySelectorAll('line,circle').length, 0, 'Alt+K must immediately clear arrows');
+    assert.equal(appendedEls.get('kazak-focus-toast')?.textContent, 'kazak • Đã ẩn gợi ý web (Alt+K)');
+
+    // Second Alt+K un-hides overlay and shows restore toast
+    keydown({
+      altKey: true, ctrlKey: false, metaKey: false, code: 'KeyK', repeat: false,
+      target: { tagName: 'DIV', isContentEditable: false },
+      preventDefault() {},
+    });
+    assert.ok(svg.querySelectorAll('line,circle').length > 0, 'Second Alt+K must restore arrows during playing');
+    assert.equal(appendedEls.get('kazak-focus-toast')?.textContent, 'kazak • Đã hiện gợi ý web (Alt+K)');
+
+    // Game-over modal ("Bạn thắng! bằng Chiếu hết") appears without board pieces moving
+    sentMessages.length = 0;
+    gameOverModal = makeStubEl('DIV', { textContent: 'Bạn thắng! bằng Chiếu hết' });
+    let statusReply = null;
+    runtimeListener({ type: 'GET_STATUS' }, {}, (res) => { statusReply = res; });
+    assert.equal(statusReply.gamePhase, 'ended');
+    assert.equal(statusReply.gameResult, '1-0');
+
+    // Trigger poll/board check -> sends ended gameMeta & clears overlay strictly
+    sandbox.onBoardChanged();
+    flushTimers();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const endReq = sentMessages.find((m) => m.type === 'ANALYZE_REQUEST');
+    assert.ok(endReq, 'Expected ANALYZE_REQUEST when game-over modal appears on unchanged board');
+    assert.equal(endReq.gameMeta.gamePhase, 'ended');
+    assert.equal(endReq.gameMeta.gameResult, '1-0');
+    assert.equal(svg.querySelectorAll('line,circle').length, 0, 'Ended phase must strictly clear web overlay');
   });
 });
