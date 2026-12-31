@@ -699,6 +699,59 @@ public sealed class V3BackendContractsTests
         Assert.Contains(endpoints, e => e.Contains("/api/games/insights", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Analyze_TerminalCheckmateAndStalemateFen_Returns200AndFinalizesGame()
+    {
+        using var factory = new V3BackendFactory();
+        using var client = factory.CreateClient();
+
+        // 4. Qxf7# (Scholar's Mate — Black to move, in check, 0 legal moves)
+        var mateFen = "r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4";
+        var mateResp = await client.PostAsJsonAsync("/api/analyze", new
+        {
+            fen = mateFen,
+            isWhiteBottom = true,
+            gameMeta = new
+            {
+                platform = "chess.com",
+                externalGameId = "terminal-mate-1",
+                gamePhase = "playing",
+                userColor = "w",
+                whitePlayer = new { username = "WhiteHero", rating = 1500 },
+                blackPlayer = new { username = "BlackBot", rating = 1400 },
+                moveCount = 7,
+                moveHistorySan = new[] { "e4", "e5", "Bc4", "Nc6", "Qh5", "Nf6", "Qxf7#" },
+                gameResult = "*"
+            }
+        });
+        Assert.Equal(HttpStatusCode.OK, mateResp.StatusCode);
+        var mateBody = await mateResp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(mateBody);
+        Assert.Empty(mateBody!.BestMoves);
+        Assert.Equal(30000, mateBody.Evaluation);
+        Assert.Equal("ended", mateBody.GamePhase);
+
+        var games = await client.GetFromJsonAsync<List<ArchivedGameSummary>>("/api/games");
+        Assert.NotNull(games);
+        var saved = Assert.Single(games!);
+        Assert.Equal("1-0", saved.Result);
+        Assert.Equal(7, saved.TotalPlies);
+
+        // Stalemate FEN (Black to move, not in check, 0 legal moves)
+        var stalemateFen = "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1";
+        var staleResp = await client.PostAsJsonAsync("/api/analyze", new
+        {
+            fen = stalemateFen,
+            isWhiteBottom = true
+        });
+        Assert.Equal(HttpStatusCode.OK, staleResp.StatusCode);
+        var staleBody = await staleResp.Content.ReadFromJsonAsync<AnalysisResult>();
+        Assert.NotNull(staleBody);
+        Assert.Empty(staleBody!.BestMoves);
+        Assert.Equal(0, staleBody.Evaluation);
+        Assert.Equal("ended", staleBody.GamePhase);
+    }
+
     private static ArchivedGameDetail MakeInsightGame(
         string id,
         string userColor,

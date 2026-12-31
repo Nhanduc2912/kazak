@@ -186,6 +186,65 @@ public class AnalysisController : ControllerBase
 
         try
         {
+            if (ChessBoard.TryParseFen(request.Fen, out var parsedBoard) &&
+                parsedBoard.GenerateLegalMoves().Count == 0)
+            {
+                var isCheckmate = parsedBoard.IsInCheck(parsedBoard.WhiteToMove);
+                var terminalScore = isCheckmate ? (parsedBoard.WhiteToMove ? -30000 : 30000) : 0;
+                var terminalOutcome = isCheckmate ? (parsedBoard.WhiteToMove ? "0-1" : "1-0") : "1/2-1/2";
+                var terminalIsUserTurn = (request.IsWhiteBottom && parsedBoard.WhiteToMove) ||
+                                         (!request.IsWhiteBottom && !parsedBoard.WhiteToMove);
+                var terminalUserScore = terminalIsUserTurn ? terminalScore : -terminalScore;
+
+                if (gameMeta != null && GameArchiveRepository.NormalizeResult(gameMeta.GameResult) == "*")
+                {
+                    gameMeta.GameResult = terminalOutcome;
+                    gameMeta.GamePhase = "ended";
+                }
+
+                var terminalResult = new AnalysisResult
+                {
+                    BestMoves = [],
+                    Evaluation = terminalScore,
+                    Bbox = (request.Bbox ?? new BoardBBox()).Clone(),
+                    IsWhiteBottom = request.IsWhiteBottom,
+                    Fen = request.Fen,
+                    BrilliantMode = false,
+                    BrilliantMove = null,
+                    ThreatMove = null,
+                    Wdl = EvaluationService.ComputeWdl(terminalScore, request.Fen),
+                    Material = EvaluationService.ComputeMaterialBalance(request.Fen),
+                    IsTimeTroubleTurbo = false,
+                    GamePhase = "ended",
+                    Settings = _settings.Get()
+                };
+
+                if (!_state.CompleteAnalysis(generationId, terminalResult, terminalUserScore, _evaluator, _openingBook))
+                {
+                    _state.IncrementCancelled();
+                    return StatusCode(499, new { status = "cancelled", message = "Analysis superseded by a newer position." });
+                }
+
+                _cache.Set(cacheKey, terminalResult);
+                await ChessHub.BroadcastAnalysis(_hubContext, terminalResult);
+
+                if (_liveArchiveSession != null)
+                {
+                    await _liveArchiveSession.RecordLiveAnalysisAsync(terminalResult, gameMeta, CancellationToken.None);
+                }
+                else if (_reviewService != null && _reviewService.RecordPosition(terminalResult))
+                {
+                    await ChessHub.BroadcastReviewSummaryAsync(_hubContext, _reviewService.GetCurrentSummary());
+                }
+
+                _state.IncrementAnalysisOk();
+                _logger.LogInformation(
+                    "[AnalysisController] Terminal position ({Kind}) | Outcome={Outcome} | Score={Score} | Elapsed={Elapsed}ms",
+                    isCheckmate ? "Checkmate" : "Stalemate", terminalOutcome, terminalScore, sw.ElapsedMilliseconds);
+
+                return Ok(terminalResult);
+            }
+
             var moves = await _stockfish.AnalyzeAsync(request.Fen, effectiveBrilliantMode, effectiveBulletMode, linkedToken);
 
             if (moves == null || moves.Count == 0)
