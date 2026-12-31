@@ -12,7 +12,7 @@ public sealed class StatePolicyMatrixTests
 
     // Must match BrainBackend.Tests/StatePolicyMatrixTests.cs byte-for-byte,
     // guaranteeing identical Backend <-> Desktop policy resolution across all 200 fuzzed steps.
-    private const string Expected200StepFuzzParitySha256 = "8AC9522883DA8CD061021C2806AAD4C9598F0DA8A419B9AD1ECE4E6300F683F8";
+    private const string Expected200StepFuzzParitySha256 = "05CB5F9D3D8A286D07E7AD57F13C6B35A76BE9CCAA33B94F5115696F3307ECD8";
 
     [Fact]
     public void LegacyV1Json_DeserializesWithSafeV2DefaultsAndCamelCaseRoundTrip()
@@ -290,13 +290,14 @@ public sealed class StatePolicyMatrixTests
         Assert.True(a3.EffectiveShowThreatArrow);
         AssertAllControlsInteractive(a3);
 
-        // Double parent overlap: BulletMode ON + ShowArrows OFF -> turn off in both orders
+        // Double parent overlap: BulletMode ON + ShowArrows OFF -> BulletMode forces EffectiveShowArrows = true
         s.BulletMode = true;
         s.ShowArrows = false;
         var overlap = EffectiveAnalysisPolicy.Resolve(s);
+        Assert.True(overlap.EffectiveShowArrows);
         Assert.True(overlap.ShowThreatArrowControl.IsSuspendedByBullet);
-        Assert.True(overlap.ShowThreatArrowControl.IsSuspendedByArrowsOff);
-        Assert.False(overlap.EffectiveBestMoveOnly);
+        Assert.False(overlap.ShowThreatArrowControl.IsSuspendedByArrowsOff);
+        Assert.True(overlap.EffectiveBestMoveOnly);
         Assert.False(overlap.EffectiveShowThreatArrow);
 
         // Turn ShowArrows back ON while Bullet still ON -> ShowThreatArrow still suspended by Bullet
@@ -496,7 +497,7 @@ public sealed class StatePolicyMatrixTests
         Assert.Equal(BoardInteractionMode.Live, policy.BoardMode);
         Assert.False(policy.EffectiveBulletMode);
         Assert.False(policy.EffectiveBrilliantMode);
-        Assert.True(policy.EffectiveShowArrows);
+        Assert.False(policy.EffectiveShowArrows);
         Assert.False(policy.EffectiveBestMoveOnly);
         Assert.False(policy.EffectiveShowThreatArrow);
         Assert.Equal(KazakSettings.DefaultArrowTheme, policy.EffectiveArrowTheme);
@@ -527,9 +528,11 @@ public sealed class StatePolicyMatrixTests
     {
         var norm = KazakSettings.Normalize(rawSettings);
 
+        var effectiveArrows = norm.BulletMode || norm.ShowArrows;
+
         Assert.Equal(boardMode, policy.BoardMode);
         Assert.Equal(norm.BulletMode, policy.EffectiveBulletMode);
-        Assert.Equal(norm.ShowArrows, policy.EffectiveShowArrows);
+        Assert.Equal(effectiveArrows, policy.EffectiveShowArrows);
         Assert.Equal(norm.ArrowTheme, policy.EffectiveArrowTheme);
         Assert.Equal(norm.ArrowOpacity, policy.EffectiveArrowOpacity);
         Assert.Equal(norm.BackendPort, policy.EffectiveBackendPort);
@@ -560,7 +563,7 @@ public sealed class StatePolicyMatrixTests
             Assert.True(policy.BrilliantModeControl.IsInteractive);
         }
 
-        if (!norm.ShowArrows)
+        if (!effectiveArrows)
         {
             Assert.False(policy.EffectiveBestMoveOnly);
             Assert.False(policy.EffectiveShowThreatArrow);

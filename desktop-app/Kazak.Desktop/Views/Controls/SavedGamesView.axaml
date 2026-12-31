@@ -176,6 +176,10 @@
       <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}" />
     </Style>
+    <Style Selector="Border.result-pill.in-progress">
+      <Setter Property="Background" Value="{DynamicResource StatusReadyBgBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StatusOnlineBrush}" />
+    </Style>
 
     <!-- Accessible Focus Ring for Local Buttons -->
     <Style Selector="Button.player-link:focus-visible /template/ ContentPresenter, Button.row-action:focus-visible /template/ ContentPresenter, Button.row-action-primary:focus-visible /template/ ContentPresenter, Button.row-action-danger:focus-visible /template/ ContentPresenter">
@@ -354,6 +358,126 @@
             </Button>
           </Grid>
         </StackPanel>
+      </Border>
+
+      <!-- Player Performance Insights Strip (v3.0.0) -->
+      <Border Classes="card"
+              IsVisible="{Binding HasInsights}"
+              Padding="11,9">
+        <Grid ColumnDefinitions="*,*,*,1.35*" ColumnSpacing="8">
+          <!-- Tile 1: Total Games (+ live in-progress badge) -->
+          <Border Grid.Column="0"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="9"
+                  Padding="9,7">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding InsightsTotalLabel}"
+                         FontSize="10"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         TextTrimming="CharacterEllipsis" />
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="{Binding InsightsTotalGamesText}"
+                           FontSize="16"
+                           FontWeight="Bold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource PrimaryTextBrush}" />
+                <Border IsVisible="{Binding HasInProgressInsights}"
+                        Background="{DynamicResource StatusReadyBgBrush}"
+                        BorderBrush="{DynamicResource StatusReadyBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="999"
+                        Padding="6,1"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding InsightsInProgressSubText}"
+                             FontSize="9.5"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource StatusOnlineBrush}" />
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Tile 2: Win Rate % + W/D/L Record -->
+          <Border Grid.Column="1"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="9"
+                  Padding="9,7">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding InsightsWinRateLabel}"
+                         FontSize="10"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         TextTrimming="CharacterEllipsis" />
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="{Binding InsightsWinRateText}"
+                           FontSize="16"
+                           FontWeight="Bold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource StatusOnlineBrush}" />
+                <TextBlock Text="{Binding InsightsRecordText}"
+                           FontSize="10.5"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Tile 3: Average User Accuracy % -->
+          <Border Grid.Column="2"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="9"
+                  Padding="9,7">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{Binding InsightsAccuracyLabel}"
+                         FontSize="10"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding InsightsAvgAccuracyText}"
+                         FontSize="16"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource AccentTextBrush}" />
+            </StackPanel>
+          </Border>
+
+          <!-- Tile 4: Best Opening -->
+          <Border Grid.Column="3"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="9"
+                  Padding="9,7">
+            <StackPanel Spacing="2">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                <TextBlock Grid.Column="0"
+                           Text="{Binding InsightsBestOpeningLabel}"
+                           FontSize="10"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1"
+                           IsVisible="{Binding HasBestOpeningInsights}"
+                           Text="{Binding InsightsBestOpeningSubText}"
+                           FontSize="9.5"
+                           FontWeight="SemiBold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource StatusOnlineBrush}" />
+              </Grid>
+              <TextBlock Text="{Binding InsightsBestOpeningText}"
+                         FontSize="12"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource PrimaryTextBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding InsightsBestOpeningText}" />
+            </StackPanel>
+          </Border>
+        </Grid>
       </Border>
 
       <!-- Collapsible Quick Import PGN Drawer -->
@@ -610,11 +734,12 @@
                                VerticalAlignment="Center" />
                   </StackPanel>
 
-                  <!-- Result Badge (1-0, 0-1, 1/2-1/2, *) -->
+                  <!-- Result Badge (1-0, 0-1, 1/2-1/2, Đang đấu) -->
                   <Border Grid.Column="1"
                           Classes="result-pill"
                           Classes.white-win="{Binding IsWhiteWin}"
                           Classes.black-win="{Binding IsBlackWin}"
+                          Classes.in-progress="{Binding IsInProgress}"
                           VerticalAlignment="Center">
                     <TextBlock Text="{Binding ResultDisplayText}"
                                FontSize="11"

@@ -128,3 +128,22 @@ public sealed class PgnImportRequestDto
     public bool RunDeepReview { get; set; }
     public int? TargetDepth { get; set; }
 }
+
+/// <summary>
+/// Aggregated player performance KPIs returned by GET /api/games/insights.
+/// </summary>
+public sealed class PlayerInsightsDto
+{
+    public int TotalGames { get; set; }
+    public int CompletedGames { get; set; }
+    public int InProgressGames { get; set; }
+    public int Wins { get; set; }
+    public int Draws { get; set; }
+    public int Losses { get; set; }
+    public double WinRatePercent { get; set; }
+    public double AverageUserAccuracyPercent { get; set; }
+    public string? BestOpeningEco { get; set; }
+    public string? BestOpeningName { get; set; }
+    public int BestOpeningGames { get; set; }
+    public double BestOpeningWinRatePercent { get; set; }
+}

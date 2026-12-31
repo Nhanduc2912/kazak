@@ -185,8 +185,8 @@ public partial class VirtualChessBoardControl : UserControl
     {
         const double evalBarAndGap = 28.0 + 8.0;
         const double borderThickness = 2.0;
-        var maxBoardW = Math.Max(200.0, finalSize.Width - evalBarAndGap - borderThickness);
-        var maxBoardH = Math.Max(200.0, finalSize.Height - borderThickness);
+        var maxBoardW = Math.Max(140.0, finalSize.Width - evalBarAndGap - borderThickness);
+        var maxBoardH = Math.Max(140.0, finalSize.Height - borderThickness);
         var side = Math.Floor(Math.Min(maxBoardW, maxBoardH));
 
         if (BoardBorder != null && EvalBar != null)
@@ -458,7 +458,7 @@ public sealed class ChessBoardSurface : Control
     {
         var w = double.IsInfinity(availableSize.Width) ? 440.0 : availableSize.Width;
         var h = double.IsInfinity(availableSize.Height) ? w : availableSize.Height;
-        var side = Math.Max(200.0, Math.Min(w, h));
+        var side = Math.Max(140.0, Math.Min(w, h));
         return new Size(side, side);
     }
 

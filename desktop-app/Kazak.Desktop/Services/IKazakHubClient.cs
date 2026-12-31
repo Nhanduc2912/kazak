@@ -15,6 +15,7 @@ public interface IKazakHubClient : IAsyncDisposable, IDisposable
     event Action<KazakSettings>? SettingsReceived;
     event Action<GameReviewSummary>? ReviewSummaryReceived;
     event Action<BatchReviewProgressDto>? BatchReviewProgressReceived;
+    event Action<ArchivedGameSummaryDto>? ArchivedGameUpdated;
     event Action<bool>? ConnectionStateChanged;
 
     Task StartAsync(string backendBaseUrl, CancellationToken ct = default);
