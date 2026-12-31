@@ -16,15 +16,18 @@ public class ReviewController : ControllerBase
     private readonly GameReviewService _reviewService;
     private readonly IHubContext<ChessHub> _hubContext;
     private readonly ILogger<ReviewController> _logger;
+    private readonly LiveGameArchiveSession? _liveArchiveSession;
 
     public ReviewController(
         GameReviewService reviewService,
         IHubContext<ChessHub> hubContext,
-        ILogger<ReviewController> logger)
+        ILogger<ReviewController> logger,
+        LiveGameArchiveSession? liveArchiveSession = null)
     {
         _reviewService = reviewService;
         _hubContext = hubContext;
         _logger = logger;
+        _liveArchiveSession = liveArchiveSession;
     }
 
     /// <summary>GET /api/review/current — Returns the current game review summary (empty if no moves yet).</summary>
@@ -49,6 +52,7 @@ public class ReviewController : ControllerBase
     [HttpPost("reset")]
     public async Task<ActionResult<GameReviewSummary>> Reset(CancellationToken ct)
     {
+        _liveArchiveSession?.ResetSessionWithoutArchiving();
         var fresh = _reviewService.ResetCurrent();
         await ChessHub.BroadcastReviewSummaryAsync(_hubContext, fresh, ct);
 

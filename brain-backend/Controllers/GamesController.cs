@@ -47,6 +47,14 @@ public class GamesController : ControllerBase
         return Ok(games);
     }
 
+    /// <summary>GET /api/games/insights</summary>
+    [HttpGet("insights")]
+    public async Task<ActionResult<PlayerInsightsDto>> GetInsights(CancellationToken ct = default)
+    {
+        var insights = await _repository.GetPlayerInsightsAsync(ct);
+        return Ok(insights);
+    }
+
     /// <summary>GET /api/games/{id}</summary>
     [HttpGet("{id}")]
     public async Task<ActionResult<ArchivedGameDetail>> GetGame(string id, CancellationToken ct = default)
@@ -205,6 +213,9 @@ public class GamesController : ControllerBase
         {
             result.Opening = _openingBook.LookupByFen(request.Fen);
         }
+
+        result.Wdl = EvaluationService.ComputeWdl(result.Evaluation, request.Fen);
+        result.Material = EvaluationService.ComputeMaterialBalance(request.Fen);
 
         return Ok(result);
     }

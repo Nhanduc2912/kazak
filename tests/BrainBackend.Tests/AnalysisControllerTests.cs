@@ -86,6 +86,9 @@ public class AnalysisControllerTests
         public FakeStockfishService FakeStockfish { get; } = new();
         private readonly string _settingsPath = Path.Combine(
             Path.GetTempPath(), $"kazak-test-settings-{Guid.NewGuid():N}.json");
+        private readonly string _dbPath = Path.Combine(
+            Path.GetTempPath(), $"kazak-test-games-{Guid.NewGuid():N}.db");
+        private GameArchiveRepository? _repo;
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -97,13 +100,20 @@ public class AnalysisControllerTests
                 services.AddSingleton<IStockfishService>(FakeStockfish);
                 services.RemoveAll<SettingsService>();
                 services.AddSingleton(new SettingsService(NullLogger<SettingsService>.Instance, _settingsPath));
+                services.RemoveAll<IGameArchiveRepository>();
+                _repo = new GameArchiveRepository(NullLogger<GameArchiveRepository>.Instance, _dbPath);
+                services.AddSingleton<IGameArchiveRepository>(_repo);
             });
         }
 
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
+            _repo?.Dispose();
             try { if (File.Exists(_settingsPath)) File.Delete(_settingsPath); } catch { }
+            try { if (File.Exists(_dbPath)) File.Delete(_dbPath); } catch { }
+            try { if (File.Exists(_dbPath + "-wal")) File.Delete(_dbPath + "-wal"); } catch { }
+            try { if (File.Exists(_dbPath + "-shm")) File.Delete(_dbPath + "-shm"); } catch { }
         }
     }
 
@@ -475,22 +485,22 @@ public class AnalysisControllerTests
         using var factory = new TestBackendFactory();
         using var client = factory.CreateClient();
 
-        const string italianFen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b - - 0 1";
-        const string afterBlunderFen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w - - 0 1";
+        const string italianWhiteToMoveFen = "r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w - - 0 1";
+        const string afterWhiteBlunderFen = "r1bqk1nr/pppp1Bpp/2n5/2b1p3/4P3/5N2/PPPP1PPP/RNBQK2R b - - 0 1";
 
         // Initially /api/review/last returns 204 NoContent
         var initialLast = await client.GetAsync("/api/review/last");
         Assert.Equal(HttpStatusCode.NoContent, initialLast.StatusCode);
 
-        // Position 1: +40cp
+        // Position 1 (White to move): +40cp for White
         factory.FakeStockfish.Handler = (_, _) => Task.FromResult<List<MoveInfo>?>(
-            [new MoveInfo { Move = "g8f6", Score = -40, Depth = 12 }]);
-        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = italianFen, IsWhiteBottom = true });
+            [new MoveInfo { Move = "c2c3", Score = 40, Depth = 12 }]);
+        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = italianWhiteToMoveFen, IsWhiteBottom = true });
 
-        // Position 2: drop to -320cp (Blunder)
+        // Position 2 (Black to move after White played 4. Bxf7+?): Black is +320cp -> White drops to -320cp (Blunder)
         factory.FakeStockfish.Handler = (_, _) => Task.FromResult<List<MoveInfo>?>(
-            [new MoveInfo { Move = "e1g1", Score = -320, Depth = 12 }]);
-        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = afterBlunderFen, IsWhiteBottom = true });
+            [new MoveInfo { Move = "e8f7", Score = 320, Depth = 12 }]);
+        await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = afterWhiteBlunderFen, IsWhiteBottom = true });
 
         var currentResp = await client.GetAsync("/api/review/current");
         Assert.Equal(HttpStatusCode.OK, currentResp.StatusCode);

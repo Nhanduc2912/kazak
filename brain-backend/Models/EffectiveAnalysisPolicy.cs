@@ -161,7 +161,7 @@ public sealed record EffectiveAnalysisPolicy(
         var resolvedEngine = EngineOptions.FromSettings(normalized, engineFallback);
 
         var bulletOn = normalized.BulletMode;
-        var arrowsOn = normalized.ShowArrows;
+        var arrowsOn = bulletOn || normalized.ShowArrows;
         var retryMistake = boardMode == BoardInteractionMode.ReviewRetryMistake;
         var skillProfileLocked = !string.Equals(
             resolvedEngine.SkillProfile,

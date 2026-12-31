@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using BrainBackend.Hubs;
 using BrainBackend.Models;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
@@ -310,10 +312,10 @@ public sealed class GameArchiveRepository : IGameArchiveRepository
         s.BlackPlayer.Platform ??= s.Platform;
         s.WhitePlayer.Username = s.WhitePlayer.Username?.Trim() ?? string.Empty;
         s.BlackPlayer.Username = s.BlackPlayer.Username?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(s.WhitePlayer.ProfileUrl))
-            s.WhitePlayer.ProfileUrl = PlayerProfile.BuildSafeProfileUrl(s.Platform, s.WhitePlayer.Username);
-        if (string.IsNullOrWhiteSpace(s.BlackPlayer.ProfileUrl))
-            s.BlackPlayer.ProfileUrl = PlayerProfile.BuildSafeProfileUrl(s.Platform, s.BlackPlayer.Username);
+        s.WhitePlayer.ProfileUrl = PlayerProfile.SanitizeProfileUrl(s.WhitePlayer.ProfileUrl)
+            ?? PlayerProfile.BuildSafeProfileUrl(s.Platform, s.WhitePlayer.Username);
+        s.BlackPlayer.ProfileUrl = PlayerProfile.SanitizeProfileUrl(s.BlackPlayer.ProfileUrl)
+            ?? PlayerProfile.BuildSafeProfileUrl(s.Platform, s.BlackPlayer.Username);
 
         if (s.TotalPlies <= 0 && snapshot.Moves.Count > 0)
             s.TotalPlies = snapshot.Moves.Count;
@@ -527,6 +529,154 @@ public sealed class GameArchiveRepository : IGameArchiveRepository
         }
     }
 
+    public async Task<PlayerInsightsDto> GetPlayerInsightsAsync(CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await using var conn = OpenConnection();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT UserColor, Result, UserAccuracyPercent, IsDeepReviewed, EcoCode, OpeningName
+            FROM Games;
+            """;
+
+        int totalGames = 0;
+        int completedGames = 0;
+        int inProgressGames = 0;
+        int wins = 0;
+        int draws = 0;
+        int losses = 0;
+
+        double accuracySum = 0.0;
+        int accuracyCount = 0;
+
+        var openingStats = new Dictionary<string, (string? Eco, string? Name, int Games, int Wins, int Draws)>(StringComparer.OrdinalIgnoreCase);
+
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            totalGames++;
+            var rawColor = reader.IsDBNull(0) ? "w" : reader.GetString(0);
+            var userColor = string.Equals(rawColor, "b", StringComparison.OrdinalIgnoreCase) ? "b" : "w";
+            var rawResult = reader.IsDBNull(1) ? "*" : reader.GetString(1);
+            var result = NormalizeResult(rawResult);
+            var userAcc = reader.IsDBNull(2) ? 0.0 : reader.GetDouble(2);
+            var isDeepReviewed = !reader.IsDBNull(3) && reader.GetInt32(3) != 0;
+            var eco = reader.IsDBNull(4) ? null : reader.GetString(4)?.Trim();
+            var openingName = reader.IsDBNull(5) ? null : reader.GetString(5)?.Trim();
+            if (string.IsNullOrWhiteSpace(eco)) eco = null;
+            if (string.IsNullOrWhiteSpace(openingName)) openingName = null;
+
+            bool isWin = false;
+            bool isDraw = false;
+            bool isCompleted = false;
+
+            if ((result == "1-0" && userColor == "w") || (result == "0-1" && userColor == "b"))
+            {
+                wins++;
+                completedGames++;
+                isWin = true;
+                isCompleted = true;
+            }
+            else if (result == "1/2-1/2")
+            {
+                draws++;
+                completedGames++;
+                isDraw = true;
+                isCompleted = true;
+            }
+            else if ((result == "1-0" && userColor == "b") || (result == "0-1" && userColor == "w"))
+            {
+                losses++;
+                completedGames++;
+                isCompleted = true;
+            }
+            else
+            {
+                inProgressGames++;
+            }
+
+            if (double.IsFinite(userAcc) && (userAcc > 0.0 || isDeepReviewed))
+            {
+                accuracySum += Math.Clamp(userAcc, 0.0, 100.0);
+                accuracyCount++;
+            }
+
+            if (isCompleted && (eco != null || openingName != null))
+            {
+                var key = $"{eco ?? string.Empty}|{openingName ?? string.Empty}";
+                if (openingStats.TryGetValue(key, out var cur))
+                {
+                    openingStats[key] = (
+                        cur.Eco ?? eco,
+                        cur.Name ?? openingName,
+                        cur.Games + 1,
+                        cur.Wins + (isWin ? 1 : 0),
+                        cur.Draws + (isDraw ? 1 : 0));
+                }
+                else
+                {
+                    openingStats[key] = (eco, openingName, 1, isWin ? 1 : 0, isDraw ? 1 : 0);
+                }
+            }
+        }
+
+        var winRatePct = completedGames > 0
+            ? Math.Round((double)wins / completedGames * 100.0, 1, MidpointRounding.AwayFromZero)
+            : 0.0;
+
+        var avgAccPct = accuracyCount > 0
+            ? Math.Round(accuracySum / accuracyCount, 1, MidpointRounding.AwayFromZero)
+            : 0.0;
+
+        string? bestEco = null;
+        string? bestOpeningName = null;
+        int bestOpeningGames = 0;
+        double bestOpeningWinRate = 0.0;
+
+        if (openingStats.Count > 0)
+        {
+            var best = openingStats.Values
+                .Select(o => new
+                {
+                    o.Eco,
+                    o.Name,
+                    o.Games,
+                    o.Wins,
+                    o.Draws,
+                    WinRate = Math.Round((double)o.Wins / o.Games * 100.0, 1, MidpointRounding.AwayFromZero)
+                })
+                .OrderByDescending(o => o.WinRate)
+                .ThenByDescending(o => o.Wins)
+                .ThenByDescending(o => o.Draws)
+                .ThenByDescending(o => o.Games)
+                .ThenBy(o => o.Eco ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(o => o.Name ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .First();
+
+            bestEco = best.Eco;
+            bestOpeningName = best.Name;
+            bestOpeningGames = best.Games;
+            bestOpeningWinRate = best.WinRate;
+        }
+
+        return new PlayerInsightsDto
+        {
+            TotalGames = totalGames,
+            CompletedGames = completedGames,
+            InProgressGames = inProgressGames,
+            Wins = wins,
+            Draws = draws,
+            Losses = losses,
+            WinRatePercent = winRatePct,
+            AverageUserAccuracyPercent = avgAccPct,
+            BestOpeningEco = bestEco,
+            BestOpeningName = bestOpeningName,
+            BestOpeningGames = bestOpeningGames,
+            BestOpeningWinRatePercent = bestOpeningWinRate
+        };
+    }
+
     private async Task<ArchivedGameDetail?> ReadGameDetailInternalAsync(
         SqliteConnection conn,
         string gameId,
@@ -723,20 +873,34 @@ public sealed class GameArchiveRepository : IGameArchiveRepository
 }
 
 /// <summary>
-/// Thread-safe singleton tracking active live game metadata and moves received via
-/// POST /api/analyze (with optional gameMeta), automatically persisting finished or superseded
-/// games into <see cref="IGameArchiveRepository"/>.
+/// Thread-safe unified single-source live match session tracking active game metadata, clocks,
+/// SAN catch-up reconstruction, per-ply evaluations, real-time SQLite auto-archiving, and unified
+/// 2-player <see cref="GameReviewSummary"/> snapshots.
 /// </summary>
 public sealed class LiveGameArchiveSession
 {
+    private sealed record ReplayedSanPly(
+        int Ply,
+        int MoveNumber,
+        string Color,
+        string FenBefore,
+        string FenAfter,
+        string Uci,
+        string San);
+
     private readonly object _lock = new();
     private readonly IGameArchiveRepository _repository;
     private readonly PgnService _pgnService;
     private readonly ILogger<LiveGameArchiveSession> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly IHubContext<ChessHub>? _hubContext;
+    private readonly IOpeningBookService? _openingBook;
+    private readonly GameReviewService? _reviewService;
 
     private string _gameId = string.Empty;
     private DateTime _startedAtUtc;
+    private DateTime? _endedAtUtc;
+    private string _gamePhase = "lobby";
     private string _platform = "unknown";
     private string? _externalGameId;
     private PlayerProfile _whitePlayer = new();
@@ -744,35 +908,92 @@ public sealed class LiveGameArchiveSession
     private string _userColor = "w";
     private string _result = "*";
     private string? _timeControl;
+    private int? _whiteClockSeconds;
+    private int? _blackClockSeconds;
+    private bool _isTimeTroubleTurbo;
     private OpeningInfo? _opening;
 
     private int _positionsRecorded;
     private string? _lastPositionKey;
     private string? _lastFen;
+    private string? _latestObservedFen;
     private int _lastEvalWhiteCp;
     private List<MoveInfo> _lastBestMoves = [];
     private MoveInfo? _lastBrilliantMove;
     private double _lastOpponentWinDrop;
     private string? _lastPersistedSignature;
+    private string? _lastBroadcastReviewSignature;
+    private bool _hasPersistedToDb;
     private readonly List<ArchivedGameMove> _moves = [];
 
     public LiveGameArchiveSession(
         IGameArchiveRepository repository,
         PgnService pgnService,
         ILogger<LiveGameArchiveSession> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IHubContext<ChessHub>? hubContext = null,
+        IOpeningBookService? openingBook = null,
+        GameReviewService? reviewService = null)
     {
         _repository = repository;
         _pgnService = pgnService;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _hubContext = hubContext;
+        _openingBook = openingBook;
+        _reviewService = reviewService;
         ResetLocked(_timeProvider.GetUtcNow().UtcDateTime);
     }
 
+    public static bool IsLobbyBoard(LiveGameMeta? meta)
+    {
+        if (meta == null)
+            return false;
+
+        if (!string.Equals(meta.GamePhase, "lobby", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var hasSanMoves = meta.MoveHistorySan != null && meta.MoveHistorySan.Any(s => !string.IsNullOrWhiteSpace(s));
+        var moveCount = meta.MoveCount ?? 0;
+        return !hasSanMoves && moveCount <= 0;
+    }
+
+    public static string ResolveEffectiveGamePhase(LiveGameMeta? meta)
+    {
+        if (IsLobbyBoard(meta))
+            return "lobby";
+
+        var normalizedRes = GameArchiveRepository.NormalizeResult(meta?.GameResult);
+        if (IsDecisiveResult(normalizedRes) ||
+            string.Equals(meta?.GamePhase, "ended", StringComparison.OrdinalIgnoreCase))
+        {
+            return "ended";
+        }
+
+        return "playing";
+    }
+
+    public GameReviewSummary GetCurrentReviewSummary()
+    {
+        lock (_lock)
+        {
+            return BuildReviewSummaryLocked();
+        }
+    }
+
+    public void ResetSessionWithoutArchiving()
+    {
+        var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+        lock (_lock)
+        {
+            ResetLocked(nowUtc);
+        }
+    }
+
     /// <summary>
-    /// Records an analyzed live position and associated optional metadata.
-    /// Auto-persists the previous game when <c>gameMeta.isNewGame == true</c> (>= 2 recorded positions),
-    /// and auto-persists the current game when <c>gameMeta.gameResult</c> becomes decisive (1-0, 0-1, 1/2-1/2).
+    /// Records an analyzed live position and associated metadata into the unified session,
+    /// performing Lobby Guard filtering, SAN catch-up reconstruction, incremental real-time
+    /// SQLite persistence + SignalR broadcasts, and unified <see cref="GameReviewSummary"/> sync.
     /// </summary>
     public async Task<string?> RecordLiveAnalysisAsync(
         AnalysisResult result,
@@ -784,30 +1005,109 @@ public sealed class LiveGameArchiveSession
 
         var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         ArchivedGameDetail? previousToSave = null;
-        ArchivedGameDetail? currentDecisiveToSave = null;
+        ArchivedGameDetail? currentToSave = null;
+        GameReviewSummary currentReview;
+        GameReviewSummary? completedPreviousReview = null;
+        bool shouldBroadcastReview = false;
 
         lock (_lock)
         {
-            if (gameMeta?.IsNewGame == true)
+            // 1. Lobby Guard: decorative/bot-picker/home boards do NOT record moves or create bogus SQLite games.
+            if (IsLobbyBoard(gameMeta))
             {
-                if (_positionsRecorded >= 2)
+                if (ShouldPersistCurrentGameLocked())
                 {
-                    previousToSave = BuildSnapshotLocked(endedAtUtc: nowUtc);
+                    _endedAtUtc ??= nowUtc;
+                    previousToSave = BuildSnapshotLocked(_endedAtUtc);
+                    _hasPersistedToDb = true;
+                    completedPreviousReview = BuildReviewSummaryLocked(forceCompleted: true, endedAtOverride: _endedAtUtc);
+                    ResetLocked(nowUtc);
+                }
+                else if (_positionsRecorded > 0 || _moves.Count > 0)
+                {
+                    ResetLocked(nowUtc);
                 }
 
-                ResetLocked(nowUtc);
-            }
+                _gamePhase = "lobby";
+                _userColor = result.IsWhiteBottom ? "w" : "b";
+                _isTimeTroubleTurbo = false;
+                _latestObservedFen = result.Fen;
+                _lastEvalWhiteCp = result.Evaluation;
 
-            MergeMetaLocked(gameMeta, result.IsWhiteBottom);
-            RecordPositionLocked(result, gameMeta?.LastMoveUci);
+                currentReview = BuildReviewSummaryLocked();
+                _reviewService?.SyncFromUnifiedSession(currentReview, completedPreviousReview);
 
-            if (IsDecisiveResult(_result) && _positionsRecorded >= 2)
-            {
-                var sig = $"{_gameId}|{_moves.Count}|{_result}|{_whitePlayer.Username}|{_blackPlayer.Username}";
-                if (!string.Equals(_lastPersistedSignature, sig, StringComparison.Ordinal))
+                var lobbyReviewSig = BuildReviewBroadcastSignatureLocked();
+                if (!string.Equals(_lastBroadcastReviewSignature, lobbyReviewSig, StringComparison.Ordinal))
                 {
-                    currentDecisiveToSave = BuildSnapshotLocked(endedAtUtc: nowUtc);
-                    _lastPersistedSignature = sig;
+                    _lastBroadcastReviewSignature = lobbyReviewSig;
+                    shouldBroadcastReview = true;
+                }
+            }
+            else
+            {
+                // 2. Detect explicit new-game / externalGameId transition / new game after ended game.
+                var incomingExtId = string.IsNullOrWhiteSpace(gameMeta?.ExternalGameId)
+                    ? null
+                    : gameMeta!.ExternalGameId!.Trim();
+                var incomingResult = GameArchiveRepository.NormalizeResult(gameMeta?.GameResult);
+                var incomingPhase = ResolveEffectiveGamePhase(gameMeta);
+
+                bool externalIdChanged = !string.IsNullOrWhiteSpace(_externalGameId) &&
+                    !string.IsNullOrWhiteSpace(incomingExtId) &&
+                    !string.Equals(_externalGameId, incomingExtId, StringComparison.Ordinal);
+
+                bool restartedAfterEnded = (_gamePhase == "ended" || IsDecisiveResult(_result)) &&
+                    incomingPhase == "playing" &&
+                    !IsDecisiveResult(incomingResult) &&
+                    (gameMeta?.IsNewGame == true ||
+                     externalIdChanged ||
+                     string.Equals(GameReviewService.NormalizePositionKey(result.Fen), AnalysisStateService.StartingPositionKey, StringComparison.Ordinal) ||
+                     (gameMeta?.MoveHistorySan is { Count: > 0 } sanCheck && sanCheck.Count < _moves.Count));
+
+                if (gameMeta?.IsNewGame == true || externalIdChanged || restartedAfterEnded)
+                {
+                    FinalizePreviousBeforeResetLocked(nowUtc, ref previousToSave, ref completedPreviousReview);
+                    ResetLocked(nowUtc);
+                }
+
+                MergeMetaLocked(gameMeta, result.IsWhiteBottom, result.IsTimeTroubleTurbo, nowUtc);
+
+                // 3. SAN Move-List Catch-Up (replays 1..N legal SAN moves via ChessBoard + PgnService,
+                //    detecting rematch prefix divergence if MoveHistorySan diverged from _moves).
+                if (gameMeta?.MoveHistorySan is { Count: > 0 } rawSanList)
+                {
+                    SyncMoveHistorySanLocked(rawSanList, result, gameMeta, nowUtc, ref previousToSave, ref completedPreviousReview);
+                }
+
+                // 4. Standard 1-ply FEN transition tracking (also catches a board move 1 ply ahead of DOM SAN list,
+                //    and deduplicates when SyncMoveHistorySanLocked already reached result.Fen).
+                RecordPositionLocked(result, gameMeta?.LastMoveUci);
+
+                // 5. Incremental Real-Time SQLite Auto-Save whenever _moves.Count >= 2 OR (IsDecisiveResult(_result) && _moves.Count >= 1).
+                if (ShouldPersistCurrentGameLocked())
+                {
+                    var isEnded = _gamePhase == "ended" || IsDecisiveResult(_result);
+                    if (isEnded)
+                        _endedAtUtc ??= nowUtc;
+
+                    var sig = BuildPersistSignatureLocked();
+                    if (!string.Equals(_lastPersistedSignature, sig, StringComparison.Ordinal))
+                    {
+                        _hasPersistedToDb = true;
+                        currentToSave = BuildSnapshotLocked(isEnded ? _endedAtUtc : null);
+                        _lastPersistedSignature = sig;
+                    }
+                }
+
+                currentReview = BuildReviewSummaryLocked();
+                _reviewService?.SyncFromUnifiedSession(currentReview, completedPreviousReview);
+
+                var reviewSig = BuildReviewBroadcastSignatureLocked();
+                if (!string.Equals(_lastBroadcastReviewSignature, reviewSig, StringComparison.Ordinal))
+                {
+                    _lastBroadcastReviewSignature = reviewSig;
+                    shouldBroadcastReview = true;
                 }
             }
         }
@@ -816,61 +1116,114 @@ public sealed class LiveGameArchiveSession
 
         if (previousToSave != null)
         {
-            await PersistSafeAsync(previousToSave, "new-game transition", ct);
+            await PersistAndBroadcastSafeAsync(previousToSave, "new-game transition", ct);
             savedId = previousToSave.Summary.GameId;
         }
 
-        if (currentDecisiveToSave != null)
+        if (currentToSave != null)
         {
-            await PersistSafeAsync(currentDecisiveToSave, $"decisive result ({currentDecisiveToSave.Summary.Result})", ct);
-            savedId = currentDecisiveToSave.Summary.GameId;
+            var reason = currentToSave.Summary.Result != "*"
+                ? $"decisive result ({currentToSave.Summary.Result})"
+                : $"live incremental ({currentToSave.Summary.TotalPlies} plies)";
+            await PersistAndBroadcastSafeAsync(currentToSave, reason, ct);
+            savedId = currentToSave.Summary.GameId;
+        }
+
+        if (shouldBroadcastReview && _hubContext != null)
+        {
+            await ChessHub.BroadcastReviewSummaryAsync(_hubContext, currentReview, ct);
         }
 
         return savedId;
     }
 
     /// <summary>
-    /// Persists the current live game (if >= 2 positions were recorded) and resets session state.
+    /// Persists the current live game (if eligible) and resets session state.
     /// Invoked by POST /api/analyze/reset.
     /// </summary>
     public async Task<string?> ArchiveAndResetAsync(CancellationToken ct = default)
     {
         var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
-        ArchivedGameDetail? snapshot = null;
+        ArchivedGameDetail? snapshotToPersist = null;
+        GameReviewSummary? completedReview = null;
+        GameReviewSummary freshReview;
 
         lock (_lock)
         {
-            if (_positionsRecorded >= 2)
+            if (ShouldPersistCurrentGameLocked() || _positionsRecorded >= 2)
             {
-                snapshot = BuildSnapshotLocked(endedAtUtc: nowUtc);
+                _endedAtUtc ??= nowUtc;
+                if (_moves.Count >= 1)
+                {
+                    _hasPersistedToDb = true;
+                    snapshotToPersist = BuildSnapshotLocked(_endedAtUtc);
+                }
+            }
+
+            if (_positionsRecorded > 0 || _moves.Count > 0)
+            {
+                _endedAtUtc ??= nowUtc;
+                completedReview = BuildReviewSummaryLocked(forceCompleted: true, endedAtOverride: _endedAtUtc);
             }
 
             ResetLocked(nowUtc);
+            freshReview = BuildReviewSummaryLocked();
+            _reviewService?.SyncFromUnifiedSession(freshReview, completedReview);
         }
 
-        if (snapshot != null)
+        if (snapshotToPersist != null)
         {
-            await PersistSafeAsync(snapshot, "reset", ct);
-            return snapshot.Summary.GameId;
+            await PersistAndBroadcastSafeAsync(snapshotToPersist, "reset", ct);
+            return snapshotToPersist.Summary.GameId;
         }
 
         return null;
     }
 
-    private async Task PersistSafeAsync(ArchivedGameDetail detail, string reason, CancellationToken ct)
+    private bool ShouldPersistCurrentGameLocked()
+        => _moves.Count >= 2 || (IsDecisiveResult(_result) && _moves.Count >= 1);
+
+    private void FinalizePreviousBeforeResetLocked(
+        DateTime nowUtc,
+        ref ArchivedGameDetail? previousToSave,
+        ref GameReviewSummary? completedPreviousReview)
+    {
+        if (ShouldPersistCurrentGameLocked())
+        {
+            _endedAtUtc ??= nowUtc;
+            _hasPersistedToDb = true;
+            var sig = BuildPersistSignatureLocked();
+            if (!string.Equals(_lastPersistedSignature, sig, StringComparison.Ordinal) || _endedAtUtc == nowUtc)
+            {
+                previousToSave = BuildSnapshotLocked(_endedAtUtc);
+            }
+            completedPreviousReview = BuildReviewSummaryLocked(forceCompleted: true, endedAtOverride: _endedAtUtc);
+        }
+        else if (_positionsRecorded > 0 || _moves.Count > 0)
+        {
+            completedPreviousReview = BuildReviewSummaryLocked(forceCompleted: true, endedAtOverride: nowUtc);
+        }
+    }
+
+    private async Task PersistAndBroadcastSafeAsync(ArchivedGameDetail detail, string reason, CancellationToken ct)
     {
         try
         {
             detail.Pgn = _pgnService.ExportPgn(detail);
             await _repository.SaveOrUpdateGameAsync(detail, ct);
+            if (_hubContext != null)
+            {
+                await ChessHub.BroadcastArchivedGameUpdatedAsync(_hubContext, detail.Summary.Clone(), ct);
+            }
+
             _logger.LogInformation(
-                "[LiveGameArchiveSession] Auto-archived live game {GameId} ({Reason}) | Platform={Platform} | Plies={Plies} | Result={Result}",
+                "[LiveGameArchiveSession] Auto-saved live game {GameId} ({Reason}) | Platform={Platform} | Plies={Plies} | Result={Result}",
                 detail.Summary.GameId, reason, detail.Summary.Platform, detail.Summary.TotalPlies, detail.Summary.Result);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "[LiveGameArchiveSession] Failed to auto-archive live game {GameId} ({Reason})",
+                "[LiveGameArchiveSession] Failed to auto-save live game {GameId} ({Reason})",
                 detail.Summary.GameId, reason);
         }
     }
@@ -879,6 +1232,8 @@ public sealed class LiveGameArchiveSession
     {
         _gameId = $"live-{nowUtc:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
         _startedAtUtc = nowUtc;
+        _endedAtUtc = null;
+        _gamePhase = "lobby";
         _platform = "unknown";
         _externalGameId = null;
         _whitePlayer = new PlayerProfile();
@@ -886,24 +1241,35 @@ public sealed class LiveGameArchiveSession
         _userColor = "w";
         _result = "*";
         _timeControl = null;
+        _whiteClockSeconds = null;
+        _blackClockSeconds = null;
+        _isTimeTroubleTurbo = false;
         _opening = null;
         _positionsRecorded = 0;
         _lastPositionKey = null;
         _lastFen = null;
+        _latestObservedFen = null;
         _lastEvalWhiteCp = 0;
         _lastBestMoves = [];
         _lastBrilliantMove = null;
         _lastOpponentWinDrop = 0.0;
         _lastPersistedSignature = null;
+        _lastBroadcastReviewSignature = null;
+        _hasPersistedToDb = false;
         _moves.Clear();
     }
 
-    private void MergeMetaLocked(LiveGameMeta? meta, bool isWhiteBottom)
+    private void MergeMetaLocked(LiveGameMeta? meta, bool isWhiteBottom, bool isTimeTroubleTurbo, DateTime nowUtc)
     {
         _userColor = isWhiteBottom ? "w" : "b";
+        _isTimeTroubleTurbo = isTimeTroubleTurbo;
 
         if (meta == null)
+        {
+            if (_gamePhase == "lobby")
+                _gamePhase = "playing";
             return;
+        }
 
         if (!string.IsNullOrWhiteSpace(meta.Platform))
             _platform = PlayerProfile.NormalizePlatform(meta.Platform);
@@ -920,9 +1286,31 @@ public sealed class LiveGameArchiveSession
         if (!string.IsNullOrWhiteSpace(meta.TimeControl))
             _timeControl = meta.TimeControl.Trim();
 
+        if (meta.WhiteClockSeconds is >= 0)
+            _whiteClockSeconds = meta.WhiteClockSeconds;
+
+        if (meta.BlackClockSeconds is >= 0)
+            _blackClockSeconds = meta.BlackClockSeconds;
+
+        if (meta.TimeTroubleTurbo)
+            _isTimeTroubleTurbo = true;
+
         var normalizedResult = GameArchiveRepository.NormalizeResult(meta.GameResult);
         if (IsDecisiveResult(normalizedResult))
+        {
             _result = normalizedResult;
+            _gamePhase = "ended";
+            _endedAtUtc ??= nowUtc;
+        }
+        else if (string.Equals(meta.GamePhase, "ended", StringComparison.OrdinalIgnoreCase))
+        {
+            _gamePhase = "ended";
+            _endedAtUtc ??= nowUtc;
+        }
+        else
+        {
+            _gamePhase = "playing";
+        }
 
         MergePlayerLocked(_whitePlayer, meta.WhitePlayer, _platform);
         MergePlayerLocked(_blackPlayer, meta.BlackPlayer, _platform);
@@ -940,9 +1328,281 @@ public sealed class LiveGameArchiveSession
         if (incoming.Rating is >= 100 and <= 4000)
             target.Rating = incoming.Rating;
 
-        if (!string.IsNullOrWhiteSpace(target.Username))
+        if (!string.IsNullOrWhiteSpace(target.Username) || !string.IsNullOrWhiteSpace(incoming.ProfileUrl))
         {
-            target.ProfileUrl = PlayerProfile.BuildSafeProfileUrl(platform, target.Username);
+            target.ProfileUrl = PlayerProfile.SanitizeProfileUrl(incoming.ProfileUrl)
+                ?? PlayerProfile.BuildSafeProfileUrl(platform, target.Username);
+        }
+    }
+
+    private void SyncMoveHistorySanLocked(
+        IReadOnlyList<string> rawSanList,
+        AnalysisResult currentResult,
+        LiveGameMeta? gameMeta,
+        DateTime nowUtc,
+        ref ArchivedGameDetail? previousToSave,
+        ref GameReviewSummary? completedPreviousReview)
+    {
+        var sanTokens = new List<string>(rawSanList.Count);
+        foreach (var raw in rawSanList)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+
+            var token = raw.Trim();
+            var dotIdx = token.LastIndexOf('.');
+            if (dotIdx >= 0 && dotIdx + 1 < token.Length)
+            {
+                token = token[(dotIdx + 1)..].Trim();
+            }
+
+            if (token.Length > 0)
+                sanTokens.Add(token);
+        }
+
+        if (sanTokens.Count == 0)
+            return;
+
+        if (!ChessBoard.TryParseFen(PgnService.StandardStartFen, out var board))
+            return;
+
+        var replayed = new List<ReplayedSanPly>(sanTokens.Count);
+        var currentFen = PgnService.StandardStartFen;
+
+        for (int i = 0; i < sanTokens.Count; i++)
+        {
+            if (!PgnService.TryMatchSanMove(board, sanTokens[i], out var chessMove, out var canonicalSan))
+            {
+                // If move 1 itself isn't legal from standard startpos (e.g. Chess960 / custom setup), fall back to FEN tracking.
+                if (i == 0)
+                    return;
+                break;
+            }
+
+            var movedPiece = board.GetPieceType(chessMove.From);
+            bool wasCapture = board.IsOccupied(chessMove.To) ||
+                (movedPiece == PieceType.Pawn && (chessMove.From & 7) != (chessMove.To & 7));
+            var moverColor = board.WhiteToMove ? "w" : "b";
+            var ply = i + 1;
+            var moveNumber = (ply + 1) / 2;
+
+            var nextBoard = board.MakeMove(chessMove);
+            var nextFen = PgnService.BuildNextFen(currentFen, nextBoard, chessMove, movedPiece, wasCapture);
+            var uci = PgnService.MoveToUci(chessMove);
+
+            replayed.Add(new ReplayedSanPly(
+                Ply: ply,
+                MoveNumber: moveNumber,
+                Color: moverColor,
+                FenBefore: currentFen,
+                FenAfter: nextFen,
+                Uci: uci,
+                San: canonicalSan));
+
+            board = nextBoard;
+            currentFen = nextFen;
+        }
+
+        if (replayed.Count == 0)
+            return;
+
+        // Check whether existing _moves is a valid prefix of replayed.
+        bool isPrefix = true;
+        if (_moves.Count > 0)
+        {
+            var firstMoveStartKey = GameReviewService.NormalizePositionKey(_moves[0].FenBefore);
+            var startedFromStartpos = string.Equals(firstMoveStartKey, AnalysisStateService.StartingPositionKey, StringComparison.Ordinal);
+
+            if (!startedFromStartpos)
+            {
+                // Mid-game fragment before SAN history arrived: check if replayed contains that fragment's transition.
+                bool sameTimeline = _moves.All(existing =>
+                    replayed.Any(r =>
+                        string.Equals(r.Uci, existing.PlayedMoveUci, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(
+                            GameReviewService.NormalizePositionKey(r.FenAfter),
+                            GameReviewService.NormalizePositionKey(existing.FenAfter),
+                            StringComparison.Ordinal)));
+
+                if (sameTimeline)
+                {
+                    // Reconstruct full 1..N history cleanly without archiving the fragment as a separate game.
+                    _moves.Clear();
+                    _lastFen = null;
+                    _lastPositionKey = null;
+                    _positionsRecorded = 0;
+                    isPrefix = true;
+                }
+                else
+                {
+                    isPrefix = false;
+                }
+            }
+            else if (replayed.Count < _moves.Count)
+            {
+                isPrefix = false;
+            }
+            else
+            {
+                for (int i = 0; i < _moves.Count; i++)
+                {
+                    if (!string.Equals(_moves[i].PlayedMoveUci, replayed[i].Uci, StringComparison.OrdinalIgnoreCase))
+                    {
+                        isPrefix = false;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!isPrefix)
+        {
+            if (previousToSave == null)
+            {
+                FinalizePreviousBeforeResetLocked(nowUtc, ref previousToSave, ref completedPreviousReview);
+            }
+            ResetLocked(nowUtc);
+            MergeMetaLocked(gameMeta, currentResult.IsWhiteBottom, currentResult.IsTimeTroubleTurbo, nowUtc);
+        }
+
+        if (replayed.Count <= _moves.Count)
+            return;
+
+        int startIdx = _moves.Count;
+        int baselineWhiteCp = startIdx == 0
+            ? (_lastFen != null ? _lastEvalWhiteCp : 20)
+            : _moves[^1].EvalAfterCp;
+
+        bool stillInBook = true;
+        if (_openingBook != null)
+        {
+            for (int b = 0; b < startIdx; b++)
+            {
+                if (_openingBook.LookupByFen(_moves[b].FenAfter) == null)
+                {
+                    stillInBook = false;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            stillInBook = false;
+        }
+
+        var resultPosKey = GameReviewService.NormalizePositionKey(currentResult.Fen);
+
+        for (int i = startIdx; i < replayed.Count; i++)
+        {
+            var p = replayed[i];
+            var isFinalCapturedPly = i == replayed.Count - 1 &&
+                string.Equals(GameReviewService.NormalizePositionKey(p.FenAfter), resultPosKey, StringComparison.Ordinal);
+
+            bool isBook = false;
+            if (stillInBook && _openingBook != null)
+            {
+                var bookMatch = _openingBook.LookupByFen(p.FenAfter);
+                if (bookMatch != null)
+                {
+                    if (_opening == null || bookMatch.MatchedPly >= _opening.MatchedPly)
+                        _opening = bookMatch.Clone();
+                    isBook = true;
+                }
+                else
+                {
+                    stillInBook = false;
+                }
+            }
+            else if (isFinalCapturedPly && currentResult.Opening != null)
+            {
+                if (_openingBook == null && currentResult.Opening.IsBookPosition)
+                    isBook = true;
+                if (_opening == null || currentResult.Opening.MatchedPly >= _opening.MatchedPly)
+                    _opening = currentResult.Opening.Clone();
+            }
+
+            int evalBeforeWhite = baselineWhiteCp;
+            int evalAfterWhite = isFinalCapturedPly ? currentResult.Evaluation : baselineWhiteCp;
+
+            bool moverIsWhite = p.Color == "w";
+            int moverBefore = moverIsWhite ? evalBeforeWhite : -evalBeforeWhite;
+            int moverAfter = moverIsWhite ? evalAfterWhite : -evalAfterWhite;
+            int deltaCp = ClampToInt32((long)moverAfter - moverBefore);
+
+            var winBefore = EvaluationService.ComputeWinPercent(moverBefore);
+            var winAfter = EvaluationService.ComputeWinPercent(moverAfter);
+            var winDrop = Math.Max(0.0, winBefore - winAfter);
+
+            bool usePriorSearchContext = i == startIdx && _lastBestMoves.Count > 0 &&
+                string.Equals(GameReviewService.NormalizePositionKey(_lastFen), GameReviewService.NormalizePositionKey(p.FenBefore), StringComparison.Ordinal);
+
+            var bestMove = usePriorSearchContext ? _lastBestMoves[0] : null;
+            var playedMatchesBest = bestMove != null &&
+                string.Equals(bestMove.Move, p.Uci, StringComparison.OrdinalIgnoreCase);
+            var secondBestGap = usePriorSearchContext && _lastBestMoves.Count >= 2
+                ? Math.Max(0, _lastBestMoves[0].Score - _lastBestMoves[1].Score)
+                : 0;
+            var isBrilliantCandidate = usePriorSearchContext &&
+                _lastBrilliantMove != null &&
+                string.Equals(_lastBrilliantMove.Move, p.Uci, StringComparison.OrdinalIgnoreCase);
+            var missedForcedMate = moverBefore >= 20000 && moverAfter < 10000;
+
+            var classification = EvaluationService.ClassifyTenTier(new TenTierClassificationInput(
+                WinPercentBefore: winBefore,
+                WinPercentAfter: winAfter,
+                IsBookPosition: isBook,
+                PlayedMatchesBest: playedMatchesBest,
+                IsBrilliantCandidate: isBrilliantCandidate,
+                SecondBestGapCp: secondBestGap,
+                OpponentPrevWinDrop: _lastOpponentWinDrop,
+                MissedForcedMate: missedForcedMate));
+
+            var moveAcc = classification == EvaluationService.TierBook
+                ? 100.0
+                : EvaluationService.ComputeMoveAccuracy(winBefore, winAfter);
+
+            _moves.Add(new ArchivedGameMove
+            {
+                Ply = p.Ply,
+                MoveNumber = p.MoveNumber,
+                Color = p.Color,
+                FenBefore = p.FenBefore,
+                FenAfter = p.FenAfter,
+                PlayedMoveUci = p.Uci,
+                PlayedMoveSan = p.San,
+                BestMoveUci = bestMove?.Move,
+                BestMoveSan = bestMove?.San,
+                EvalBeforeCp = evalBeforeWhite,
+                EvalAfterCp = evalAfterWhite,
+                DeltaCp = deltaCp,
+                MoveAccuracyPercent = Math.Round(moveAcc, 1, MidpointRounding.AwayFromZero),
+                Classification = classification,
+                CoachExplanation = null,
+                TopLines = usePriorSearchContext ? _lastBestMoves.Take(3).Select(m => m.Clone()).ToList() : [],
+                IsKeyMoment = false
+            });
+
+            baselineWhiteCp = evalAfterWhite;
+            _lastOpponentWinDrop = winDrop;
+        }
+
+        var tailFen = replayed[^1].FenAfter;
+        _lastFen = tailFen;
+        _latestObservedFen = currentResult.Fen;
+        _lastPositionKey = GameReviewService.NormalizePositionKey(tailFen);
+        _positionsRecorded = Math.Max(_positionsRecorded, _moves.Count + 1);
+
+        if (string.Equals(_lastPositionKey, resultPosKey, StringComparison.Ordinal))
+        {
+            _lastEvalWhiteCp = currentResult.Evaluation;
+            _lastBestMoves = currentResult.BestMoves?.Select(m => m.Clone()).ToList() ?? [];
+            _lastBrilliantMove = currentResult.BrilliantMove?.Clone();
+        }
+        else
+        {
+            _lastEvalWhiteCp = baselineWhiteCp;
+            _lastBestMoves = [];
+            _lastBrilliantMove = null;
         }
     }
 
@@ -951,6 +1611,8 @@ public sealed class LiveGameArchiveSession
         var positionKey = GameReviewService.NormalizePositionKey(result.Fen);
         if (positionKey == null)
             return;
+
+        _latestObservedFen = result.Fen;
 
         if (result.Opening != null &&
             (!string.IsNullOrWhiteSpace(result.Opening.Eco) || !string.IsNullOrWhiteSpace(result.Opening.Name)))
@@ -995,7 +1657,11 @@ public sealed class LiveGameArchiveSession
             var secondBestGap = _lastBestMoves.Count >= 2
                 ? Math.Max(0, _lastBestMoves[0].Score - _lastBestMoves[1].Score)
                 : 0;
-            var isBook = result.Opening?.IsBookPosition == true;
+            var startedFromStartpos = _moves.Count == 0
+                ? string.Equals(GameReviewService.NormalizePositionKey(_lastFen), AnalysisStateService.StartingPositionKey, StringComparison.Ordinal)
+                : string.Equals(GameReviewService.NormalizePositionKey(_moves[0].FenBefore), AnalysisStateService.StartingPositionKey, StringComparison.Ordinal) &&
+                  _moves.All(m => m.Classification == EvaluationService.TierBook);
+            var isBook = startedFromStartpos && result.Opening?.IsBookPosition == true;
             var isBrilliantCandidate = !string.IsNullOrWhiteSpace(playedUci) &&
                 _lastBrilliantMove != null &&
                 string.Equals(_lastBrilliantMove.Move, playedUci, StringComparison.OrdinalIgnoreCase);
@@ -1047,7 +1713,165 @@ public sealed class LiveGameArchiveSession
         _lastBrilliantMove = result.BrilliantMove?.Clone();
     }
 
-    private ArchivedGameDetail BuildSnapshotLocked(DateTime endedAtUtc)
+    private string BuildPersistSignatureLocked()
+        => $"{_gameId}|{_moves.Count}|{_result}|{_gamePhase}|{_whitePlayer.Username}|{_whitePlayer.Rating}|{_blackPlayer.Username}|{_blackPlayer.Rating}|{_opening?.Eco}|{_timeControl}";
+
+    private string BuildReviewBroadcastSignatureLocked()
+        => $"{_gameId}|{_positionsRecorded}|{_moves.Count}|{_result}|{_gamePhase}|{_whitePlayer.Username}|{_whitePlayer.Rating}|{_blackPlayer.Username}|{_blackPlayer.Rating}|{_whiteClockSeconds}|{_blackClockSeconds}|{_isTimeTroubleTurbo}|{_lastEvalWhiteCp}|{_hasPersistedToDb}";
+
+    private GameReviewSummary BuildReviewSummaryLocked(bool forceCompleted = false, DateTime? endedAtOverride = null)
+    {
+        var moves = _moves.Select(m => m.Clone()).ToList();
+        var whiteTen = EvaluationService.ComputeTenTierCounts(moves, "w");
+        var blackTen = EvaluationService.ComputeTenTierCounts(moves, "b");
+
+        var whiteAcc = EvaluationService.ComputeSideAccuracy(moves, "w");
+        var blackAcc = EvaluationService.ComputeSideAccuracy(moves, "b");
+        var userAcc = _userColor == "b" ? blackAcc : whiteAcc;
+        var oppAcc = _userColor == "b" ? whiteAcc : blackAcc;
+        var avgCpl = EvaluationService.ComputeAverageCentipawnLoss(moves, _userColor);
+
+        int? estWhiteElo = moves.Any(m => m.Color == "w")
+            ? EvaluationService.EstimatePerformanceElo(whiteAcc, _whitePlayer.Rating, _blackPlayer.Rating)
+            : null;
+        int? estBlackElo = moves.Any(m => m.Color == "b")
+            ? EvaluationService.EstimatePerformanceElo(blackAcc, _blackPlayer.Rating, _whitePlayer.Rating)
+            : null;
+
+        var legacyUserCounts = new MoveClassificationCounts();
+        int userMovesCount = 0;
+        foreach (var m in moves)
+        {
+            if (!string.Equals(m.Color, _userColor, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            userMovesCount++;
+            switch (m.Classification)
+            {
+                case EvaluationService.TierBrilliant:
+                    legacyUserCounts.Brilliant++;
+                    break;
+                case EvaluationService.TierGreat:
+                case EvaluationService.TierBest:
+                case EvaluationService.TierBook:
+                    legacyUserCounts.Best++;
+                    break;
+                case EvaluationService.TierExcellent:
+                case EvaluationService.TierGood:
+                    legacyUserCounts.Good++;
+                    break;
+                case EvaluationService.TierInaccuracy:
+                    legacyUserCounts.Inaccuracy++;
+                    break;
+                case EvaluationService.TierMistake:
+                case EvaluationService.TierMiss:
+                    legacyUserCounts.Mistake++;
+                    break;
+                case EvaluationService.TierBlunder:
+                    legacyUserCounts.Blunder++;
+                    break;
+                default:
+                    legacyUserCounts.Good++;
+                    break;
+            }
+        }
+
+        var keyMoments = EvaluationService.ExtractKeyMoments(moves, GameReviewService.MaxKeyMoments);
+
+        var isCompleted = forceCompleted || _gamePhase == "ended" || IsDecisiveResult(_result);
+        var effectivePhase = isCompleted ? "ended" : _gamePhase;
+        var endedAt = isCompleted ? (endedAtOverride ?? _endedAtUtc) : null;
+
+        bool hasCounterAttack = false;
+        string? counterAttackReason = null;
+        if (!isCompleted && moves.Count > 0)
+        {
+            var lastMove = moves[^1];
+            var isOpponentMove = !string.Equals(lastMove.Color, _userColor, StringComparison.OrdinalIgnoreCase);
+            if (isOpponentMove &&
+                lastMove.Classification is EvaluationService.TierInaccuracy
+                    or EvaluationService.TierMistake
+                    or EvaluationService.TierMiss
+                    or EvaluationService.TierBlunder)
+            {
+                hasCounterAttack = true;
+                var moveText = !string.IsNullOrWhiteSpace(lastMove.PlayedMoveSan)
+                    ? lastMove.PlayedMoveSan
+                    : lastMove.PlayedMoveUci;
+                counterAttackReason = !string.IsNullOrWhiteSpace(moveText)
+                    ? $"{moveText} ({lastMove.Classification})"
+                    : lastMove.Classification;
+            }
+        }
+
+        var liveMoves = new List<LiveMoveFeedItem>(moves.Count);
+        foreach (var m in moves)
+        {
+            liveMoves.Add(new LiveMoveFeedItem
+            {
+                Ply = m.Ply,
+                MoveNumber = m.MoveNumber,
+                Color = m.Color,
+                San = m.PlayedMoveSan ?? m.PlayedMoveUci,
+                Uci = m.PlayedMoveUci,
+                FenBefore = m.FenBefore,
+                FenAfter = m.FenAfter,
+                EvalWhiteCp = m.EvalAfterCp,
+                DeltaCp = m.DeltaCp,
+                MoveAccuracyPercent = m.MoveAccuracyPercent,
+                Classification = m.Classification,
+                BestMoveUci = m.BestMoveUci,
+                BestMoveSan = m.BestMoveSan,
+                Wdl = EvaluationService.ComputeWdl(m.EvalAfterCp, m.FenAfter),
+                Material = EvaluationService.ComputeMaterialBalance(m.FenAfter)
+            });
+        }
+
+        var activeFen = _latestObservedFen ?? _lastFen ?? PgnService.StandardStartFen;
+        var currentWdl = EvaluationService.ComputeWdl(_lastEvalWhiteCp, activeFen);
+        var currentMaterial = EvaluationService.ComputeMaterialBalance(activeFen);
+
+        return new GameReviewSummary
+        {
+            GameId = _gameId,
+            StartedAtUtc = _startedAtUtc,
+            EndedAtUtc = endedAt,
+            IsCompleted = isCompleted,
+            Opening = _opening?.Clone(),
+            TotalPositionsRecorded = _positionsRecorded,
+            UserMovesCount = userMovesCount,
+            UserAccuracyPercent = userAcc,
+            AverageCentipawnLoss = avgCpl,
+            Counts = legacyUserCounts,
+            KeyMoments = keyMoments,
+            GamePhase = effectivePhase,
+            Platform = _platform,
+            ExternalGameId = _externalGameId,
+            ArchivedGameId = _hasPersistedToDb ? _gameId : null,
+            Result = _result,
+            TimeControl = _timeControl,
+            UserColor = _userColor,
+            WhitePlayer = _whitePlayer.Clone(),
+            BlackPlayer = _blackPlayer.Clone(),
+            WhiteClockSeconds = _whiteClockSeconds,
+            BlackClockSeconds = _blackClockSeconds,
+            IsTimeTroubleTurbo = _isTimeTroubleTurbo,
+            WhiteAccuracyPercent = whiteAcc,
+            BlackAccuracyPercent = blackAcc,
+            OpponentAccuracyPercent = oppAcc,
+            EstimatedWhiteElo = estWhiteElo,
+            EstimatedBlackElo = estBlackElo,
+            WhiteTenTierCounts = whiteTen,
+            BlackTenTierCounts = blackTen,
+            Wdl = currentWdl,
+            Material = currentMaterial,
+            HasCounterAttackOpportunity = hasCounterAttack,
+            CounterAttackReason = counterAttackReason,
+            LiveMoves = liveMoves
+        };
+    }
+
+    private ArchivedGameDetail BuildSnapshotLocked(DateTime? endedAtUtc)
     {
         var moves = _moves.Select(m => m.Clone()).ToList();
         var whiteCounts = EvaluationService.ComputeTenTierCounts(moves, "w");

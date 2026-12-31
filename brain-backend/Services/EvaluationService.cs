@@ -330,4 +330,202 @@ public class EvaluationService
         TierMistake => 1,
         _ => 0
     };
+
+    /// <summary>
+    /// Computes Win / Draw / Loss probabilities (1 decimal place, summing to 100.0)
+    /// from White-perspective centipawn evaluation and board material/ply phase.
+    /// Forced mate (&gt;= 20000 -&gt; 100/0/0, &lt;= -20000 -&gt; 0/0/100).
+    /// </summary>
+    public static WdlInfo ComputeWdl(int evalWhiteCp, string? fen = null)
+    {
+        if (evalWhiteCp >= 20000)
+        {
+            return new WdlInfo
+            {
+                WhiteWinPercent = 100.0,
+                DrawPercent = 0.0,
+                BlackWinPercent = 0.0
+            };
+        }
+
+        if (evalWhiteCp <= -20000)
+        {
+            return new WdlInfo
+            {
+                WhiteWinPercent = 0.0,
+                DrawPercent = 0.0,
+                BlackWinPercent = 100.0
+            };
+        }
+
+        int totalMaterialPoints = 78;
+        int fullMove = 1;
+        if (!string.IsNullOrWhiteSpace(fen))
+        {
+            var parts = fen.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length > 0 && TryCountPieces(parts[0], out var counts))
+            {
+                totalMaterialPoints =
+                    9 * (counts.WhiteQ + counts.BlackQ) +
+                    5 * (counts.WhiteR + counts.BlackR) +
+                    3 * (counts.WhiteB + counts.BlackB) +
+                    3 * (counts.WhiteN + counts.BlackN) +
+                    (counts.WhiteP + counts.BlackP);
+
+                if (totalMaterialPoints == 0)
+                {
+                    return new WdlInfo
+                    {
+                        WhiteWinPercent = 0.0,
+                        DrawPercent = 100.0,
+                        BlackWinPercent = 0.0
+                    };
+                }
+            }
+
+            if (parts.Length >= 6 && int.TryParse(parts[5], out var parsedFullMove) && parsedFullMove > 0)
+            {
+                fullMove = parsedFullMove;
+            }
+        }
+
+        var materialRatio = Math.Clamp(totalMaterialPoints / 78.0, 0.0, 1.0);
+        var plyRatio = Math.Clamp((fullMove - 1) / 50.0, 0.0, 1.0);
+        var drawPeak = Math.Clamp(0.50 - 0.16 * materialRatio + 0.02 * plyRatio * (1.0 - materialRatio), 0.30, 0.50);
+
+        var clampedCp = Math.Clamp(evalWhiteCp, -2500, 2500);
+        var expectedWhite = 1.0 / (1.0 + Math.Exp(-0.00368208 * clampedCp));
+        var expectedBlack = 1.0 - expectedWhite;
+        var balanceFactor = Math.Clamp(4.0 * expectedWhite * expectedBlack, 0.0, 1.0);
+
+        var drawProb = drawPeak * Math.Pow(balanceFactor, 1.2);
+        var whiteProb = Math.Clamp(expectedWhite - 0.5 * drawProb, 0.0, 1.0);
+        var blackProb = Math.Clamp(expectedBlack - 0.5 * drawProb, 0.0, 1.0);
+
+        var whitePct = Math.Round(whiteProb * 100.0, 1, MidpointRounding.AwayFromZero);
+        var blackPct = Math.Round(blackProb * 100.0, 1, MidpointRounding.AwayFromZero);
+        if (evalWhiteCp == 0)
+        {
+            blackPct = whitePct;
+        }
+
+        if (whitePct + blackPct > 100.0)
+        {
+            if (whitePct >= blackPct)
+                whitePct = Math.Max(0.0, Math.Round(100.0 - blackPct, 1, MidpointRounding.AwayFromZero));
+            else
+                blackPct = Math.Max(0.0, Math.Round(100.0 - whitePct, 1, MidpointRounding.AwayFromZero));
+        }
+
+        var drawPct = Math.Max(0.0, Math.Round(100.0 - whitePct - blackPct, 1, MidpointRounding.AwayFromZero));
+
+        return new WdlInfo
+        {
+            WhiteWinPercent = whitePct,
+            DrawPercent = drawPct,
+            BlackWinPercent = blackPct
+        };
+    }
+
+    /// <summary>
+    /// Computes material balance points and captured pieces from a FEN string against standard starting counts,
+    /// ordering Q-&gt;R-&gt;B-&gt;N-&gt;P (lowercase for pieces captured by White, uppercase for pieces captured by Black)
+    /// and clamping promotions so captured counts are never negative.
+    /// </summary>
+    public static MaterialBalanceInfo ComputeMaterialBalance(string? fen)
+    {
+        if (string.IsNullOrWhiteSpace(fen))
+            return new MaterialBalanceInfo();
+
+        var parts = fen.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0 || !TryCountPieces(parts[0], out var c))
+            return new MaterialBalanceInfo();
+
+        int whitePoints = 9 * c.WhiteQ + 5 * c.WhiteR + 3 * c.WhiteB + 3 * c.WhiteN + c.WhiteP;
+        int blackPoints = 9 * c.BlackQ + 5 * c.BlackR + 3 * c.BlackB + 3 * c.BlackN + c.BlackP;
+
+        int extraWhitePromos =
+            Math.Max(0, c.WhiteQ - 1) +
+            Math.Max(0, c.WhiteR - 2) +
+            Math.Max(0, c.WhiteB - 2) +
+            Math.Max(0, c.WhiteN - 2);
+
+        int extraBlackPromos =
+            Math.Max(0, c.BlackQ - 1) +
+            Math.Max(0, c.BlackR - 2) +
+            Math.Max(0, c.BlackB - 2) +
+            Math.Max(0, c.BlackN - 2);
+
+        var capturedByWhite = new List<string>(15);
+        AppendRepeated(capturedByWhite, "q", Math.Max(0, 1 - c.BlackQ));
+        AppendRepeated(capturedByWhite, "r", Math.Max(0, 2 - c.BlackR));
+        AppendRepeated(capturedByWhite, "b", Math.Max(0, 2 - c.BlackB));
+        AppendRepeated(capturedByWhite, "n", Math.Max(0, 2 - c.BlackN));
+        AppendRepeated(capturedByWhite, "p", Math.Max(0, 8 - c.BlackP - extraBlackPromos));
+
+        var capturedByBlack = new List<string>(15);
+        AppendRepeated(capturedByBlack, "Q", Math.Max(0, 1 - c.WhiteQ));
+        AppendRepeated(capturedByBlack, "R", Math.Max(0, 2 - c.WhiteR));
+        AppendRepeated(capturedByBlack, "B", Math.Max(0, 2 - c.WhiteB));
+        AppendRepeated(capturedByBlack, "N", Math.Max(0, 2 - c.WhiteN));
+        AppendRepeated(capturedByBlack, "P", Math.Max(0, 8 - c.WhiteP - extraWhitePromos));
+
+        return new MaterialBalanceInfo
+        {
+            WhitePoints = whitePoints,
+            BlackPoints = blackPoints,
+            NetWhiteAdvantage = whitePoints - blackPoints,
+            CapturedByWhite = capturedByWhite,
+            CapturedByBlack = capturedByBlack
+        };
+    }
+
+    private static void AppendRepeated(List<string> list, string piece, int count)
+    {
+        for (int i = 0; i < count; i++)
+            list.Add(piece);
+    }
+
+    private readonly record struct BoardPieceCounts(
+        int WhiteQ, int WhiteR, int WhiteB, int WhiteN, int WhiteP, int WhiteK,
+        int BlackQ, int BlackR, int BlackB, int BlackN, int BlackP, int BlackK);
+
+    private static bool TryCountPieces(string placement, out BoardPieceCounts counts)
+    {
+        counts = default;
+        if (string.IsNullOrWhiteSpace(placement))
+            return false;
+
+        int wQ = 0, wR = 0, wB = 0, wN = 0, wP = 0, wK = 0;
+        int bQ = 0, bR = 0, bB = 0, bN = 0, bP = 0, bK = 0;
+
+        foreach (char ch in placement)
+        {
+            switch (ch)
+            {
+                case 'Q': wQ++; break;
+                case 'R': wR++; break;
+                case 'B': wB++; break;
+                case 'N': wN++; break;
+                case 'P': wP++; break;
+                case 'K': wK++; break;
+                case 'q': bQ++; break;
+                case 'r': bR++; break;
+                case 'b': bB++; break;
+                case 'n': bN++; break;
+                case 'p': bP++; break;
+                case 'k': bK++; break;
+                case '/' or >= '1' and <= '8':
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        if (wK == 0 && bK == 0)
+            return false;
+
+        counts = new BoardPieceCounts(wQ, wR, wB, wN, wP, wK, bQ, bR, bB, bN, bP, bK);
+        return true;
+    }
 }

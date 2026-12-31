@@ -89,6 +89,47 @@ public sealed class GameReviewMoveRecord
 }
 
 /// <summary>
+/// Per-ply live move entry included in unified <see cref="GameReviewSummary"/> for Live Virtual Board scrubbing.
+/// </summary>
+public sealed class LiveMoveFeedItem
+{
+    public int Ply { get; set; }
+    public int MoveNumber { get; set; }
+    public string Color { get; set; } = "w";
+    public string San { get; set; } = string.Empty;
+    public string Uci { get; set; } = string.Empty;
+    public string FenBefore { get; set; } = string.Empty;
+    public string FenAfter { get; set; } = string.Empty;
+    public int EvalWhiteCp { get; set; }
+    public int DeltaCp { get; set; }
+    public double MoveAccuracyPercent { get; set; }
+    public string Classification { get; set; } = "Unknown";
+    public string? BestMoveUci { get; set; }
+    public string? BestMoveSan { get; set; }
+    public WdlInfo Wdl { get; set; } = new();
+    public MaterialBalanceInfo Material { get; set; } = new();
+
+    public LiveMoveFeedItem Clone() => new()
+    {
+        Ply = Ply,
+        MoveNumber = MoveNumber,
+        Color = Color,
+        San = San,
+        Uci = Uci,
+        FenBefore = FenBefore,
+        FenAfter = FenAfter,
+        EvalWhiteCp = EvalWhiteCp,
+        DeltaCp = DeltaCp,
+        MoveAccuracyPercent = MoveAccuracyPercent,
+        Classification = Classification,
+        BestMoveUci = BestMoveUci,
+        BestMoveSan = BestMoveSan,
+        Wdl = (Wdl ?? new WdlInfo()).Clone(),
+        Material = (Material ?? new MaterialBalanceInfo()).Clone()
+    };
+}
+
+/// <summary>
 /// Passive post-game / in-session review summary returned by GET /api/review/{current,last}
 /// and broadcast via SignalR "ReceiveReviewSummary".
 /// </summary>
@@ -106,6 +147,32 @@ public sealed class GameReviewSummary
     public MoveClassificationCounts Counts { get; set; } = new();
     public List<ReviewKeyMoment> KeyMoments { get; set; } = [];
 
+    public string GamePhase { get; set; } = "lobby";
+    public string Platform { get; set; } = "unknown";
+    public string? ExternalGameId { get; set; }
+    public string? ArchivedGameId { get; set; }
+    public string Result { get; set; } = "*";
+    public string? TimeControl { get; set; }
+    public string UserColor { get; set; } = "w";
+    public PlayerProfile WhitePlayer { get; set; } = new();
+    public PlayerProfile BlackPlayer { get; set; } = new();
+    public int? WhiteClockSeconds { get; set; }
+    public int? BlackClockSeconds { get; set; }
+    public bool IsTimeTroubleTurbo { get; set; }
+    public double WhiteAccuracyPercent { get; set; }
+    public double BlackAccuracyPercent { get; set; }
+    public double OpponentAccuracyPercent { get; set; }
+    public int? EstimatedWhiteElo { get; set; }
+    public int? EstimatedBlackElo { get; set; }
+    public TenTierCounts WhiteTenTierCounts { get; set; } = new();
+    public TenTierCounts BlackTenTierCounts { get; set; } = new();
+    public WdlInfo Wdl { get; set; } = new();
+    public MaterialBalanceInfo Material { get; set; } = new();
+    public bool HasCounterAttackOpportunity { get; set; }
+    public string? CounterAttackReason { get; set; }
+    public string? CounterAttackText => CounterAttackReason;
+    public List<LiveMoveFeedItem> LiveMoves { get; set; } = [];
+
     public GameReviewSummary Clone() => new()
     {
         GameId = GameId,
@@ -118,6 +185,30 @@ public sealed class GameReviewSummary
         UserAccuracyPercent = UserAccuracyPercent,
         AverageCentipawnLoss = AverageCentipawnLoss,
         Counts = (Counts ?? new MoveClassificationCounts()).Clone(),
-        KeyMoments = KeyMoments?.Select(m => m.Clone()).ToList() ?? []
+        KeyMoments = KeyMoments?.Select(m => m.Clone()).ToList() ?? [],
+        GamePhase = GamePhase,
+        Platform = Platform,
+        ExternalGameId = ExternalGameId,
+        ArchivedGameId = ArchivedGameId,
+        Result = Result,
+        TimeControl = TimeControl,
+        UserColor = UserColor,
+        WhitePlayer = (WhitePlayer ?? new PlayerProfile()).Clone(),
+        BlackPlayer = (BlackPlayer ?? new PlayerProfile()).Clone(),
+        WhiteClockSeconds = WhiteClockSeconds,
+        BlackClockSeconds = BlackClockSeconds,
+        IsTimeTroubleTurbo = IsTimeTroubleTurbo,
+        WhiteAccuracyPercent = WhiteAccuracyPercent,
+        BlackAccuracyPercent = BlackAccuracyPercent,
+        OpponentAccuracyPercent = OpponentAccuracyPercent,
+        EstimatedWhiteElo = EstimatedWhiteElo,
+        EstimatedBlackElo = EstimatedBlackElo,
+        WhiteTenTierCounts = (WhiteTenTierCounts ?? new TenTierCounts()).Clone(),
+        BlackTenTierCounts = (BlackTenTierCounts ?? new TenTierCounts()).Clone(),
+        Wdl = (Wdl ?? new WdlInfo()).Clone(),
+        Material = (Material ?? new MaterialBalanceInfo()).Clone(),
+        HasCounterAttackOpportunity = HasCounterAttackOpportunity,
+        CounterAttackReason = CounterAttackReason,
+        LiveMoves = LiveMoves?.Select(m => m.Clone()).ToList() ?? []
     };
 }

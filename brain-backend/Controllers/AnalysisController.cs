@@ -134,23 +134,34 @@ public class AnalysisController : ControllerBase
         var currentSettings = _settings.Get();
         var activeEngine = _stockfish.GetActiveOptions();
         var policy = EffectiveAnalysisPolicy.Resolve(currentSettings, BoardInteractionMode.Live, activeEngine);
-        var effectiveBulletMode = policy.EffectiveBulletMode;
-        var effectiveBrilliantMode = policy.EffectiveBrilliantMode;
-        var effectiveShowThreatArrow = policy.EffectiveShowThreatArrow;
-        var cacheKey = ComputeCacheKey(request.Fen, policy);
+
+        var isTimeTrouble = gameMeta != null && (
+            gameMeta.TimeTroubleTurbo ||
+            (string.Equals(gameMeta.GamePhase, "playing", StringComparison.OrdinalIgnoreCase) &&
+             ((request.IsWhiteBottom ? gameMeta.WhiteClockSeconds : gameMeta.BlackClockSeconds) is > 0 and < 15)));
+
+        var effectiveGamePhase = LiveGameArchiveSession.ResolveEffectiveGamePhase(gameMeta);
+        var effectiveBulletMode = policy.EffectiveBulletMode || isTimeTrouble;
+        var effectiveBrilliantMode = policy.EffectiveBrilliantMode && !isTimeTrouble;
+        var effectiveShowThreatArrow = policy.EffectiveShowThreatArrow && !isTimeTrouble;
+        var cacheKey = ComputeCacheKey(request.Fen, policy, isTimeTrouble);
 
         if (_cache.TryGet(cacheKey, out var cached) && cached != null)
         {
             var cacheHits = _state.IncrementCacheHits();
             _logger.LogInformation(
-                "[AnalysisController] Cache HIT | Hash={Hash} | Bullet={Bullet} | Brilliant={Brilliant} | Threat={Threat} | Class={Class} | Score={Score} | Elapsed={Elapsed}ms | HitRate={Rate:P0}",
-                cacheKey[..8], effectiveBulletMode, effectiveBrilliantMode, effectiveShowThreatArrow,
+                "[AnalysisController] Cache HIT | Hash={Hash} | Bullet={Bullet} | Turbo={Turbo} | Brilliant={Brilliant} | Threat={Threat} | Class={Class} | Score={Score} | Elapsed={Elapsed}ms | HitRate={Rate:P0}",
+                cacheKey[..8], effectiveBulletMode, isTimeTrouble, effectiveBrilliantMode, effectiveShowThreatArrow,
                 cached.Classification, cached.Evaluation,
                 sw.ElapsedMilliseconds,
                 reqNum > 0 ? (double)cacheHits / reqNum : 0);
 
             var response = cached.CloneWithContext(request.Bbox, request.IsWhiteBottom);
             response.Settings = currentSettings.Clone();
+            response.IsTimeTroubleTurbo = isTimeTrouble;
+            response.GamePhase = effectiveGamePhase;
+            response.Wdl = EvaluationService.ComputeWdl(response.Evaluation, request.Fen);
+            response.Material = EvaluationService.ComputeMaterialBalance(request.Fen);
             if (_openingBook != null)
             {
                 response.Opening = _state.ResolveStickyOpening(request.Fen, _openingBook);
@@ -158,14 +169,13 @@ public class AnalysisController : ControllerBase
             _state.SupersedeWithCachedResult(response);
             await ChessHub.BroadcastAnalysis(_hubContext, response);
 
-            if (_reviewService != null && _reviewService.RecordPosition(response))
-            {
-                await ChessHub.BroadcastReviewSummaryAsync(_hubContext, _reviewService.GetCurrentSummary());
-            }
-
             if (_liveArchiveSession != null)
             {
                 await _liveArchiveSession.RecordLiveAnalysisAsync(response, gameMeta, CancellationToken.None);
+            }
+            else if (_reviewService != null && _reviewService.RecordPosition(response))
+            {
+                await ChessHub.BroadcastReviewSummaryAsync(_hubContext, _reviewService.GetCurrentSummary());
             }
 
             return Ok(response);
@@ -235,6 +245,10 @@ public class AnalysisController : ControllerBase
                 BrilliantMode = effectiveBrilliantMode,
                 BrilliantMove = brilliantMove,
                 ThreatMove = threatMove,
+                Wdl = EvaluationService.ComputeWdl(activeScore, request.Fen),
+                Material = EvaluationService.ComputeMaterialBalance(request.Fen),
+                IsTimeTroubleTurbo = isTimeTrouble,
+                GamePhase = effectiveGamePhase,
                 Settings = latestSettings
             };
 
@@ -250,14 +264,13 @@ public class AnalysisController : ControllerBase
             _cache.Set(cacheKey, result);
             await ChessHub.BroadcastAnalysis(_hubContext, result);
 
-            if (_reviewService != null && _reviewService.RecordPosition(result))
-            {
-                await ChessHub.BroadcastReviewSummaryAsync(_hubContext, _reviewService.GetCurrentSummary());
-            }
-
             if (_liveArchiveSession != null)
             {
                 await _liveArchiveSession.RecordLiveAnalysisAsync(result, gameMeta, CancellationToken.None);
+            }
+            else if (_reviewService != null && _reviewService.RecordPosition(result))
+            {
+                await ChessHub.BroadcastReviewSummaryAsync(_hubContext, _reviewService.GetCurrentSummary());
             }
 
             var okCount = _state.IncrementAnalysisOk();
@@ -423,7 +436,11 @@ public class AnalysisController : ControllerBase
         {
             await _liveArchiveSession.ArchiveAndResetAsync(CancellationToken.None);
         }
-        _reviewService?.ArchiveAndStartNewGame();
+        else
+        {
+            _reviewService?.ArchiveAndStartNewGame();
+        }
+
         _state.Reset();
         _cache.Clear();
 
@@ -453,18 +470,24 @@ public class AnalysisController : ControllerBase
         }
     }
 
-    internal static string ComputeCacheKey(string fen, EffectiveAnalysisPolicy policy)
+    internal static string ComputeCacheKey(string fen, EffectiveAnalysisPolicy policy, bool isTimeTrouble = false)
     {
         ArgumentNullException.ThrowIfNull(policy);
         var eng = policy.EffectiveEngineOptions;
+        var fastBullet = policy.EffectiveBulletMode || isTimeTrouble;
+        var threat = policy.EffectiveShowThreatArrow && !isTimeTrouble;
+        var brilliant = policy.EffectiveBrilliantMode && !isTimeTrouble;
+        var depth = isTimeTrouble ? EngineOptions.BulletDepth : eng.EffectiveDepth;
+        var moveTime = isTimeTrouble ? EngineOptions.BulletMoveTimeMs : eng.EffectiveMoveTimeMs;
+        var multiPv = isTimeTrouble ? EngineOptions.BulletMultiPv : eng.EffectiveMultiPv;
         var input =
             $"{fen}" +
-            $"|bullet={(policy.EffectiveBulletMode ? 1 : 0)}" +
-            $"|threat={(policy.EffectiveShowThreatArrow ? 1 : 0)}" +
-            $"|brilliant={(policy.EffectiveBrilliantMode ? 1 : 0)}" +
-            $"|d={eng.EffectiveDepth}" +
-            $"|mt={eng.EffectiveMoveTimeMs}" +
-            $"|pv={eng.EffectiveMultiPv}" +
+            $"|bullet={(fastBullet ? 1 : 0)}" +
+            $"|threat={(threat ? 1 : 0)}" +
+            $"|brilliant={(brilliant ? 1 : 0)}" +
+            $"|d={depth}" +
+            $"|mt={moveTime}" +
+            $"|pv={multiPv}" +
             $"|ls={(eng.EffectiveLimitStrength ? 1 : 0)}" +
             $"|elo={eng.EffectiveUciElo}" +
             $"|sk={eng.EffectiveSkillLevel}";

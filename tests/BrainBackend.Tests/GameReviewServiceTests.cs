@@ -97,6 +97,9 @@ public class GameReviewServiceTests
         public RecordingHubContext HubContext { get; } = new();
         private readonly string _settingsPath = Path.Combine(
             Path.GetTempPath(), $"kazak-review-settings-{Guid.NewGuid():N}.json");
+        private readonly string _dbPath = Path.Combine(
+            Path.GetTempPath(), $"kazak-review-games-{Guid.NewGuid():N}.db");
+        private GameArchiveRepository? _repo;
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -110,6 +113,9 @@ public class GameReviewServiceTests
                 services.AddSingleton(new SettingsService(NullLogger<SettingsService>.Instance, _settingsPath));
                 services.RemoveAll<GameReviewService>();
                 services.AddSingleton(ReviewService);
+                services.RemoveAll<IGameArchiveRepository>();
+                _repo = new GameArchiveRepository(NullLogger<GameArchiveRepository>.Instance, _dbPath);
+                services.AddSingleton<IGameArchiveRepository>(_repo);
                 services.RemoveAll<IHubContext<ChessHub>>();
                 services.AddSingleton<IHubContext<ChessHub>>(HubContext);
             });
@@ -118,7 +124,11 @@ public class GameReviewServiceTests
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
+            _repo?.Dispose();
             try { if (File.Exists(_settingsPath)) File.Delete(_settingsPath); } catch { }
+            try { if (File.Exists(_dbPath)) File.Delete(_dbPath); } catch { }
+            try { if (File.Exists(_dbPath + "-wal")) File.Delete(_dbPath + "-wal"); } catch { }
+            try { if (File.Exists(_dbPath + "-shm")) File.Delete(_dbPath + "-shm"); } catch { }
         }
     }
 

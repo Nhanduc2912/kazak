@@ -60,4 +60,15 @@ public class ChessHub : Hub
     {
         await hubContext.Clients.All.SendAsync("ReceiveBatchReviewProgress", progress, ct);
     }
+
+    /// <summary>
+    /// Broadcasts an updated or newly persisted archived game summary to all connected clients.
+    /// </summary>
+    public static async Task BroadcastArchivedGameUpdatedAsync(
+        IHubContext<ChessHub> hubContext,
+        ArchivedGameSummary summary,
+        CancellationToken ct = default)
+    {
+        await hubContext.Clients.All.SendAsync("ReceiveArchivedGameUpdate", summary, ct);
+    }
 }

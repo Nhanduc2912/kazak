@@ -67,6 +67,23 @@ public sealed partial class PlayerProfile
 
     public static bool IsSafeUsername(string? username)
         => !string.IsNullOrWhiteSpace(username) && SafeUsernameRegex.IsMatch(username.Trim());
+
+    public static string? SanitizeProfileUrl(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl))
+            return null;
+
+        var trimmed = rawUrl.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return uri.Host.ToLowerInvariant() is "www.chess.com" or "chess.com" or "lichess.org"
+            ? trimmed
+            : null;
+    }
 }
 
 /// <summary>
@@ -325,6 +342,42 @@ public sealed class SandboxAnalyzeRequest
 }
 
 /// <summary>
+/// Aggregated player performance metrics computed from archived games in SQLite.
+/// Property names align 1:1 with Kazak.Desktop.Models.PlayerInsightsDto.
+/// </summary>
+public sealed class PlayerInsightsDto
+{
+    public int TotalGames { get; set; }
+    public int CompletedGames { get; set; }
+    public int InProgressGames { get; set; }
+    public int Wins { get; set; }
+    public int Draws { get; set; }
+    public int Losses { get; set; }
+    public double WinRatePercent { get; set; }
+    public double AverageUserAccuracyPercent { get; set; }
+    public string? BestOpeningEco { get; set; }
+    public string? BestOpeningName { get; set; }
+    public int BestOpeningGames { get; set; }
+    public double BestOpeningWinRatePercent { get; set; }
+
+    public PlayerInsightsDto Clone() => new()
+    {
+        TotalGames = TotalGames,
+        CompletedGames = CompletedGames,
+        InProgressGames = InProgressGames,
+        Wins = Wins,
+        Draws = Draws,
+        Losses = Losses,
+        WinRatePercent = WinRatePercent,
+        AverageUserAccuracyPercent = AverageUserAccuracyPercent,
+        BestOpeningEco = BestOpeningEco,
+        BestOpeningName = BestOpeningName,
+        BestOpeningGames = BestOpeningGames,
+        BestOpeningWinRatePercent = BestOpeningWinRatePercent
+    };
+}
+
+/// <summary>
 /// Passive live game metadata attached by the Chrome extension on POST /api/analyze.
 /// </summary>
 public sealed class LiveGameMeta
@@ -339,6 +392,11 @@ public sealed class LiveGameMeta
     public string? GameResult { get; set; }
     public string? TimeControl { get; set; }
     public bool IsNewGame { get; set; }
+    public string? GamePhase { get; set; }
+    public List<string>? MoveHistorySan { get; set; }
+    public int? WhiteClockSeconds { get; set; }
+    public int? BlackClockSeconds { get; set; }
+    public bool TimeTroubleTurbo { get; set; }
 
     public LiveGameMeta Clone() => new()
     {
@@ -351,7 +409,12 @@ public sealed class LiveGameMeta
         LastMoveUci = LastMoveUci,
         GameResult = GameResult,
         TimeControl = TimeControl,
-        IsNewGame = IsNewGame
+        IsNewGame = IsNewGame,
+        GamePhase = GamePhase,
+        MoveHistorySan = MoveHistorySan != null ? [.. MoveHistorySan] : null,
+        WhiteClockSeconds = WhiteClockSeconds,
+        BlackClockSeconds = BlackClockSeconds,
+        TimeTroubleTurbo = TimeTroubleTurbo
     };
 }
 

@@ -23,6 +23,7 @@ public sealed class GameReviewService
     private PositionSnapshot? _lastPosition;
     private readonly List<GameReviewMoveRecord> _moveRecords = [];
 
+    private GameReviewSummary? _unifiedCurrentSummary;
     private GameReviewSummary? _lastCompletedSummary;
 
     private sealed class PositionSnapshot
@@ -30,6 +31,8 @@ public sealed class GameReviewService
         public required string PositionKey { get; init; }
         public required string Fen { get; init; }
         public required int UserEvalCp { get; init; }
+        public required int WhiteEvalCp { get; init; }
+        public required bool IsWhiteBottom { get; init; }
         public bool HasBrilliant { get; set; }
         public MoveInfo? BrilliantMove { get; set; }
         public MoveInfo? BestMove { get; set; }
@@ -39,6 +42,29 @@ public sealed class GameReviewService
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         StartFreshGameLocked(_timeProvider.GetUtcNow().UtcDateTime);
+    }
+
+    /// <summary>
+    /// Synchronizes unified single-source review snapshots produced by <see cref="LiveGameArchiveSession"/>
+    /// into this service so GET /api/review/current, GET /api/review/last, and SignalR broadcasts
+    /// reflect full 2-player live game data.
+    /// </summary>
+    public void SyncFromUnifiedSession(GameReviewSummary currentSummary, GameReviewSummary? completedSummary = null)
+    {
+        ArgumentNullException.ThrowIfNull(currentSummary);
+
+        lock (_lock)
+        {
+            _unifiedCurrentSummary = currentSummary.Clone();
+            if (completedSummary != null)
+            {
+                _lastCompletedSummary = completedSummary.Clone();
+            }
+            else if (currentSummary.IsCompleted)
+            {
+                _lastCompletedSummary = currentSummary.Clone();
+            }
+        }
     }
 
     /// <summary>
@@ -66,9 +92,12 @@ public sealed class GameReviewService
     /// Passively records a completed position analysis into the current game session.
     /// Consecutive identical 2-field FEN positions are deduplicated so polling or settings
     /// toggles never double-count moves.
+    /// When <paramref name="isUserMove"/> is null (default), automatically checks whether the
+    /// side to move in the previous FEN matches the user's side (<see cref="AnalysisResult.IsWhiteBottom"/>)
+    /// so opponent moves are never falsely counted as user moves.
     /// Returns true if a new position was recorded; false if ignored or deduplicated.
     /// </summary>
-    public bool RecordPosition(AnalysisResult? result, bool isUserMove = true)
+    public bool RecordPosition(AnalysisResult? result, bool? isUserMove = null)
     {
         if (result == null)
             return false;
@@ -84,6 +113,8 @@ public sealed class GameReviewService
 
         lock (_lock)
         {
+            _unifiedCurrentSummary = null;
+
             if (_lastPosition != null &&
                 string.Equals(_lastPosition.PositionKey, positionKey, StringComparison.Ordinal))
             {
@@ -105,43 +136,53 @@ public sealed class GameReviewService
             _totalPositionsRecorded++;
             UpdateOpeningLocked(result.Opening);
 
-            if (_lastPosition != null && isUserMove)
+            if (_lastPosition != null)
             {
-                var evalBeforeCp = _lastPosition.UserEvalCp;
-                var evalAfterCp = userEvalCp;
-                var deltaCp = ClampToInt32((long)evalAfterCp - evalBeforeCp);
+                var prevParts = _lastPosition.Fen.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var moverColor = prevParts.Length >= 2 && string.Equals(prevParts[1], "b", StringComparison.OrdinalIgnoreCase)
+                    ? "b"
+                    : "w";
+                var userColor = result.IsWhiteBottom ? "w" : "b";
+                var effectiveIsUserMove = isUserMove ?? string.Equals(moverColor, userColor, StringComparison.OrdinalIgnoreCase);
 
-                var winBefore = EvaluationService.ComputeWinPercent(evalBeforeCp);
-                var winAfter = EvaluationService.ComputeWinPercent(evalAfterCp);
-                var moveAccuracy = EvaluationService.ComputeMoveAccuracy(winBefore, winAfter);
-
-                var previousHadBrilliant = _lastPosition.HasBrilliant;
-                var playedTopOrNearBest = deltaCp >= -15;
-                var classification = EvaluationService.ClassifyReviewMove(
-                    deltaCp,
-                    previousHadBrilliant,
-                    playedTopOrNearBest);
-
-                var suggested = classification == "Brilliant" && _lastPosition.BrilliantMove != null
-                    ? _lastPosition.BrilliantMove
-                    : _lastPosition.BestMove;
-
-                _userMovesCount++;
-                _moveRecords.Add(new GameReviewMoveRecord
+                if (effectiveIsUserMove)
                 {
-                    MoveIndex = _userMovesCount,
-                    Fen = result.Fen,
-                    PositionKey = positionKey,
-                    IsUserMove = true,
-                    EvalBeforeCp = evalBeforeCp,
-                    EvalAfterCp = evalAfterCp,
-                    DeltaCp = deltaCp,
-                    MoveAccuracyPercent = moveAccuracy,
-                    Classification = classification,
-                    SuggestedMove = suggested?.Move,
-                    SuggestedSan = suggested?.San,
-                    RecordedAtUtc = nowUtc
-                });
+                    var evalBeforeCp = _lastPosition.UserEvalCp;
+                    var evalAfterCp = userEvalCp;
+                    var deltaCp = ClampToInt32((long)evalAfterCp - evalBeforeCp);
+
+                    var winBefore = EvaluationService.ComputeWinPercent(evalBeforeCp);
+                    var winAfter = EvaluationService.ComputeWinPercent(evalAfterCp);
+                    var moveAccuracy = EvaluationService.ComputeMoveAccuracy(winBefore, winAfter);
+
+                    var previousHadBrilliant = _lastPosition.HasBrilliant;
+                    var playedTopOrNearBest = deltaCp >= -15;
+                    var classification = EvaluationService.ClassifyReviewMove(
+                        deltaCp,
+                        previousHadBrilliant,
+                        playedTopOrNearBest);
+
+                    var suggested = classification == "Brilliant" && _lastPosition.BrilliantMove != null
+                        ? _lastPosition.BrilliantMove
+                        : _lastPosition.BestMove;
+
+                    _userMovesCount++;
+                    _moveRecords.Add(new GameReviewMoveRecord
+                    {
+                        MoveIndex = _userMovesCount,
+                        Fen = result.Fen,
+                        PositionKey = positionKey,
+                        IsUserMove = true,
+                        EvalBeforeCp = evalBeforeCp,
+                        EvalAfterCp = evalAfterCp,
+                        DeltaCp = deltaCp,
+                        MoveAccuracyPercent = moveAccuracy,
+                        Classification = classification,
+                        SuggestedMove = suggested?.Move,
+                        SuggestedSan = suggested?.San,
+                        RecordedAtUtc = nowUtc
+                    });
+                }
             }
 
             _lastPosition = new PositionSnapshot
@@ -149,6 +190,8 @@ public sealed class GameReviewService
                 PositionKey = positionKey,
                 Fen = result.Fen,
                 UserEvalCp = userEvalCp,
+                WhiteEvalCp = result.Evaluation,
+                IsWhiteBottom = result.IsWhiteBottom,
                 HasBrilliant = brilliantMove != null,
                 BrilliantMove = brilliantMove,
                 BestMove = bestMove
@@ -165,6 +208,9 @@ public sealed class GameReviewService
     {
         lock (_lock)
         {
+            if (_unifiedCurrentSummary != null)
+                return _unifiedCurrentSummary.Clone();
+
             return BuildCurrentSummaryLocked(isCompleted: false, endedAtUtc: null);
         }
     }
@@ -192,6 +238,23 @@ public sealed class GameReviewService
 
         lock (_lock)
         {
+            if (_unifiedCurrentSummary != null)
+            {
+                GameReviewSummary? unifiedArchived = null;
+                if (_unifiedCurrentSummary.TotalPositionsRecorded > 0 || _unifiedCurrentSummary.LiveMoves.Count > 0)
+                {
+                    unifiedArchived = _unifiedCurrentSummary.Clone();
+                    unifiedArchived.IsCompleted = true;
+                    unifiedArchived.GamePhase = "ended";
+                    unifiedArchived.EndedAtUtc ??= nowUtc;
+                    _lastCompletedSummary = unifiedArchived;
+                }
+
+                _unifiedCurrentSummary = null;
+                StartFreshGameLocked(nowUtc);
+                return unifiedArchived?.Clone();
+            }
+
             GameReviewSummary? archived = null;
             if (_totalPositionsRecorded > 0)
             {
@@ -214,6 +277,7 @@ public sealed class GameReviewService
 
         lock (_lock)
         {
+            _unifiedCurrentSummary = null;
             StartFreshGameLocked(nowUtc);
             return BuildCurrentSummaryLocked(isCompleted: false, endedAtUtc: null);
         }
@@ -309,19 +373,29 @@ public sealed class GameReviewService
             })
             .ToList();
 
+        var userColor = _lastPosition?.IsWhiteBottom == false ? "b" : "w";
+        var latestFen = _lastPosition?.Fen ?? PgnService.StandardStartFen;
+        var latestWhiteCp = _lastPosition?.WhiteEvalCp ?? 0;
+
         return new GameReviewSummary
         {
             GameId = _gameId,
             StartedAtUtc = _startedAtUtc,
             EndedAtUtc = endedAtUtc,
             IsCompleted = isCompleted,
+            GamePhase = isCompleted ? "ended" : (_totalPositionsRecorded > 0 ? "playing" : "lobby"),
+            UserColor = userColor,
             Opening = _opening?.Clone(),
             TotalPositionsRecorded = _totalPositionsRecorded,
             UserMovesCount = userMovesCount,
             UserAccuracyPercent = userAccuracy,
+            WhiteAccuracyPercent = userColor == "w" ? userAccuracy : 0.0,
+            BlackAccuracyPercent = userColor == "b" ? userAccuracy : 0.0,
             AverageCentipawnLoss = avgCpl,
             Counts = counts,
-            KeyMoments = keyMoments
+            KeyMoments = keyMoments,
+            Wdl = EvaluationService.ComputeWdl(latestWhiteCp, latestFen),
+            Material = EvaluationService.ComputeMaterialBalance(latestFen)
         };
     }
 

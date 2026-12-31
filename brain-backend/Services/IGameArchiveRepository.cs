@@ -41,4 +41,9 @@ public interface IGameArchiveRepository : IDisposable
     /// Permanently deletes an archived game and all its moves. Returns true if a row was deleted.
     /// </summary>
     Task<bool> DeleteGameAsync(string gameId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Aggregates player performance insights across all archived games in SQLite.
+    /// </summary>
+    Task<PlayerInsightsDto> GetPlayerInsightsAsync(CancellationToken ct = default);
 }

@@ -20,7 +20,7 @@ public class KazakSettings
     public const int MaxBackendPort = 65535;
     public const int DefaultBackendPort = 5000;
 
-    public bool ShowArrows { get; set; } = true;
+    public bool ShowArrows { get; set; } = false;
     public bool BestMoveOnly { get; set; } = false;
     public bool CompactHint { get; set; } = false;
     public bool BrilliantMode { get; set; } = false;

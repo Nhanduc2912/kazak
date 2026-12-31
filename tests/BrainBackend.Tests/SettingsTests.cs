@@ -260,7 +260,7 @@ public class SettingsTests
 
                 using var initialDoc = JsonDocument.Parse(await initialResp.Content.ReadAsStringAsync());
                 var root = initialDoc.RootElement;
-                Assert.True(root.GetProperty("showArrows").GetBoolean());
+                Assert.False(root.GetProperty("showArrows").GetBoolean());
                 Assert.False(root.GetProperty("bestMoveOnly").GetBoolean());
                 Assert.False(root.GetProperty("compactHint").GetBoolean());
                 Assert.False(root.GetProperty("brilliantMode").GetBoolean());
@@ -337,7 +337,7 @@ public class SettingsTests
             var svc = new SettingsService(NullLogger<SettingsService>.Instance, path);
             var settings = svc.Get();
 
-            Assert.True(settings.ShowArrows);
+            Assert.False(settings.ShowArrows);
             Assert.False(settings.BrilliantMode);
             Assert.Equal("vi", settings.Language);
             Assert.Equal("dark", settings.Theme);
