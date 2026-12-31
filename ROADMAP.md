@@ -3,7 +3,7 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v2.0.3` (`main`)
+- **Current Release**: `v3.0.0` (`main` — Current Flagship)
 - **Download Page**: `https://nhanduc2912.github.io/kazak/`
 - **Planning & QA Docs**:
   - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
@@ -58,6 +58,19 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 ### v1.5.1 — Smart Update Button Visibility
 - Auto-hide bottom-right `Reset to update` button until a newer GitHub Release is detected.
 
+### v3.0.0 — Monolithic Desktop Suite, Live Virtual Board, Unified Match Engine & Tactical Insights *(Current Flagship)*
+- [x] **Antigravity-Style Monolithic Window Chrome**: Frameless `NoChrome` desktop shell with unified 42px `"kazak"` titlebar, drag/double-click maximize, readiness chip, `VI/EN` + `Light/Dark` toggles, and custom vector caption buttons.
+- [x] **Expandable 2-Column Live Virtual Board & Mini Floating Board**: `980px` side-by-side Live Virtual Board companion (`Bàn cờ ảo`) with best-move/PV/brilliant/threat arrows, live ply playback scrubber (`|<`, `<`, `● Trực tiếp`, `>`, `>|`), 2-column 10-tier move feed, and expandable `236px` board inside `MiniHintWindow`.
+- [x] **Clean-by-Default Web Board & `Alt+K` Instant Focus Hotkey**: Default `ShowArrows = false` keeps Chess.com/Lichess boards clean unless toggled ON or `Bullet 1'` is active during `"playing"`; `Alt+K` hides/restores web overlays instantly without mutating saved settings.
+- [x] **Unified Live Match Engine (DOM SAN Figurine + VI/EN/Bot Lifecycle)**: `detectGamePhase` (`lobby` | `playing` | `ended`), `[data-figurine]` SAN reconstruction (`extractSanFromMoveNode`) with backend multi-ply Bot catch-up replay, bilingual VI/EN/Bot `normalizeGameResult`, incremental SQLite auto-save, and unified 2-player `Tổng kết`.
+- [x] **5 Tactical & Performance Intelligence Upgrades**:
+  1. **WDL % Win-Probability Bar & Material Imbalance** (`WdlInfo` + `MaterialBalanceInfo`).
+  2. **Live Clocks & `<15s` Time-Trouble Turbo** (`parseClockSeconds` + non-destructive bullet-budget turbo).
+  3. **Live Momentum Graph & Counter-Attack Alerts** (`EvalGraphControl` + `⚡ Cơ hội phản công` banner on opponent slips).
+  4. **Contextual Review Board Navigation** (2 persistent tabs `Trực tiếp` & `Lịch sử ván đấu`, opening `Bàn cờ & Xem lại` on demand).
+  5. **Player Performance Insights** (`GET /api/games/insights` + SignalR `ReceiveArchivedGameUpdate` strip in `Lịch sử ván đấu`).
+- [x] **Seamless In-Place Auto-Update (`v1.5.x` / `v2.0.x` → `v3.0.0`)**: Preserved Inno Setup `AppId` and `%LOCALAPPDATA%\kazak\` user settings, SQLite `games.db`, and Stockfish 17 binaries across silent upgrades.
+
 ### v2.0.3 — Null-Safe `PlayerProfile.Username` & Extension HTTP 400 Root-Cause Fix
 - [x] **Nullable `PlayerProfile.Username`**: Fixed ASP.NET Core `[ApiController]` HTTP 400 validation error when `gameMeta` has `username: null`, plus `content.js` `''` fallback and HTTP contract regression test (**625/625** automated checks).
 
@@ -85,16 +98,22 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 
 - [x] Remove leftover `overlay-ui` mentions in `.github/ISSUE_TEMPLATE/bug_report.md` and `.github/pull_request_template.md`.
 - [x] Ship all `v1.5.0+` backlog items into `v2.0.0` (Threat Arrow, PGN Import/Export, Arrow Style & Opacity presets, Bilingual VI/EN openings, SignalR push client, Configurable backend port).
-- [x] Merged `dev/v2.0.0` to `main` and published `v2.0.0` release tag & GitHub Pages (`1bb42b8`).
-  ```powershell
-  git push -u origin main --tags
-  ```
+- [x] Ship `v3.0.0` flagship overhaul (Monolithic Antigravity chrome, 2-column Live Virtual Board + Mini Floating Board, Clean-by-default web board + `Alt+K`, Unified DOM SAN Figurine Match Engine, WDL % + Material, `<15s` Time-Trouble Turbo, Live Momentum + Counter-Attack alerts, Contextual Review Board, and Player Performance Insights).
 
 ---
 
-## Strategic Backlog (`v2.1.0+`)
+## Strategic Backlog (`v3.1+`)
 
-- All former `v1.5.0+` items shipped in **v2.0.0**! Future ideas stay strictly passive and local-first (no auto-play, no coach prose).
+Future releases remain strictly passive and 100% local-first (zero external cloud APIs, zero coach prose, zero auto-play):
+
+- **v3.1 — Personal Opening Repertoire & Mistake Drill Expansion**:
+  - Passive opening deviation explorer cross-referencing live ECO transitions against your historical win-rate and accuracy by color in local `games.db`.
+  - Multi-position puzzle drill queue generated locally from archived `Mistake` / `Miss` / `Blunder` key moments (building on `Retry Mistake` & `What-If Sandbox`).
+  - Optional offline Syzygy 3–5 piece endgame tablebase probing when local `.rtbw`/`.rtbz` files are present.
+- **v3.2 — Cross-Platform Desktop Packaging & Signed Store Onboarding**:
+  - Native Linux (`AppImage` / `.deb`) and macOS Apple Silicon (`.dmg`) desktop bundles with platform-native frameless window chrome parity.
+  - Official Chrome Web Store extension listing activating the per-user `HKCU` Registry onboarding hook in `installer/windows/kazak.iss` (`/DChromeWebStoreId`).
+  - Multi-game PGN tournament archive import/export and customizable SQLite tag/folder filters.
 
 ---
 

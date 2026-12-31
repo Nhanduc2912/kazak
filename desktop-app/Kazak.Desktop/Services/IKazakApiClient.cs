@@ -68,4 +68,8 @@ public interface IKazakApiClient : IDisposable
         string gameId,
         CancellationToken cancellationToken = default)
         => Task.FromResult(false);
+
+    Task<PlayerInsightsDto?> GetPlayerInsightsAsync(
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<PlayerInsightsDto?>(null);
 }

@@ -5,6 +5,43 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-30
+
+### Added
+- **Antigravity-Style Monolithic Custom Window Chrome (`Kazak.Desktop`)**:
+  - Frameless custom desktop shell (`ExtendClientAreaToDecorationsHint="True"`, `NoChrome`) featuring a unified 42px `"kazak"` titlebar with geometric reticle emblem, readiness status chip, outdated-extension badge, drag & double-click maximize/restore handling, `VI/EN` & `Light/Dark` toggles, and custom vector caption buttons (`Minimize`, `Maximize/Restore`, crimson `#E11D48` `Close`).
+- **Expandable 2-Column Live Virtual Board Companion & Mini Floating Board (`Kazak.Desktop`)**:
+  - New `"Bàn cờ ảo"` quick-action smoothly expands `MainWindow` into a `980px` 2-column live companion showing the live match header (game phase pill, `White` vs `Black` ratings, live clocks, and `⚡ Turbo <15s` badge), interactive `VirtualChessBoardControl` (rendering best-move, top-3 PV, `#a855f7` brilliant, and threat arrows even while web board arrows are OFF), mid-game ply playback scrubber (`|<`, `<`, `● Trực tiếp`, `>`, `>|`), and clickable 2-column 10-tier move grading feed.
+  - Added an expandable compact `236px` `VirtualChessBoardControl` + WDL % + Material strip inside the always-on-top `MiniHintWindow` (`Cửa sổ nổi`).
+- **WDL % Win-Probability Bar & Material Imbalance Tracking (`brain-backend`, `Kazak.Desktop`)**:
+  - Added phase-aware `WdlInfo` (`WhiteWinPercent`, `DrawPercent`, `BlackWinPercent` summing to `100.0%`, handling forced mates cleanly) and `MaterialBalanceInfo` (`WhitePoints`, `BlackPoints`, `NetWhiteAdvantage`, `CapturedByWhite`, `CapturedByBlack` with promotion clamping) across `/api/analyze`, `GameReviewSummary`, Live Virtual Board, and `MiniHintWindow`.
+- **Live Clocks & `<15s` Time-Trouble Turbo (`chrome-extension`, `brain-backend`, `Kazak.Desktop`)**:
+  - Scrapes White/Black live clocks (`parseClockSeconds`) on Chess.com and Lichess; when the player's active clock drops below `15s` during `"playing"`, `EffectiveAnalysisPolicy` automatically engages fast bullet-equivalent Stockfish evaluation (`IsTimeTroubleTurbo = true`) without mutating saved user `AnalysisSettings`.
+- **Live Momentum Graph & Counter-Attack Alerts (`brain-backend`, `Kazak.Desktop`)**:
+  - Clickable live evaluation momentum graph (`EvalGraphControl`) during active games paired with instant `"⚡ Cơ hội phản công"` alert banners (`HasCounterAttackOpportunity`, `CounterAttackText`) whenever the opponent plays an `Inaccuracy`, `Mistake`, `Miss`, or `Blunder`.
+- **`Alt+K` Instant Clean-Focus Hotkey (`chrome-extension`)**:
+  - Pressing `Alt+K` on Chess.com or Lichess (outside text inputs) immediately hides or restores web board overlays with an auto-fading toast pill (`#kazak-focus-toast`) without altering persisted desktop settings.
+- **Player Performance Insights (`GET /api/games/insights`, `Kazak.Desktop`)**:
+  - Added `PlayerInsightsDto` aggregating total/completed/in-progress games, Win/Draw/Loss rates, average user accuracy %, and strongest ECO opening by win rate at the top of `Lịch sử ván đấu`, refreshing live via SignalR `ReceiveArchivedGameUpdate`.
+
+### Changed
+- **Clean-by-Default Web Board (`ShowArrows = false`)**:
+  - Fresh `AnalysisSettings` / `DEFAULT_SETTINGS` now default `ShowArrows` to `false` so Chess.com and Lichess boards stay clean out of the box while suggestions appear on the Desktop Live Virtual Board; enabling `Bullet 1'` (`Cờ chớp 1'`) or toggling `"Mũi tên trên bàn cờ web"` / `"Web Board Arrows"` activates web arrows during `"playing"` games.
+- **Contextual Primary Navigation (`Kazak.Desktop`)**:
+  - Streamlined top-level navigation to 2 persistent tabs (`Trực tiếp` and `Lịch sử ván đấu`); `Bàn cờ & Xem lại` now opens contextually when selecting an archived game, importing a PGN, or clicking `"Mở Bàn cờ Xem lại"` from `Tổng kết` (complete with `"← Quay lại Lịch sử"` and tab close controls).
+- **Unified Single-Source Live Session & 2-Player `Tổng kết` (`brain-backend`, `Kazak.Desktop`)**:
+  - Unified live game archiving and review tracking under `LiveGameArchiveSession` + `GameReviewSummary` with incremental SQLite auto-save (`>= 2` plies or decisive result) and side-by-side White vs Black Accuracy %, Estimated ELO, and 10-tier move counts.
+
+### Fixed
+- **DOM SAN Figurine Reconstruction & Fast Bot Reply Catch-Up (`chrome-extension`, `brain-backend`)**:
+  - Added `extractSanFromMoveNode` reading Chess.com `[data-figurine]` attributes so piece moves (`Nf3`, `Bb5+`) never degrade to invalid pawn notation, and added backend SAN timeline catch-up replay from `moveHistorySan` so `<30ms` instant Bot replies never drop intermediate plies.
+- **Strict Lifecycle Phase Gating (`lobby` | `playing` | `ended`)**:
+  - Added `detectGamePhase` suppressing web overlays and preventing bogus 0-move/1-position SQLite records on home pages, decorative boards, and `/play/computer` bot-picker screens before a match starts.
+- **Bilingual VI/EN & Relative Bot Game-Over Result Normalization (`chrome-extension`)**:
+  - Added `normalizeGameResult(text, userColor)` and Unicode-preserving `cleanDisplayName` handling Vietnamese, English, and perspective-relative outcomes (`"Bạn thắng!"`, `"Bạn thua"`, `"Trắng thắng"`, `"Đen thắng"`, `"Hòa"`, `"You won"`) so finished games always finalize in SQLite and auto-open `Tổng kết`.
+- **User-Only Backward-Compatible Review Counts (`brain-backend`)**:
+  - Scoped legacy 6-tier `GameReviewSummary.Counts` strictly to user moves so opponent moves no longer inflate user classification totals.
+
 ## [2.0.3] - 2026-12-29
 
 ### Fixed

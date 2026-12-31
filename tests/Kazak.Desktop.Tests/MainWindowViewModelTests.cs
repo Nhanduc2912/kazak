@@ -1086,6 +1086,7 @@ public sealed class MainWindowViewModelTests
         Assert.False(vm.HasReviewBoardContent);
         Assert.False(vm.HasSavedGamesContent);
 
+        vm.IsReviewTabVisible = true;
         vm.SelectWorkspaceTabCommand.Execute("ReviewBoard");
         Assert.Equal(WorkspaceTab.ReviewBoard, vm.ActiveTab);
         Assert.True(vm.IsReviewBoardTab);
@@ -1179,7 +1180,8 @@ public sealed class MainWindowViewModelTests
         Assert.True(vm.HasAnalysis);
         Assert.Equal("g8 → f6", vm.BestMoveHintText);
         Assert.Equal("g8 → f6", vm.ThreatMoveText);
-        Assert.False(vm.ShowThreatMoveBadge); // ShowThreatArrow is false by default
+        Assert.False(vm.ShowThreatMoveBadge); // ShowArrows & ShowThreatArrow are false by default
+        vm.ShowArrows = true;
         vm.ShowThreatArrow = true;
         Assert.True(vm.ShowThreatMoveBadge);
 

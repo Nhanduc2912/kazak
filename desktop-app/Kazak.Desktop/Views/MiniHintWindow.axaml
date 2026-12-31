@@ -1,11 +1,13 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Kazak.Desktop.ViewModels"
+        xmlns:controls="using:Kazak.Desktop.Views.Controls"
         x:Class="Kazak.Desktop.Views.MiniHintWindow"
+        x:CompileBindings="True"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding L[MiniWindowTitle]}"
         Icon="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
-        Width="284"
+        Width="292"
         SizeToContent="Height"
         CanResize="False"
         Topmost="True"
@@ -27,7 +29,7 @@
               Classes.brilliant="{Binding HasBrilliantMove}" />
 
       <StackPanel Spacing="8" Margin="12,9,12,11">
-        <!-- Top Row: Logo + Status + ECO + Brilliant + Vector Close -->
+        <!-- Top Row: Logo + Status + ECO + Turbo + Brilliant + Expand Board [⊞] + Vector Close -->
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Image Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
@@ -56,6 +58,24 @@
                          FontFamily="{StaticResource MonoFontFamily}"
                          Foreground="{DynamicResource AccentTextBrush}" />
             </Border>
+            <Border IsVisible="{Binding IsTimeTroubleTurbo}"
+                    Background="{DynamicResource BulletSurfaceBrush}"
+                    BorderBrush="{DynamicResource BulletBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="5,1">
+              <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconBolt}"
+                          Width="9"
+                          Height="9"
+                          Foreground="{DynamicResource BulletAccentBrush}" />
+                <TextBlock Text="15s"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           FontFamily="{StaticResource MonoFontFamily}"
+                           Foreground="{DynamicResource BulletTextBrush}" />
+              </StackPanel>
+            </Border>
             <Border IsVisible="{Binding HasBrilliantMove}"
                     Background="{DynamicResource BrilliantBadgeFillBrush}"
                     CornerRadius="4"
@@ -67,22 +87,37 @@
             </Border>
           </StackPanel>
 
-          <Button Grid.Column="1"
-                  Padding="5"
-                  MinHeight="22"
-                  MinWidth="22"
-                  CornerRadius="6"
-                  Background="Transparent"
-                  BorderThickness="0"
-                  Cursor="Hand"
-                  Foreground="{DynamicResource MutedTextBrush}"
-                  ToolTip.Tip="{Binding L[MiniCloseTooltip]}"
-                  AutomationProperties.Name="{Binding L[MiniCloseTooltip]}"
-                  Click="OnCloseClicked">
-            <PathIcon Data="{StaticResource IconClose}"
-                      Width="11"
-                      Height="11" />
-          </Button>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+            <Button Classes="pill"
+                    Classes.active="{Binding IsMiniBoardExpanded}"
+                    Padding="5,4"
+                    MinHeight="22"
+                    MinWidth="24"
+                    CornerRadius="6"
+                    Command="{Binding ToggleMiniBoardCommand}"
+                    ToolTip.Tip="{Binding L[MiniExpandBoardTooltip]}"
+                    AutomationProperties.Name="{Binding L[MiniExpandBoardTooltip]}">
+              <PathIcon Data="{StaticResource IconExpandBoard}"
+                        Width="11"
+                        Height="11" />
+            </Button>
+
+            <Button Padding="5"
+                    MinHeight="22"
+                    MinWidth="22"
+                    CornerRadius="6"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Cursor="Hand"
+                    Foreground="{DynamicResource MutedTextBrush}"
+                    ToolTip.Tip="{Binding L[MiniCloseTooltip]}"
+                    AutomationProperties.Name="{Binding L[MiniCloseTooltip]}"
+                    Click="OnCloseClicked">
+              <PathIcon Data="{StaticResource IconClose}"
+                        Width="11"
+                        Height="11" />
+            </Button>
+          </StackPanel>
         </Grid>
 
         <!-- Primary Move & Tabular Eval Score -->
@@ -90,14 +125,14 @@
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
             <TextBlock IsVisible="{Binding HasAnalysis}"
                        Text="{Binding BestMoveHintText}"
-                       FontSize="21"
+                       FontSize="20"
                        FontWeight="Bold"
                        FontFamily="{StaticResource MonoFontFamily}"
                        Foreground="{DynamicResource PrimaryTextBrush}" />
             <TextBlock IsVisible="{Binding HasBestMoveSan}"
                        Classes="san-accent"
                        Text="{Binding BestMoveSanText}"
-                       FontSize="15"
+                       FontSize="14.5"
                        FontWeight="Bold"
                        VerticalAlignment="Center" />
             <TextBlock IsVisible="{Binding !HasAnalysis}"
@@ -108,7 +143,7 @@
 
           <TextBlock Grid.Column="1"
                      Text="{Binding EvalScoreText}"
-                     FontSize="16"
+                     FontSize="15.5"
                      FontWeight="Bold"
                      FontFamily="{StaticResource MonoFontFamily}"
                      Foreground="{DynamicResource PrimaryTextBrush}"
@@ -136,6 +171,57 @@
                   VerticalAlignment="Center"
                   IsHitTestVisible="False" />
         </Grid>
+
+        <!-- Expandable Compact Mini Virtual Board + WDL % + Material Advantage (v3.0.0) -->
+        <StackPanel Spacing="7" IsVisible="{Binding IsMiniBoardExpanded}">
+          <Separator Background="{DynamicResource DividerBrush}" Height="1" />
+
+          <Grid Height="232" HorizontalAlignment="Stretch">
+            <controls:VirtualChessBoardControl HorizontalAlignment="Stretch"
+                                               VerticalAlignment="Stretch"
+                                               IsInteractive="False"
+                                               Fen="{Binding LiveBoardFen}"
+                                               IsFlipped="{Binding IsLiveBoardFlipped}"
+                                               EvaluationWhiteCp="{Binding LiveBoardEvalWhiteCp}"
+                                               EvaluationText="{Binding LiveBoardEvalText}"
+                                               LastMoveUci="{Binding LiveBoardLastMoveUci}"
+                                               BestMoveUci="{Binding LiveBoardBestMoveUci}"
+                                               BestMoveIsBrilliant="{Binding LiveBoardBestIsBrilliant}"
+                                               PlayedMoveClassification="{Binding LiveBoardPlayedClassification}"
+                                               ShowBestMoveArrow="{Binding LiveBoardShowBestArrow}"
+                                               ShowTopPvArrows="{Binding LiveBoardShowTopPvArrows}"
+                                               ShowThreatArrow="{Binding LiveBoardShowThreatArrow}"
+                                               ThreatMoveUci="{Binding LiveBoardThreatMoveUci}"
+                                               TopPvMoves="{Binding LiveBoardTopPvMoves}"
+                                               ArrowTheme="{Binding EffectivePolicy.EffectiveArrowTheme}"
+                                               ArrowOpacity="{Binding EffectivePolicy.EffectiveArrowOpacity}" />
+          </Grid>
+
+          <!-- Compact WDL % Bar + Material Imbalance -->
+          <StackPanel Spacing="4">
+            <controls:WdlBarControl Height="7"
+                                    WhitePercent="{Binding LiveWdlWhitePercent}"
+                                    DrawPercent="{Binding LiveWdlDrawPercent}"
+                                    BlackPercent="{Binding LiveWdlBlackPercent}"
+                                    BarBorderBrush="{DynamicResource CardBorderBrush}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding LiveWdlCompactText}"
+                         FontSize="10"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         TextTrimming="CharacterEllipsis"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding LiveMaterialAdvantageText}"
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource SecondaryTextBrush}"
+                         VerticalAlignment="Center" />
+            </Grid>
+          </StackPanel>
+        </StackPanel>
       </StackPanel>
     </StackPanel>
   </Border>

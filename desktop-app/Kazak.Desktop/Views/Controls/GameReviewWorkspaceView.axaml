@@ -79,12 +79,46 @@
 
   <Grid Margin="14,12,14,14" ColumnDefinitions="1.12*,0.88*" ColumnSpacing="14">
     <!-- =================================================================== -->
-    <!-- LEFT COLUMN: Player Bars + Interactive 2D Board + Playback Controls -->
+    <!-- LEFT COLUMN: Back Header + Player Bars + 2D Board + Playback        -->
     <!-- =================================================================== -->
-    <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto,Auto,Auto" RowSpacing="8">
+    <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="8">
+
+      <!-- Contextual Back-to-History Header Strip -->
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+        <Button Grid.Column="0"
+                Classes="pill"
+                Padding="10,5"
+                Command="{Binding BackToHistoryCommand}"
+                AutomationProperties.Name="{Binding T[BtnBackToHistory]}">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <PathIcon Data="{StaticResource IconArrowLeft}"
+                      Width="12"
+                      Height="12"
+                      Foreground="{DynamicResource AccentTextBrush}" />
+            <TextBlock Text="{Binding T[BtnBackToHistory]}"
+                       FontSize="11.5"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Border Grid.Column="2"
+                Background="{DynamicResource SubtleSurfaceBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="7"
+                Padding="8,3"
+                VerticalAlignment="Center">
+          <TextBlock Text="{Binding GameResultText}"
+                     FontSize="11"
+                     FontWeight="Bold"
+                     FontFamily="{StaticResource MonoFontFamily}"
+                     Foreground="{DynamicResource SecondaryTextBrush}" />
+        </Border>
+      </Grid>
 
       <!-- Top Player Bar -->
-      <Border Grid.Row="0"
+      <Border Grid.Row="1"
               Background="{DynamicResource CardBackgroundBrush}"
               BorderBrush="{DynamicResource CardBorderBrush}"
               BorderThickness="1"
@@ -171,7 +205,7 @@
       </Border>
 
       <!-- Interactive 2D Chess.com-Style Virtual Board + Vertical Eval Bar -->
-      <controls:VirtualChessBoardControl Grid.Row="1"
+      <controls:VirtualChessBoardControl Grid.Row="2"
                                          HorizontalAlignment="Stretch"
                                          VerticalAlignment="Stretch"
                                          Fen="{Binding BoardFen}"
@@ -192,7 +226,7 @@
                                          MovePlayedCommand="{Binding BoardMovePlayedCommand}" />
 
       <!-- Bottom Player Bar + Opening Tag -->
-      <Border Grid.Row="2"
+      <Border Grid.Row="3"
               Background="{DynamicResource CardBackgroundBrush}"
               BorderBrush="{DynamicResource CardBorderBrush}"
               BorderThickness="1"
@@ -274,7 +308,7 @@
       </Border>
 
       <!-- Playback & Board Overlay Controls Toolbar -->
-      <Border Grid.Row="3"
+      <Border Grid.Row="4"
               Background="{DynamicResource CardBackgroundBrush}"
               BorderBrush="{DynamicResource CardBorderBrush}"
               BorderThickness="1"
@@ -364,7 +398,7 @@
       </Border>
 
       <!-- What-If Sandbox Variation Strip (compact live PV lines, zero prose) -->
-      <Border Grid.Row="4"
+      <Border Grid.Row="5"
               IsVisible="{Binding IsInSandboxMode}"
               Background="{DynamicResource BrilliantSurfaceBrush}"
               BorderBrush="{DynamicResource BrilliantAccentBrush}"

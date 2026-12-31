@@ -71,22 +71,74 @@
 
       <!-- Active Review Summary -->
       <StackPanel Spacing="11" IsVisible="{Binding HasActiveReviewMoves}">
-        <!-- KPI Stat Strip: Accuracy %, ACPL, Moves -->
-        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+        <!-- Matchup Header: White vs Black + Result Pill -->
+        <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="10,7">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Border Width="9" Height="9" CornerRadius="2" Background="#F5F6F8" BorderBrush="{DynamicResource StrongBorderBrush}" BorderThickness="1" />
+                <TextBlock Text="{Binding ActiveReviewWhiteDisplayText, FallbackValue='Trắng'}"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Border Width="9" Height="9" CornerRadius="2" Background="#1E2330" BorderBrush="{DynamicResource StrongBorderBrush}" BorderThickness="1" />
+                <TextBlock Text="{Binding ActiveReviewBlackDisplayText, FallbackValue='Đen'}"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </StackPanel>
+
+            <Border Grid.Column="1"
+                    Background="{DynamicResource AccentTintBrush}"
+                    BorderBrush="{DynamicResource AccentBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="8,3"
+                    VerticalAlignment="Center">
+              <TextBlock Text="{Binding ActiveReviewResultBadgeText, FallbackValue='*'}"
+                         FontSize="11.5"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource AccentTextBrush}" />
+            </Border>
+          </Grid>
+        </Border>
+
+        <!-- Unified 2-Player Comparison: Bạn vs Đối thủ (Accuracy % & Est. Elo) -->
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
           <Border Grid.Column="0"
                   Background="{DynamicResource SubtleSurfaceBrush}"
-                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderBrush="{DynamicResource StatusReadyBorderBrush}"
                   BorderThickness="1"
                   CornerRadius="10"
                   ClipToBounds="True">
             <StackPanel Spacing="0">
               <Border Height="2.5" Background="{DynamicResource StatusOnlineBrush}" />
-              <StackPanel Spacing="2" Margin="10,8,10,9">
-                <TextBlock Text="{Binding L[ReviewAccuracyLabel], FallbackValue='Độ chính xác'}"
-                           FontSize="10.5"
-                           Foreground="{DynamicResource MutedTextBrush}" />
-                <TextBlock Text="{Binding ActiveReviewAccuracyText, FallbackValue='0.0%'}"
-                           FontSize="20"
+              <StackPanel Spacing="2" Margin="10,8,10,8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding L[ReviewYouLabel], FallbackValue='Bạn'}"
+                             FontSize="10.5"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource SecondaryTextBrush}" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding ActiveReviewUserEstEloText, FallbackValue='—'}"
+                             FontSize="10.5"
+                             FontWeight="SemiBold"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                </Grid>
+                <TextBlock Text="{Binding ActiveReviewUserAccuracyText, FallbackValue='0.0%'}"
+                           FontSize="19"
                            FontWeight="Bold"
                            FontFamily="{StaticResource MonoFontFamily}"
                            Foreground="{DynamicResource StatusOnlineBrush}" />
@@ -101,39 +153,85 @@
                   CornerRadius="10"
                   ClipToBounds="True">
             <StackPanel Spacing="0">
-              <Border Height="2.5" Background="{DynamicResource AccentBrush}" />
-              <StackPanel Spacing="2" Margin="10,8,10,9">
-                <TextBlock Text="{Binding L[ReviewAcplLabel], FallbackValue='ACPL'}"
-                           FontSize="10.5"
-                           Foreground="{DynamicResource MutedTextBrush}" />
-                <TextBlock Text="{Binding ActiveReviewAcplText, FallbackValue='0.0'}"
-                           FontSize="20"
+              <Border Height="2.5" Background="{DynamicResource StrongBorderBrush}" />
+              <StackPanel Spacing="2" Margin="10,8,10,8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0"
+                             Text="{Binding L[ReviewOpponentLabel], FallbackValue='Đối thủ'}"
+                             FontSize="10.5"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding ActiveReviewOpponentEstEloText, FallbackValue='—'}"
+                             FontSize="10.5"
+                             FontWeight="SemiBold"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             Foreground="{DynamicResource MutedTextBrush}" />
+                </Grid>
+                <TextBlock Text="{Binding ActiveReviewOpponentAccuracyText, FallbackValue='0.0%'}"
+                           FontSize="19"
                            FontWeight="Bold"
                            FontFamily="{StaticResource MonoFontFamily}"
                            Foreground="{DynamicResource PrimaryTextBrush}" />
               </StackPanel>
             </StackPanel>
           </Border>
+        </Grid>
 
-          <Border Grid.Column="2"
+        <!-- WDL % Bar (when available) + Compact ACPL & Move Count Strip -->
+        <StackPanel Spacing="5" IsVisible="{Binding ActiveReviewHasWdl}">
+          <controls:WdlBarControl Height="8"
+                                  WhitePercent="{Binding ActiveReviewWdlWhitePercent}"
+                                  DrawPercent="{Binding ActiveReviewWdlDrawPercent}"
+                                  BlackPercent="{Binding ActiveReviewWdlBlackPercent}"
+                                  BarBorderBrush="{DynamicResource CardBorderBrush}" />
+          <TextBlock Text="{Binding ActiveReviewWdlSummaryText}"
+                     FontSize="10.5"
+                     FontFamily="{StaticResource MonoFontFamily}"
+                     Foreground="{DynamicResource MutedTextBrush}" />
+        </StackPanel>
+
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+          <Border Grid.Column="0"
                   Background="{DynamicResource SubtleSurfaceBrush}"
                   BorderBrush="{DynamicResource CardBorderBrush}"
                   BorderThickness="1"
-                  CornerRadius="10"
-                  ClipToBounds="True">
-            <StackPanel Spacing="0">
-              <Border Height="2.5" Background="{DynamicResource StrongBorderBrush}" />
-              <StackPanel Spacing="2" Margin="10,8,10,9">
-                <TextBlock Text="{Binding L[ReviewMovesLabel], FallbackValue='Số nước'}"
-                           FontSize="10.5"
-                           Foreground="{DynamicResource MutedTextBrush}" />
-                <TextBlock Text="{Binding ActiveReviewMovesCountText, FallbackValue='0'}"
-                           FontSize="20"
-                           FontWeight="Bold"
-                           FontFamily="{StaticResource MonoFontFamily}"
-                           Foreground="{DynamicResource PrimaryTextBrush}" />
-              </StackPanel>
-            </StackPanel>
+                  CornerRadius="9"
+                  Padding="10,6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[ReviewAcplLabel], FallbackValue='ACPL'}"
+                         FontSize="11"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding ActiveReviewAcplText, FallbackValue='0.0'}"
+                         FontSize="13.5"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource PrimaryTextBrush}" />
+            </Grid>
+          </Border>
+
+          <Border Grid.Column="1"
+                  Background="{DynamicResource SubtleSurfaceBrush}"
+                  BorderBrush="{DynamicResource CardBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="9"
+                  Padding="10,6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Grid.Column="0"
+                         Text="{Binding L[ReviewMovesLabel], FallbackValue='Số nước'}"
+                         FontSize="11"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1"
+                         Text="{Binding ActiveReviewMovesCountText, FallbackValue='0'}"
+                         FontSize="13.5"
+                         FontWeight="Bold"
+                         FontFamily="{StaticResource MonoFontFamily}"
+                         Foreground="{DynamicResource PrimaryTextBrush}" />
+            </Grid>
           </Border>
         </Grid>
 
@@ -405,6 +503,23 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
+
+        <!-- Primary CTA: Mở Bàn cờ Xem lại (opens contextual ReviewBoard workspace) -->
+        <Button Classes="primary"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                IsEnabled="{Binding CanOpenActiveReviewOnBoard}"
+                Command="{Binding OpenActiveReviewOnBoardCommand}"
+                ToolTip.Tip="{Binding L[BtnOpenReviewOnBoardTooltip], FallbackValue='Mở toàn bộ ván đấu này trên Bàn cờ &amp; Xem lại'}">
+          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <PathIcon Data="{StaticResource IconGridBoard}"
+                      Width="13"
+                      Height="13"
+                      Foreground="#FFFFFF" />
+            <TextBlock Text="{Binding L[BtnOpenReviewOnBoard], FallbackValue='Mở Bàn cờ Xem lại'}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
       </StackPanel>
     </StackPanel>
   </Border>

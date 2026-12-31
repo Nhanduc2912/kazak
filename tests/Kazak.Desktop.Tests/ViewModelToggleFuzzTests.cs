@@ -124,10 +124,13 @@ public sealed class ViewModelToggleFuzzTests
         Assert.False(vm.IsArrowOpacityInteractive);
         Assert.True(vm.HasArrowsChildSuspensionHint);
 
-        // Overlap with BulletMode ON as well -> combined suspension hint shown.
+        // Overlap with BulletMode ON while ShowArrows is OFF -> BulletMode forces EffectiveShowArrows = true.
         vm.BulletMode = true;
+        Assert.True(vm.EffectivePolicy.EffectiveShowArrows);
+        Assert.True(vm.IsArrowThemeInteractive);
+        Assert.True(vm.IsArrowOpacityInteractive);
         Assert.False(vm.IsThreatArrowInteractive);
-        Assert.Equal(vm.L["PolicySuspendedBulletAndArrowsOff"], vm.ThreatArrowSuspensionHint);
+        Assert.Equal(vm.L["PolicySuspendedBulletMode"], vm.ThreatArrowSuspensionHint);
 
         // Release ShowArrows first while Bullet still ON -> ArrowTheme/Opacity unlock, Threat stays suspended by Bullet.
         vm.ShowArrows = true;
@@ -323,9 +326,17 @@ public sealed class ViewModelToggleFuzzTests
                         // Tab switch MUST NOT drop SignalR, reset live analysis, or mutate settings revision.
                         var revBeforeTab = vm.SettingsRevision;
                         var connectedBeforeTab = vm.IsSignalRConnected;
+                        var prevTab = vm.ActiveTab;
                         var nextTab = tabs[rng.Next() % (uint)tabs.Length];
+                        if (nextTab == WorkspaceTab.ReviewBoard && (step % 2 == 0))
+                        {
+                            vm.IsReviewTabVisible = true;
+                        }
+                        var expectedTab = (nextTab == WorkspaceTab.ReviewBoard && !vm.IsReviewTabVisible)
+                            ? prevTab
+                            : nextTab;
                         vm.SelectWorkspaceTabCommand.Execute(nextTab);
-                        Assert.Equal(nextTab, vm.ActiveTab);
+                        Assert.Equal(expectedTab, vm.ActiveTab);
                         Assert.Equal(revBeforeTab, vm.SettingsRevision);
                         Assert.Equal(connectedBeforeTab, vm.IsSignalRConnected);
                         Assert.True(vm.HasAnalysis);
@@ -530,6 +541,7 @@ public sealed class ViewModelToggleFuzzTests
         public event Action<KazakSettings>? SettingsReceived;
         public event Action<GameReviewSummary>? ReviewSummaryReceived;
         public event Action<BatchReviewProgressDto>? BatchReviewProgressReceived;
+        public event Action<ArchivedGameSummaryDto>? ArchivedGameUpdated;
         public event Action<bool>? ConnectionStateChanged;
 
         public Task StartAsync(string backendBaseUrl, CancellationToken ct = default)
@@ -566,6 +578,7 @@ public sealed class ViewModelToggleFuzzTests
         public void EmitSettings(KazakSettings settings) => SettingsReceived?.Invoke(settings);
         public void EmitReviewSummary(GameReviewSummary summary) => ReviewSummaryReceived?.Invoke(summary);
         public void EmitBatchProgress(BatchReviewProgressDto progress) => BatchReviewProgressReceived?.Invoke(progress);
+        public void EmitArchivedGameUpdated(ArchivedGameSummaryDto summary) => ArchivedGameUpdated?.Invoke(summary);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         public void Dispose() { }

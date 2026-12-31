@@ -79,6 +79,72 @@ public sealed partial class SavedGamesViewModel : ObservableObject, IDisposable
     /// </summary>
     public event Action<string, string>? PgnExported;
 
+    // --- Player Performance Insights Strip (v3.0.0) ---
+
+    [ObservableProperty]
+    private PlayerInsightsDto? _insights;
+
+    public bool HasInsights => Insights != null && Insights.TotalGames > 0;
+
+    public string InsightsTotalLabel => IsEnglish ? "Total Games" : "Tổng số ván";
+    public string InsightsTotalGamesText => (Insights?.TotalGames ?? 0).ToString(CultureInfo.InvariantCulture);
+    public bool HasInProgressInsights => (Insights?.InProgressGames ?? 0) > 0;
+    public string InsightsInProgressSubText => IsEnglish
+        ? $"{Insights?.InProgressGames ?? 0} live"
+        : $"{Insights?.InProgressGames ?? 0} đang đấu";
+
+    public string InsightsWinRateLabel => IsEnglish ? "Win Rate" : "Tỉ lệ thắng";
+    public string InsightsWinRateText => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{Math.Clamp(Insights?.WinRatePercent ?? 0.0, 0.0, 100.0):0.0}%");
+
+    public string InsightsRecordText => IsEnglish
+        ? $"{Insights?.Wins ?? 0}W · {Insights?.Draws ?? 0}D · {Insights?.Losses ?? 0}L"
+        : $"{Insights?.Wins ?? 0}T · {Insights?.Draws ?? 0}H · {Insights?.Losses ?? 0}B";
+
+    public string InsightsAccuracyLabel => IsEnglish ? "Avg Accuracy" : "Độ chính xác TB";
+    public string InsightsAvgAccuracyText => (Insights?.AverageUserAccuracyPercent ?? 0.0) > 0.0
+        ? string.Create(CultureInfo.InvariantCulture, $"{Math.Clamp(Insights!.AverageUserAccuracyPercent, 0.0, 100.0):0.0}%")
+        : "—";
+
+    public string InsightsBestOpeningLabel => IsEnglish ? "Best Opening" : "Khai cuộc hiệu quả nhất";
+    public bool HasBestOpeningInsights =>
+        Insights != null &&
+        (!string.IsNullOrWhiteSpace(Insights.BestOpeningEco) || !string.IsNullOrWhiteSpace(Insights.BestOpeningName));
+
+    public string InsightsBestOpeningText => HasBestOpeningInsights
+        ? OpeningLocalizer.FormatOpening(Insights!.BestOpeningEco, Insights.BestOpeningName, L.Language)
+        : "—";
+
+    public string InsightsBestOpeningSubText => HasBestOpeningInsights && Insights!.BestOpeningGames > 0
+        ? (IsEnglish
+            ? string.Create(CultureInfo.InvariantCulture, $"{Insights.BestOpeningWinRatePercent:0.#}% · {Insights.BestOpeningGames} games")
+            : string.Create(CultureInfo.InvariantCulture, $"{Insights.BestOpeningWinRatePercent:0.#}% · {Insights.BestOpeningGames} ván"))
+        : string.Empty;
+
+    partial void OnInsightsChanged(PlayerInsightsDto? value)
+    {
+        NotifyInsightsProperties();
+    }
+
+    private void NotifyInsightsProperties()
+    {
+        OnPropertyChanged(nameof(HasInsights));
+        OnPropertyChanged(nameof(InsightsTotalLabel));
+        OnPropertyChanged(nameof(InsightsTotalGamesText));
+        OnPropertyChanged(nameof(HasInProgressInsights));
+        OnPropertyChanged(nameof(InsightsInProgressSubText));
+        OnPropertyChanged(nameof(InsightsWinRateLabel));
+        OnPropertyChanged(nameof(InsightsWinRateText));
+        OnPropertyChanged(nameof(InsightsRecordText));
+        OnPropertyChanged(nameof(InsightsAccuracyLabel));
+        OnPropertyChanged(nameof(InsightsAvgAccuracyText));
+        OnPropertyChanged(nameof(InsightsBestOpeningLabel));
+        OnPropertyChanged(nameof(HasBestOpeningInsights));
+        OnPropertyChanged(nameof(InsightsBestOpeningText));
+        OnPropertyChanged(nameof(InsightsBestOpeningSubText));
+    }
+
     // --- Search & Filters ---
 
     [ObservableProperty]
@@ -316,6 +382,7 @@ public sealed partial class SavedGamesViewModel : ObservableObject, IDisposable
 
         try
         {
+            var insightsTask = SafeGetInsightsAsync(requestCts.Token);
             var results = await _apiClient.GetArchivedGamesAsync(
                 limit: _pageLimit,
                 offset: 0,
@@ -323,17 +390,23 @@ public sealed partial class SavedGamesViewModel : ObservableObject, IDisposable
                 search: search,
                 opening: opening,
                 cancellationToken: requestCts.Token).ConfigureAwait(false);
+            var fetchedInsights = await insightsTask.ConfigureAwait(false);
 
             if (requestCts.IsCancellationRequested || sequence != Interlocked.Read(ref _loadSequence))
                 return;
 
             var safeResults = results ?? [];
+            var resolvedInsights = ResolveInsightsOrFallback(fetchedInsights, safeResults, hasActiveFilters: search != null || platform != null || opening != null);
             MarshalToUi(() =>
             {
                 if (sequence != Interlocked.Read(ref _loadSequence))
                     return;
 
                 ApplyLoadedGames(safeResults);
+                if (resolvedInsights != null)
+                {
+                    Insights = resolvedInsights;
+                }
                 HasLoadedOnce = true;
                 HasError = false;
                 ErrorMessage = string.Empty;
@@ -787,6 +860,119 @@ public sealed partial class SavedGamesViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Applies real-time archived game creation/update pushed via SignalR ("ReceiveArchivedGameUpdate")
+    /// so live in-progress ("Đang đấu") and newly completed games appear/update without manual refresh.
+    /// </summary>
+    public void ApplyArchivedGameUpdate(ArchivedGameSummaryDto? summary)
+    {
+        if (summary == null || string.IsNullOrWhiteSpace(summary.GameId) || _disposed)
+            return;
+
+        MarshalToUi(() => UpsertSummaryAtTop(summary));
+        _ = RefreshInsightsInBackgroundAsync();
+    }
+
+    private async Task<PlayerInsightsDto?> SafeGetInsightsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await _apiClient.GetPlayerInsightsAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task RefreshInsightsInBackgroundAsync()
+    {
+        if (_disposed)
+            return;
+
+        var fetched = await SafeGetInsightsAsync(_lifetimeCts.Token).ConfigureAwait(false);
+        if (_disposed)
+            return;
+
+        MarshalToUi(() =>
+        {
+            if (fetched != null && fetched.TotalGames > 0)
+            {
+                Insights = fetched;
+            }
+            else if (Games.Count > 0)
+            {
+                Insights = ComputeLocalFallbackInsights(Games.Select(g => g.SummarySnapshot).ToList());
+            }
+        });
+    }
+
+    private static PlayerInsightsDto? ResolveInsightsOrFallback(
+        PlayerInsightsDto? fetched,
+        IReadOnlyList<ArchivedGameSummaryDto> loadedGames,
+        bool hasActiveFilters)
+    {
+        if (fetched != null && (fetched.TotalGames > 0 || loadedGames.Count == 0))
+            return fetched;
+
+        if (!hasActiveFilters && loadedGames.Count > 0)
+            return ComputeLocalFallbackInsights(loadedGames);
+
+        return fetched;
+    }
+
+    private static PlayerInsightsDto ComputeLocalFallbackInsights(IReadOnlyList<ArchivedGameSummaryDto> summaries)
+    {
+        int total = summaries.Count, completed = 0, inProgress = 0, wins = 0, draws = 0, losses = 0, accCount = 0;
+        double accSum = 0;
+
+        foreach (var g in summaries)
+        {
+            var res = g.Result?.Trim() ?? "*";
+            var userIsBlack = string.Equals(g.UserColor?.Trim(), "b", StringComparison.OrdinalIgnoreCase);
+            if (res == "*")
+            {
+                inProgress++;
+            }
+            else if (res is "1/2-1/2" or "½-½")
+            {
+                completed++;
+                draws++;
+            }
+            else if ((res == "1-0" && !userIsBlack) || (res == "0-1" && userIsBlack))
+            {
+                completed++;
+                wins++;
+            }
+            else if (res is "1-0" or "0-1")
+            {
+                completed++;
+                losses++;
+            }
+
+            var userAcc = g.UserAccuracyPercent > 0
+                ? g.UserAccuracyPercent
+                : (userIsBlack ? g.BlackAccuracyPercent : g.WhiteAccuracyPercent);
+            if (userAcc > 0)
+            {
+                accSum += userAcc;
+                accCount++;
+            }
+        }
+
+        return new PlayerInsightsDto
+        {
+            TotalGames = total,
+            CompletedGames = completed,
+            InProgressGames = inProgress,
+            Wins = wins,
+            Draws = draws,
+            Losses = losses,
+            WinRatePercent = completed > 0 ? Math.Round(wins * 100.0 / completed, 1) : 0.0,
+            AverageUserAccuracyPercent = accCount > 0 ? Math.Round(accSum / accCount, 1) : 0.0
+        };
+    }
+
+    /// <summary>
     /// Applies real-time batch deep review progress (typically pushed from SignalR "ReceiveBatchReviewProgress").
     /// Updates the matching row's live progress bar and refreshes the list when analysis completes.
     /// </summary>
@@ -1034,6 +1220,7 @@ public sealed partial class SavedGamesViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsArchiveEmpty));
         OnPropertyChanged(nameof(EmptyStateTitle));
         OnPropertyChanged(nameof(EmptyStateDescription));
+        NotifyInsightsProperties();
     }
 
     private void NotifyCollectionAndViewStates()
@@ -1048,6 +1235,7 @@ public sealed partial class SavedGamesViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsArchiveEmpty));
         OnPropertyChanged(nameof(EmptyStateTitle));
         OnPropertyChanged(nameof(EmptyStateDescription));
+        NotifyInsightsProperties();
     }
 
     private void OnLocalizationPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1093,6 +1281,7 @@ public sealed partial class SavedGamesViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(DismissStatusTooltip));
         OnPropertyChanged(nameof(EmptyStateTitle));
         OnPropertyChanged(nameof(EmptyStateDescription));
+        NotifyInsightsProperties();
     }
 
     private void MarshalToUi(Action action)
@@ -1231,6 +1420,8 @@ public sealed partial class SavedGameRowViewModel : ObservableObject
 
     private bool IsEnglish => string.Equals(_language, "en", StringComparison.OrdinalIgnoreCase);
 
+    internal ArchivedGameSummaryDto SummarySnapshot => _summary;
+
     // --- Identity & Metadata ---
 
     public string GameId { get; }
@@ -1294,6 +1485,7 @@ public sealed partial class SavedGameRowViewModel : ObservableObject
     // --- Result Badge ---
 
     public string Result { get; }
+    public bool IsInProgress => string.Equals(Result, "*", StringComparison.Ordinal);
     public bool IsWhiteWin => string.Equals(Result, "1-0", StringComparison.Ordinal);
     public bool IsBlackWin => string.Equals(Result, "0-1", StringComparison.Ordinal);
     public bool IsDraw => string.Equals(Result, "1/2-1/2", StringComparison.Ordinal) ||
@@ -1302,6 +1494,7 @@ public sealed partial class SavedGameRowViewModel : ObservableObject
 
     public string ResultDisplayText => Result switch
     {
+        "*" => IsEnglish ? "Playing" : "Đang đấu",
         "1-0" => "1–0",
         "0-1" => "0–1",
         "1/2-1/2" => "½–½",
@@ -1516,6 +1709,7 @@ public sealed partial class SavedGameRowViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(FormattedDateTime));
+        OnPropertyChanged(nameof(ResultDisplayText));
         OnPropertyChanged(nameof(WhiteName));
         OnPropertyChanged(nameof(BlackName));
         OnPropertyChanged(nameof(OpeningDisplayText));

@@ -29,6 +29,7 @@ public sealed class ReviewLocalizedText : ObservableObject, IDisposable
     {
         ["WorkspaceEmptyTitle"] = "Chưa chọn ván đấu",
         ["WorkspaceEmptySubtitle"] = "Nhập PGN hoặc chọn ván từ Lịch sử để xem lại trực quan",
+        ["BtnBackToHistory"] = "Quay lại Lịch sử",
         ["TopBarSandboxBadge"] = "Nhánh giả định",
         ["TopBarRetryBadge"] = "Thử lại nước sai",
         ["BtnFirstMove"] = "Đầu ván",
@@ -105,6 +106,7 @@ public sealed class ReviewLocalizedText : ObservableObject, IDisposable
     {
         ["WorkspaceEmptyTitle"] = "No game loaded",
         ["WorkspaceEmptySubtitle"] = "Import a PGN or select a game from Saved Games to review",
+        ["BtnBackToHistory"] = "Back to Saved Games",
         ["TopBarSandboxBadge"] = "What-If Sandbox",
         ["TopBarRetryBadge"] = "Retry Mistake",
         ["BtnFirstMove"] = "First",
@@ -288,6 +290,8 @@ public sealed class MovePairRowViewModel : ObservableObject
 
     public int WhitePly { get; }
     public string WhiteSan { get; }
+    public string WhiteTierLabel { get; }
+    public bool HasWhiteTierLabel => !string.IsNullOrEmpty(WhiteTierLabel);
     public string WhiteBadgeSymbol { get; }
     public IBrush WhiteBadgeBrush { get; }
     public IBrush WhiteBadgeFgBrush { get; }
@@ -296,6 +300,8 @@ public sealed class MovePairRowViewModel : ObservableObject
 
     public int BlackPly { get; }
     public string BlackSan { get; }
+    public string BlackTierLabel { get; }
+    public bool HasBlackTierLabel => !string.IsNullOrEmpty(BlackTierLabel);
     public string BlackBadgeSymbol { get; }
     public IBrush BlackBadgeBrush { get; }
     public IBrush BlackBadgeFgBrush { get; }
@@ -331,16 +337,20 @@ public sealed class MovePairRowViewModel : ObservableObject
         string blackBadgeSymbol,
         IBrush blackBadgeBrush,
         IBrush blackBadgeFgBrush,
-        Action<int> onJumpToPly)
+        Action<int> onJumpToPly,
+        string whiteTierLabel = "",
+        string blackTierLabel = "")
     {
         MoveNumber = moveNumber;
         WhitePly = whitePly;
         WhiteSan = whiteSan;
+        WhiteTierLabel = whiteTierLabel;
         WhiteBadgeSymbol = whiteBadgeSymbol;
         WhiteBadgeBrush = whiteBadgeBrush;
         WhiteBadgeFgBrush = whiteBadgeFgBrush;
         BlackPly = blackPly;
         BlackSan = blackSan;
+        BlackTierLabel = blackTierLabel;
         BlackBadgeSymbol = blackBadgeSymbol;
         BlackBadgeBrush = blackBadgeBrush;
         BlackBadgeFgBrush = blackBadgeFgBrush;
@@ -489,6 +499,13 @@ public sealed partial class GameReviewWorkspaceViewModel : ObservableObject, IDi
     [ObservableProperty] private bool _hasStatusNotice;
 
     public event EventHandler<ArchivedGameDetailDto>? GameImported;
+    public event Action? BackToHistoryRequested;
+
+    [RelayCommand]
+    public void BackToHistory()
+    {
+        BackToHistoryRequested?.Invoke();
+    }
 
     public GameReviewWorkspaceViewModel(
         IKazakApiClient apiClient,
@@ -1534,7 +1551,7 @@ public sealed partial class GameReviewWorkspaceViewModel : ObservableObject, IDi
     private static string FormatAccuracy(double accuracy) =>
         $"{Math.Clamp(accuracy, 0.0, 100.0).ToString("0.0", CultureInfo.InvariantCulture)}%";
 
-    private static (string Symbol, IBrush Bg, IBrush Fg) GetBadgeStyle(string? classification) =>
+    internal static (string Symbol, IBrush Bg, IBrush Fg) GetBadgeStyle(string? classification) =>
         classification?.Trim().ToLowerInvariant() switch
         {
             "brilliant" => ("!!", BrushBrilliant, BrushWhiteText),

@@ -68,6 +68,7 @@ public sealed class KazakHubClient : IKazakHubClient
     public const string MethodReceiveSettings = "ReceiveSettings";
     public const string MethodReceiveReviewSummary = "ReceiveReviewSummary";
     public const string MethodReceiveBatchReviewProgress = "ReceiveBatchReviewProgress";
+    public const string MethodReceiveArchivedGameUpdate = "ReceiveArchivedGameUpdate";
 
     private static readonly TimeSpan[] ReconnectDelays =
     [
@@ -104,6 +105,7 @@ public sealed class KazakHubClient : IKazakHubClient
     public event Action<KazakSettings>? SettingsReceived;
     public event Action<GameReviewSummary>? ReviewSummaryReceived;
     public event Action<BatchReviewProgressDto>? BatchReviewProgressReceived;
+    public event Action<ArchivedGameSummaryDto>? ArchivedGameUpdated;
     public event Action<bool>? ConnectionStateChanged;
 
     public static string BuildHubUrl(string backendBaseUrl)
@@ -247,6 +249,14 @@ public sealed class KazakHubClient : IKazakHubClient
             if (!_disposed && payload != null)
             {
                 SafeInvoke(() => BatchReviewProgressReceived?.Invoke(payload));
+            }
+        }));
+
+        _subscriptions.Add(connection.On<ArchivedGameSummaryDto>(MethodReceiveArchivedGameUpdate, payload =>
+        {
+            if (!_disposed && payload != null)
+            {
+                SafeInvoke(() => ArchivedGameUpdated?.Invoke(payload));
             }
         }));
 

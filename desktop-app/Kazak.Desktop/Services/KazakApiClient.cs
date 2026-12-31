@@ -468,6 +468,28 @@ public sealed class KazakApiClient : IKazakApiClient
         }
     }
 
+    public async Task<PlayerInsightsDto?> GetPlayerInsightsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            using var response = await _httpClient.GetAsync(BuildUri("api/games/insights"), cancellationToken)
+                .ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NoContent || !response.IsSuccessStatusCode)
+                return null;
+
+            return await response.Content.ReadFromJsonAsync<PlayerInsightsDto>(JsonOptions, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public void Dispose()
     {
         if (_ownsHttpClient)

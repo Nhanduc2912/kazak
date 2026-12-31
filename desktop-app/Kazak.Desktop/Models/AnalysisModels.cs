@@ -19,6 +19,22 @@ public sealed class OpeningInfo
     public int MatchedPly { get; set; }
 }
 
+public sealed class WdlInfo
+{
+    public double WhiteWinPercent { get; set; }
+    public double DrawPercent { get; set; }
+    public double BlackWinPercent { get; set; }
+}
+
+public sealed class MaterialBalanceInfo
+{
+    public int WhitePoints { get; set; }
+    public int BlackPoints { get; set; }
+    public int NetWhiteAdvantage { get; set; }
+    public List<string> CapturedByWhite { get; set; } = [];
+    public List<string> CapturedByBlack { get; set; } = [];
+}
+
 public sealed class AnalysisResult
 {
     public List<MoveInfo> BestMoves { get; set; } = [];
@@ -32,6 +48,10 @@ public sealed class AnalysisResult
     public string? ThreatMove { get; set; }
     public OpeningInfo? Opening { get; set; }
     public KazakSettings? Settings { get; set; }
+    public WdlInfo Wdl { get; set; } = new();
+    public MaterialBalanceInfo Material { get; set; } = new();
+    public bool IsTimeTroubleTurbo { get; set; }
+    public string GamePhase { get; set; } = "playing";
 }
 
 public sealed class ExtensionStatus

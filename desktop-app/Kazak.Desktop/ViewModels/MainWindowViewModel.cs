@@ -186,6 +186,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             copyToClipboard: text => _copyToClipboard(text));
 
         SavedGames.OpenGameRequested += OnSavedGameOpenRequested;
+        ReviewWorkspace.BackToHistoryRequested += OnReviewBackToHistoryRequested;
+        ReviewWorkspace.GameImported += OnReviewWorkspaceGameImported;
 
         _processManager.StateChanged += HandleProcessStateChanged;
         _processManager.OutputReceived += OnProcessOutputReceived;
@@ -195,6 +197,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _hubClient.SettingsReceived += OnHubSettingsReceived;
             _hubClient.ReviewSummaryReceived += OnHubReviewSummaryReceived;
             _hubClient.BatchReviewProgressReceived += OnHubBatchReviewProgressReceived;
+            _hubClient.ArchivedGameUpdated += OnHubArchivedGameUpdated;
             _hubClient.ConnectionStateChanged += OnHubConnectionStateChanged;
         }
         L.PropertyChanged += (_, _) => RefreshLocalizedComputedProperties();
@@ -513,7 +516,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     // --- Settings (synced with PUT /api/settings) ---
 
     [ObservableProperty]
-    private bool _showArrows = true;
+    private bool _showArrows;
 
     [ObservableProperty]
     private bool _bestMoveOnly;
@@ -905,12 +908,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public bool IsReviewCurrentScope => !IsReviewLastScope;
     public bool IsReviewLastScope => string.Equals(ReviewScope, "last", StringComparison.OrdinalIgnoreCase) && HasLastReview;
-    public bool HasLastReview => LastReview != null && LastReview.UserMovesCount > 0;
-    public bool HasReviewMovesBadge => CurrentReview != null && CurrentReview.UserMovesCount > 0;
+    public bool HasLastReview => LastReview != null && (LastReview.UserMovesCount > 0 || LastReview.LiveMoves.Count > 0);
+    public bool HasReviewMovesBadge => CurrentReview != null && (CurrentReview.UserMovesCount > 0 || CurrentReview.LiveMoves.Count > 0);
     public string ReviewBadgeCountText =>
-        CurrentReview != null ? CurrentReview.UserMovesCount.ToString(CultureInfo.InvariantCulture) : "0";
+        CurrentReview != null
+            ? Math.Max(CurrentReview.UserMovesCount, (CurrentReview.LiveMoves.Count + 1) / 2).ToString(CultureInfo.InvariantCulture)
+            : "0";
     public GameReviewSummary? ActiveReview => IsReviewLastScope ? LastReview : CurrentReview;
-    public bool HasActiveReviewMoves => ActiveReview != null && ActiveReview.UserMovesCount > 0;
+    public bool HasActiveReviewMoves => ActiveReview != null && (ActiveReview.UserMovesCount > 0 || ActiveReview.LiveMoves.Count > 0);
     public string ActiveReviewAccuracyText =>
         ActiveReview != null ? $"{ActiveReview.UserAccuracyPercent.ToString("0.0", CultureInfo.InvariantCulture)}%" : "0.0%";
     public string ActiveReviewAcplText =>
@@ -1079,6 +1084,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 if (!_disposed)
                 {
+                    if (ActiveTab != WorkspaceTab.ReviewBoard)
+                    {
+                        _returnTabAfterReview = ActiveTab;
+                    }
+
+                    IsReviewTabVisible = true;
                     ActiveTab = WorkspaceTab.ReviewBoard;
                 }
             });
@@ -1101,6 +1112,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             var detail = await _apiClient.GetArchivedGameDetailAsync(trimmedId, requestCts.Token).ConfigureAwait(false);
+            detail ??= TryBuildFallbackDetailFromActiveReview(trimmedId);
             if (detail == null || requestCts.IsCancellationRequested || _disposed)
                 return;
 
@@ -2067,6 +2079,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowThreatMoveBadge));
         OnPropertyChanged(nameof(CurrentDepthBadgeText));
         OnPropertyChanged(nameof(EvalAdvantageLabel));
+        UpdateLiveCompanionFromAnalysis(result);
     }
 
     private void ApplyOpening(OpeningInfo? opening)
@@ -2136,6 +2149,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             ReviewScope = "current";
         }
 
+        HandleLiveGameTransitionAndCompanionSync(current);
         RefreshReviewComputedProperties();
     }
 
@@ -2153,6 +2167,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (TryParseWorkspaceTab(tabParam, out var nextTab) && ActiveTab != nextTab)
         {
+            if (nextTab == WorkspaceTab.ReviewBoard && !IsReviewTabVisible)
+                return;
+
             ActiveTab = nextTab;
         }
     }
@@ -3018,6 +3035,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnActiveTabChanged(WorkspaceTab value)
     {
+        if (value == WorkspaceTab.ReviewBoard && !IsReviewTabVisible)
+        {
+            IsReviewTabVisible = true;
+        }
+
         OnPropertyChanged(nameof(SelectedTab));
         OnPropertyChanged(nameof(IsLiveTab));
         OnPropertyChanged(nameof(IsReviewBoardTab));
@@ -3031,6 +3053,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _ = TriggerSavedGamesRefreshOnTabActivatedAsync();
         }
         else if (value == WorkspaceTab.ReviewBoard &&
+                 IsReviewTabVisible &&
                  Volatile.Read(ref _suppressAutoLoadReviewOnTabSwitch) == 0 &&
                  !ReviewWorkspace.HasLoadedGame)
         {
@@ -3572,6 +3595,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(EvalAdvantageLabel));
         OnPropertyChanged(nameof(LaunchBrowserButtonText));
         OnPropertyChanged(nameof(LiveSyncModeTooltip));
+        NotifyLiveCompanionLocalizedProperties();
         if (IsBrowserAssistantOpen)
         {
             RefreshBrowserOptionsAndDiagnostics();
@@ -3613,6 +3637,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasSkillProfileSuspensionHint));
         OnPropertyChanged(nameof(ShowThreatMoveBadge));
         OnPropertyChanged(nameof(ActiveMultiPvText));
+        NotifyLiveBoardOverlayPolicy();
     }
 
     private void NotifyArrowAppearanceProperties()
@@ -3722,6 +3747,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ActiveReviewOpeningName));
         OnPropertyChanged(nameof(ActiveReviewCounts));
         OnPropertyChanged(nameof(HasActiveReviewKeyMoments));
+        NotifyUnifiedReviewProperties();
     }
 
     private void SetSyncMessage(string message)
@@ -3743,6 +3769,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _disposed = true;
         SavedGames.OpenGameRequested -= OnSavedGameOpenRequested;
+        ReviewWorkspace.BackToHistoryRequested -= OnReviewBackToHistoryRequested;
+        ReviewWorkspace.GameImported -= OnReviewWorkspaceGameImported;
         _processManager.StateChanged -= HandleProcessStateChanged;
         _processManager.OutputReceived -= OnProcessOutputReceived;
         if (_hubClient != null)
@@ -3751,6 +3779,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _hubClient.SettingsReceived -= OnHubSettingsReceived;
             _hubClient.ReviewSummaryReceived -= OnHubReviewSummaryReceived;
             _hubClient.BatchReviewProgressReceived -= OnHubBatchReviewProgressReceived;
+            _hubClient.ArchivedGameUpdated -= OnHubArchivedGameUpdated;
             _hubClient.ConnectionStateChanged -= OnHubConnectionStateChanged;
         }
 

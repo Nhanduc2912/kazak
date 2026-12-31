@@ -37,6 +37,7 @@ let lastAnalysisSig = '';
 // ─────────────────────────────────────────────────────────────
 const engineDot          = document.getElementById('engineDot');
 const engineStatus       = document.getElementById('engineStatus');
+const gamePhaseBadge     = document.getElementById('gamePhaseBadge');
 const boardStatus        = document.getElementById('boardStatus');
 const modesGrid          = document.getElementById('modesGrid');
 const engineSummary      = document.getElementById('engineSummary');
@@ -53,6 +54,25 @@ const mainContent        = document.getElementById('mainContent');
 const toggleSwitch       = document.getElementById('toggleSwitch');
 const toggleLabel        = document.getElementById('toggleLabel');
 const waitingMsg         = document.getElementById('waitingMsg');
+
+function renderGamePhaseBadge(phase, gameResult) {
+  if (!gamePhaseBadge) return;
+  if (!phase || !['lobby', 'playing', 'ended'].includes(phase)) {
+    gamePhaseBadge.hidden = true;
+    return;
+  }
+  gamePhaseBadge.hidden = false;
+  gamePhaseBadge.className = `phase-badge ${phase}`;
+  if (phase === 'ended' && gameResult && gameResult !== '*') {
+    gamePhaseBadge.textContent = `Ended • ${gameResult}`;
+  } else if (phase === 'playing') {
+    gamePhaseBadge.textContent = 'Playing';
+  } else if (phase === 'ended') {
+    gamePhaseBadge.textContent = 'Ended';
+  } else {
+    gamePhaseBadge.textContent = 'Lobby';
+  }
+}
 
 function escapeHtml(str) {
   return String(str)
@@ -338,6 +358,9 @@ toggleSwitch.addEventListener('change', async () => {
 chrome.runtime.onMessage.addListener((msg) => {
   if (!toggleSwitch.checked) return false;
   if (msg?.type === 'ANALYSIS_RESULT' || msg?.type === 'FEN_UPDATE') {
+    if (msg.gameMeta?.gamePhase) {
+      renderGamePhaseBadge(msg.gameMeta.gamePhase, msg.gameMeta.gameResult);
+    }
     if (msg.analysis) {
       lastAnalysisSig = SettingsHelper.overlaySignature(msg.analysis, msg.analysis.settings, false);
       renderAnalysis(msg.analysis);
@@ -360,6 +383,7 @@ async function checkBoardStatus() {
     const isChessSite = url.includes('chess.com') || url.includes('lichess.org');
 
     if (!isChessSite) {
+      renderGamePhaseBadge(null);
       boardStatus.textContent = '';
       mainContent.innerHTML = `
         <div class="no-board">
@@ -381,20 +405,36 @@ async function checkBoardStatus() {
       renderModes(response.settings, true);
     }
 
-    if (response.boardDetected) {
-      const colorIcon  = response.userColor === 'w' ? '♞' : '♚';
-      const colorLabel = response.userColor === 'w' ? 'White' : 'Black';
-      const turnLabel  = response.isUserTurn ? '🟢 Your turn' : '⏳ Opponent thinking...';
-      boardStatus.textContent = `Playing ${colorLabel} ${colorIcon} • ${turnLabel}`;
+    renderGamePhaseBadge(response.gamePhase, response.gameResult);
 
-      if (!response.isUserTurn) {
+    if (response.boardDetected) {
+      const focusSuffix = response.isFocusHidden ? ' • Focus hidden (Alt+K)' : '';
+      if (response.gamePhase === 'lobby') {
+        boardStatus.textContent = `Lobby • Start a game to analyze${focusSuffix}`;
         mainContent.innerHTML = `
           <div class="waiting">
-            <div style="font-size:24px;margin-bottom:8px">⏳</div>
-            <div style="color:#94a3b8">Waiting for opponent's move...</div>
+            <div style="color:#94a3b8">Lobby detected — start a match to stream live analysis.</div>
           </div>`;
+      } else if (response.gamePhase === 'ended') {
+        const resSuffix = (response.gameResult && response.gameResult !== '*') ? ` (${response.gameResult})` : '';
+        boardStatus.textContent = `Match ended${resSuffix} • Web overlay cleared`;
+      } else {
+        const colorIcon  = response.userColor === 'w' ? '♞' : '♚';
+        const colorLabel = response.userColor === 'w' ? 'White' : 'Black';
+        const turnLabel  = response.isUserTurn ? '🟢 Your turn' : '⏳ Opponent thinking...';
+        const turboSuffix = response.timeTroubleTurbo ? ' • ⚡ <15s Turbo' : '';
+        boardStatus.textContent = `Playing ${colorLabel} ${colorIcon} • ${turnLabel}${turboSuffix}${focusSuffix}`;
+
+        if (!response.isUserTurn) {
+          mainContent.innerHTML = `
+            <div class="waiting">
+              <div style="font-size:24px;margin-bottom:8px">⏳</div>
+              <div style="color:#94a3b8">Waiting for opponent's move...</div>
+            </div>`;
+        }
       }
     } else {
+      renderGamePhaseBadge(null);
       boardStatus.textContent = '';
       mainContent.innerHTML = `
         <div class="no-board">

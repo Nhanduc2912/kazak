@@ -8,9 +8,12 @@
         Title="{Binding L[AppTitle]}"
         Icon="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
         Width="500"
-        Height="760"
+        Height="780"
         MinWidth="440"
         MinHeight="580"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="-1"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource PrimaryTextBrush}"
         WindowStartupLocation="CenterScreen">
@@ -27,135 +30,208 @@
                 CommandParameter="SavedGames" />
   </Window.KeyBindings>
 
+  <Border x:Name="WindowChromeRootBorder"
+          Background="{DynamicResource WindowBackgroundBrush}"
+          BorderBrush="{DynamicResource StrongBorderBrush}"
+          BorderThickness="1">
   <DockPanel LastChildFill="True">
-    <!-- ZONE 1: Pinned Command Header + 3-Tab Navigation Strip -->
+    <!-- ZONE 1: Antigravity Monolithic 42px Custom Titlebar + Quick Strip + Contextual Navigation -->
     <Border DockPanel.Dock="Top"
             Background="{DynamicResource HeaderSurfaceBrush}"
             BorderBrush="{DynamicResource DividerBrush}"
             BorderThickness="0,0,0,1">
       <StackPanel Spacing="0">
-        <StackPanel Spacing="9" Margin="16,12,16,10">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
-              <!-- Brand Reticle Mark -->
-              <Border Grid.Column="0"
-                      Background="{DynamicResource SubtleSurfaceBrush}"
-                      BorderBrush="{DynamicResource CardBorderBrush}"
-                      BorderThickness="1"
-                      CornerRadius="8"
-                      Padding="4"
+        <!-- Unified 42px Monolithic Window Titlebar -->
+        <Grid Height="42"
+              ColumnDefinitions="Auto,*,Auto"
+              Background="{DynamicResource HeaderSurfaceBrush}"
+              PointerPressed="OnTitleBarPointerPressed">
+          <!-- Left: Reticle Logo + "kazak" + Readiness Status Chip + Outdated Extension Pill -->
+          <StackPanel Grid.Column="0"
+                      Orientation="Horizontal"
+                      Spacing="8"
+                      Margin="12,0,8,0"
                       VerticalAlignment="Center">
-                <Image Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
-                       Width="22"
-                       Height="22"
-                       RenderOptions.BitmapInterpolationMode="HighQuality" />
-              </Border>
+            <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="3.5"
+                    VerticalAlignment="Center"
+                    IsHitTestVisible="False">
+              <Image Source="avares://Kazak.Desktop/Assets/kazak-logo-128.png"
+                     Width="19"
+                     Height="19"
+                     RenderOptions.BitmapInterpolationMode="HighQuality" />
+            </Border>
 
-              <TextBlock Grid.Column="1"
-                         Text="kazak"
-                         FontSize="19"
-                         FontWeight="Bold"
-                         LetterSpacing="-0.3"
-                         VerticalAlignment="Center"
-                         Foreground="{DynamicResource PrimaryTextBrush}" />
+            <TextBlock Text="kazak"
+                       FontSize="16"
+                       FontWeight="Bold"
+                       LetterSpacing="-0.3"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource PrimaryTextBrush}"
+                       IsHitTestVisible="False" />
 
-              <!-- Collapsed Single-Line Readiness Chip ("● Sẵn sàng" when all green) -->
-              <Button Grid.Column="2"
-                      Classes="status-chip"
-                      Classes.ready="{Binding IsHeaderStatusReady}"
-                      Classes.warning="{Binding IsHeaderStatusWarning}"
-                      Classes.error="{Binding IsHeaderStatusError}"
-                      Command="{Binding ToggleAdvancedCommand}"
-                      ToolTip.Tip="{Binding LiveSyncModeTooltip}"
-                      AutomationProperties.Name="{Binding HeaderStatusText}"
-                      HorizontalAlignment="Left"
-                      VerticalAlignment="Center">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalAlignment="Center">
-                  <Ellipse Grid.Column="0"
-                           Classes="status-dot"
-                           Classes.online="{Binding IsHeaderStatusReady}"
-                           Classes.warning="{Binding IsHeaderStatusWarning}"
-                           Classes.error="{Binding IsHeaderStatusError}"
-                           VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1"
-                             Text="{Binding HeaderStatusText}"
-                             FontSize="11"
-                             FontWeight="SemiBold"
-                             TextTrimming="CharacterEllipsis"
-                             VerticalAlignment="Center" />
-                </Grid>
-              </Button>
-
-              <!-- Gentle Warning Badge if Extension version is older than App version -->
-              <Border Grid.Column="3"
-                      IsVisible="{Binding IsExtensionOutdated}"
-                      Background="{DynamicResource StatusWarningBgBrush}"
-                      BorderBrush="{DynamicResource StatusWarningBorderBrush}"
-                      BorderThickness="1"
-                      CornerRadius="999"
-                      Padding="7,2"
-                      HorizontalAlignment="Left"
-                      VerticalAlignment="Center"
-                      ToolTip.Tip="{Binding L[ExtensionOutdatedNotice]}">
-                <TextBlock Text="{Binding L[ExtensionOutdatedBadge]}"
-                           FontSize="10"
+            <!-- Collapsed Single-Line Readiness Chip -->
+            <Button Classes="status-chip"
+                    Classes.ready="{Binding IsHeaderStatusReady}"
+                    Classes.warning="{Binding IsHeaderStatusWarning}"
+                    Classes.error="{Binding IsHeaderStatusError}"
+                    Command="{Binding ToggleAdvancedCommand}"
+                    ToolTip.Tip="{Binding LiveSyncModeTooltip}"
+                    AutomationProperties.Name="{Binding HeaderStatusText}"
+                    VerticalAlignment="Center">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5" VerticalAlignment="Center">
+                <Ellipse Grid.Column="0"
+                         Classes="status-dot"
+                         Classes.online="{Binding IsHeaderStatusReady}"
+                         Classes.warning="{Binding IsHeaderStatusWarning}"
+                         Classes.error="{Binding IsHeaderStatusError}"
+                         VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding HeaderStatusText}"
+                           FontSize="10.5"
                            FontWeight="SemiBold"
-                           Foreground="{DynamicResource WarningTextBrush}"
-                           TextTrimming="CharacterEllipsis" />
-              </Border>
-            </Grid>
+                           MaxWidth="112"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+              </Grid>
+            </Button>
 
-            <!-- Language & Theme Utility Pills with Crisp Vector Icons -->
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <!-- Outdated Extension Pill -->
+            <Border IsVisible="{Binding IsExtensionOutdated}"
+                    Background="{DynamicResource StatusWarningBgBrush}"
+                    BorderBrush="{DynamicResource StatusWarningBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="999"
+                    Padding="7,2"
+                    VerticalAlignment="Center"
+                    ToolTip.Tip="{Binding L[ExtensionOutdatedNotice]}">
+              <TextBlock Text="{Binding L[ExtensionOutdatedBadge]}"
+                         FontSize="10"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource WarningTextBrush}"
+                         MaxWidth="96"
+                         TextTrimming="CharacterEllipsis" />
+            </Border>
+          </StackPanel>
+
+          <!-- Center: Draggable Titlebar Surface (double-click toggles Maximize/Restore) -->
+          <Border Grid.Column="1"
+                  Background="Transparent"
+                  HorizontalAlignment="Stretch"
+                  VerticalAlignment="Stretch" />
+
+          <!-- Right: [VI/EN] + [Theme] + 1px Vertical Divider + Monolithic Caption Buttons -->
+          <StackPanel Grid.Column="2"
+                      Orientation="Horizontal"
+                      Spacing="0"
+                      VerticalAlignment="Stretch">
+            <StackPanel Orientation="Horizontal"
+                        Spacing="5"
+                        Margin="4,0,8,0"
+                        VerticalAlignment="Center">
               <Button Classes="pill"
+                      Padding="8,4"
+                      MinHeight="26"
+                      FontSize="11"
                       Command="{Binding ToggleLanguageCommand}"
                       ToolTip.Tip="{Binding L[LanguageTooltip]}"
                       AutomationProperties.Name="{Binding L[LanguageTooltip]}">
-                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <PathIcon Data="{StaticResource IconGlobe}"
-                            Width="12"
-                            Height="12"
+                            Width="11"
+                            Height="11"
                             Foreground="{DynamicResource MutedTextBrush}" />
                   <TextBlock Text="{Binding LanguageSwitchLabel}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
 
               <Button Classes="pill"
+                      Padding="8,4"
+                      MinHeight="26"
+                      FontSize="11"
                       Command="{Binding ToggleThemeCommand}"
                       ToolTip.Tip="{Binding L[ThemeTooltip]}"
                       AutomationProperties.Name="{Binding L[ThemeTooltip]}">
-                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <PathIcon IsVisible="{Binding IsDarkTheme}"
                             Data="{StaticResource IconMoon}"
-                            Width="12"
-                            Height="12"
+                            Width="11"
+                            Height="11"
                             Foreground="{DynamicResource MutedTextBrush}" />
                   <PathIcon IsVisible="{Binding IsLightTheme}"
                             Data="{StaticResource IconSun}"
-                            Width="12"
-                            Height="12"
+                            Width="11"
+                            Height="11"
                             Foreground="{DynamicResource MutedTextBrush}" />
                   <TextBlock Text="{Binding ThemeSwitchLabel}" VerticalAlignment="Center" />
                 </StackPanel>
               </Button>
             </StackPanel>
-          </Grid>
 
-          <!-- 1-Click Quick Action Strip (Live tab only — keeps Tab 2 & 3 spacious!) -->
-          <StackPanel Spacing="8" IsVisible="{Binding IsLiveTab}">
-          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+            <Border Width="1"
+                    Height="18"
+                    Background="{DynamicResource DividerBrush}"
+                    VerticalAlignment="Center" />
+
+            <!-- Minimize -->
+            <Button Classes="caption-btn"
+                    Click="OnMinimizeClicked"
+                    ToolTip.Tip="{Binding L[TitlebarMinimizeTooltip]}"
+                    AutomationProperties.Name="{Binding L[TitlebarMinimizeTooltip]}">
+              <PathIcon Data="{StaticResource IconWindowMinimize}"
+                        Width="11"
+                        Height="11" />
+            </Button>
+
+            <!-- Maximize / Restore -->
+            <Button Classes="caption-btn"
+                    Click="OnMaximizeRestoreClicked"
+                    ToolTip.Tip="{Binding MaximizeRestoreTooltip}"
+                    AutomationProperties.Name="{Binding MaximizeRestoreTooltip}">
+              <Panel>
+                <PathIcon IsVisible="{Binding !IsWindowMaximized}"
+                          Data="{StaticResource IconWindowMaximize}"
+                          Width="11"
+                          Height="11" />
+                <PathIcon IsVisible="{Binding IsWindowMaximized}"
+                          Data="{StaticResource IconWindowRestore}"
+                          Width="11"
+                          Height="11" />
+              </Panel>
+            </Button>
+
+            <!-- Close (#E11D48 crimson hover + white icon) -->
+            <Button Classes="caption-btn close"
+                    Click="OnCloseWindowClicked"
+                    ToolTip.Tip="{Binding L[TitlebarCloseTooltip]}"
+                    AutomationProperties.Name="{Binding L[TitlebarCloseTooltip]}">
+              <PathIcon Data="{StaticResource IconClose}"
+                        Width="12"
+                        Height="12" />
+            </Button>
+          </StackPanel>
+        </Grid>
+
+        <!-- 1-Click Quick Action Strip (Live tab only — 4 pills: Cờ chớp 1', Bàn cờ ảo, Cửa sổ nổi, Tổng kết) -->
+        <StackPanel Spacing="8" Margin="14,6,14,10" IsVisible="{Binding IsLiveTab}">
+          <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
             <Button Grid.Column="0"
                     Classes="bullet-pill"
                     Classes.active="{Binding BulletMode}"
+                    Padding="7,6"
+                    FontSize="11.5"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
                     Command="{Binding ToggleBulletModeCommand}"
                     ToolTip.Tip="{Binding L[ToggleBulletModeDesc]}"
                     AutomationProperties.Name="{Binding L[ToggleBulletMode]}">
-              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                 <PathIcon Data="{StaticResource IconBolt}"
-                          Width="12"
-                          Height="12"
+                          Width="11"
+                          Height="11"
                           Foreground="{DynamicResource BulletAccentBrush}" />
                 <TextBlock Text="{Binding L[ToggleBulletMode]}"
                            TextTrimming="CharacterEllipsis"
@@ -165,18 +241,20 @@
 
             <Button Grid.Column="1"
                     Classes="toolbar-btn"
-                    Classes.active="{Binding IsMiniWindowOpen}"
+                    Classes.active="{Binding IsLiveBoardOpen}"
+                    Padding="7,6"
+                    FontSize="11.5"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
-                    Command="{Binding ToggleMiniWindowCommand}"
-                    ToolTip.Tip="{Binding L[MiniWindowTooltip]}"
-                    AutomationProperties.Name="{Binding L[MiniWindowButton]}">
-              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <PathIcon Data="{StaticResource IconFloatWindow}"
-                          Width="13"
-                          Height="13"
+                    Command="{Binding ToggleLiveBoardCommand}"
+                    ToolTip.Tip="{Binding L[LiveVirtualBoardTooltip]}"
+                    AutomationProperties.Name="{Binding L[BtnLiveVirtualBoard]}">
+              <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconGridBoard}"
+                          Width="12"
+                          Height="12"
                           Foreground="{DynamicResource SecondaryTextBrush}" />
-                <TextBlock Text="{Binding L[MiniWindowButton]}"
+                <TextBlock Text="{Binding L[BtnLiveVirtualBoard]}"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center" />
               </StackPanel>
@@ -184,16 +262,39 @@
 
             <Button Grid.Column="2"
                     Classes="toolbar-btn"
+                    Classes.active="{Binding IsMiniWindowOpen}"
+                    Padding="7,6"
+                    FontSize="11.5"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    Command="{Binding ToggleMiniWindowCommand}"
+                    ToolTip.Tip="{Binding L[MiniWindowTooltip]}"
+                    AutomationProperties.Name="{Binding L[MiniWindowButton]}">
+              <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <PathIcon Data="{StaticResource IconFloatWindow}"
+                          Width="12"
+                          Height="12"
+                          Foreground="{DynamicResource SecondaryTextBrush}" />
+                <TextBlock Text="{Binding L[MiniWindowButton]}"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+
+            <Button Grid.Column="3"
+                    Classes="toolbar-btn"
                     Classes.active="{Binding IsReviewPanelOpen}"
+                    Padding="7,6"
+                    FontSize="11.5"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
                     Command="{Binding ToggleReviewPanelCommand}"
                     ToolTip.Tip="{Binding L[ReviewTooltip]}"
                     AutomationProperties.Name="{Binding L[BtnReview]}">
-              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                 <PathIcon Data="{StaticResource IconReviewChart}"
-                          Width="13"
-                          Height="13"
+                          Width="12"
+                          Height="12"
                           Foreground="{DynamicResource SecondaryTextBrush}" />
                 <TextBlock Text="{Binding L[BtnReview]}"
                            TextTrimming="CharacterEllipsis"
@@ -203,10 +304,10 @@
                         BorderBrush="{DynamicResource AccentBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="999"
-                        Padding="6,1"
+                        Padding="5,0.5"
                         VerticalAlignment="Center">
                   <TextBlock Text="{Binding ReviewBadgeCountText}"
-                             FontSize="10"
+                             FontSize="9.5"
                              FontWeight="Bold"
                              FontFamily="{StaticResource MonoFontFamily}"
                              Foreground="{DynamicResource AccentTextBrush}" />
@@ -456,14 +557,13 @@
                          Foreground="{DynamicResource SecondaryTextBrush}" />
             </Border>
           </StackPanel>
-          </StackPanel>
         </StackPanel>
 
-        <!-- Crisp 3-Tab Navigation Strip (Ctrl+1 | Ctrl+2 | Ctrl+3) -->
+        <!-- Contextual 2-Tab Navigation Bar (Live & Saved Games by default; reveals Board & Review only when active) -->
         <Border BorderBrush="{DynamicResource DividerBrush}"
                 BorderThickness="0,1,0,0"
                 Padding="12,0,12,0">
-          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+          <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="4">
             <Button Grid.Column="0"
                     Classes="nav-tab"
                     Classes.active="{Binding IsLiveTab}"
@@ -486,26 +586,6 @@
 
             <Button Grid.Column="1"
                     Classes="nav-tab"
-                    Classes.active="{Binding IsReviewBoardTab}"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Center"
-                    Command="{Binding SelectWorkspaceTabCommand}"
-                    CommandParameter="ReviewBoard"
-                    ToolTip.Tip="{Binding L[TabReviewBoardTooltip]}"
-                    AutomationProperties.Name="{Binding L[TabReviewBoard]}">
-              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <PathIcon Data="{StaticResource IconGridBoard}"
-                          Width="13"
-                          Height="13"
-                          VerticalAlignment="Center" />
-                <TextBlock Text="{Binding L[TabReviewBoard]}"
-                           TextTrimming="CharacterEllipsis"
-                           VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
-
-            <Button Grid.Column="2"
-                    Classes="nav-tab"
                     Classes.active="{Binding IsSavedGamesTab}"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
@@ -523,6 +603,53 @@
                            VerticalAlignment="Center" />
               </StackPanel>
             </Button>
+
+            <!-- Contextual Review Board Tab + Close "x" Button -->
+            <Grid Grid.Column="2"
+                  IsVisible="{Binding IsReviewTabVisible}"
+                  ColumnDefinitions="*,Auto"
+                  MinWidth="172">
+              <Button Grid.Column="0"
+                      Classes="nav-tab"
+                      Classes.active="{Binding IsReviewBoardTab}"
+                      Padding="10,8,26,7"
+                      HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center"
+                      Command="{Binding SelectWorkspaceTabCommand}"
+                      CommandParameter="ReviewBoard"
+                      ToolTip.Tip="{Binding L[TabReviewBoardTooltip]}"
+                      AutomationProperties.Name="{Binding L[TabReviewBoard]}">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <PathIcon Data="{StaticResource IconGridBoard}"
+                            Width="13"
+                            Height="13"
+                            VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding L[TabReviewBoard]}"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+
+              <Button Grid.Column="0"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Margin="0,0,5,0"
+                      Padding="4"
+                      MinWidth="20"
+                      MinHeight="20"
+                      CornerRadius="5"
+                      Background="Transparent"
+                      BorderThickness="0"
+                      Cursor="Hand"
+                      Command="{Binding CloseReviewWorkspaceCommand}"
+                      ToolTip.Tip="{Binding L[CloseReviewTabTooltip]}"
+                      AutomationProperties.Name="{Binding L[CloseReviewTabTooltip]}">
+                <PathIcon Data="{StaticResource IconClose}"
+                          Width="9.5"
+                          Height="9.5"
+                          Foreground="{DynamicResource MutedTextBrush}" />
+              </Button>
+            </Grid>
           </Grid>
         </Border>
       </StackPanel>
@@ -602,14 +729,155 @@
       </StackPanel>
     </Border>
 
-    <!-- ZONE 2: Unified 3-Tab Workspace Content -->
+    <!-- ZONE 2: Unified Workspace Content -->
     <Grid>
-      <!-- TAB 0: Live Analysis & Controls Workspace -->
+      <!-- TAB 0: Live Analysis & Expandable 2-Column Virtual Board Companion -->
+      <Grid x:Name="LiveWorkspaceGrid"
+            IsVisible="{Binding IsLiveTab}"
+            ColumnDefinitions="*,0">
       <ScrollViewer x:Name="MainScrollViewer"
-                    IsVisible="{Binding IsLiveTab}"
+                    Grid.Column="0"
                     VerticalScrollBarVisibility="Auto"
                     HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="12" Margin="16,14,16,14">
+
+        <!-- Live Match Status Card (Phase Badge + White vs Black + Clocks + Turbo <15s) -->
+        <Border Classes="card" Padding="12,10">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <!-- Phase Badge -->
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                <Border Background="{DynamicResource SubtleSurfaceBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="999"
+                        Padding="9,3">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Ellipse Classes="status-dot"
+                             Classes.online="{Binding IsLiveMatchPlaying}"
+                             Classes.warning="{Binding IsLiveMatchEnded}" />
+                    <TextBlock Text="{Binding LivePhaseBadgeText}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource PrimaryTextBrush}" />
+                  </StackPanel>
+                </Border>
+
+                <!-- Time-Trouble Turbo <15s Pill -->
+                <Border IsVisible="{Binding IsTimeTroubleTurbo}"
+                        Background="{DynamicResource BulletSurfaceBrush}"
+                        BorderBrush="{DynamicResource BulletAccentBrush}"
+                        BorderThickness="1"
+                        CornerRadius="999"
+                        Padding="8,2.5"
+                        ToolTip.Tip="{Binding L[TimeTroubleTurboTooltip]}">
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconBolt}"
+                              Width="10"
+                              Height="10"
+                              Foreground="{DynamicResource BulletAccentBrush}" />
+                    <TextBlock Text="{Binding L[TimeTroubleTurboBadge]}"
+                               FontSize="10.5"
+                               FontWeight="Bold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource BulletTextBrush}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+
+              <!-- Quick Toggle for Expandable Live Virtual Board -->
+              <Button Grid.Column="1"
+                      Classes="pill"
+                      Classes.active="{Binding IsLiveBoardOpen}"
+                      Padding="8,3"
+                      MinHeight="25"
+                      FontSize="11"
+                      Command="{Binding ToggleLiveBoardCommand}"
+                      ToolTip.Tip="{Binding L[LiveVirtualBoardTooltip]}">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <PathIcon Data="{StaticResource IconGridBoard}" Width="11" Height="11" />
+                  <TextBlock Text="{Binding L[BtnLiveVirtualBoard]}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Grid>
+
+            <!-- Players & Live Clocks Row -->
+            <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+              <!-- White Side -->
+              <Border Grid.Column="0"
+                      Background="{DynamicResource SubtleSurfaceBrush}"
+                      BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Padding="8,5">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                  <Border Grid.Column="0"
+                          Width="10"
+                          Height="10"
+                          CornerRadius="2.5"
+                          Background="#F5F6F8"
+                          BorderBrush="{DynamicResource StrongBorderBrush}"
+                          BorderThickness="1"
+                          VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding LiveWhitePlayerText}"
+                             FontSize="11.5"
+                             FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2"
+                             IsVisible="{Binding HasLiveWhiteClock}"
+                             Text="{Binding LiveWhiteClockText}"
+                             FontSize="11.5"
+                             FontWeight="Bold"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             Foreground="{DynamicResource SecondaryTextBrush}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Border>
+
+              <TextBlock Grid.Column="1"
+                         Text="vs"
+                         FontSize="10.5"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource MutedTextBrush}"
+                         VerticalAlignment="Center" />
+
+              <!-- Black Side -->
+              <Border Grid.Column="2"
+                      Background="{DynamicResource SubtleSurfaceBrush}"
+                      BorderBrush="{DynamicResource CardBorderBrush}"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Padding="8,5">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                  <Border Grid.Column="0"
+                          Width="10"
+                          Height="10"
+                          CornerRadius="2.5"
+                          Background="#1E2330"
+                          BorderBrush="{DynamicResource StrongBorderBrush}"
+                          BorderThickness="1"
+                          VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding LiveBlackPlayerText}"
+                             FontSize="11.5"
+                             FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2"
+                             IsVisible="{Binding HasLiveBlackClock}"
+                             Text="{Binding LiveBlackClockText}"
+                             FontSize="11.5"
+                             FontWeight="Bold"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             Foreground="{DynamicResource SecondaryTextBrush}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </Border>
+            </Grid>
+          </StackPanel>
+        </Border>
 
         <!-- Gentle Outdated Extension Notice -->
         <Border Classes="alert-card"
@@ -1657,6 +1925,433 @@
       </StackPanel>
     </ScrollViewer>
 
+      <!-- RIGHT COLUMN OF TAB 0: Expandable Side-by-Side Live Virtual Board Companion -->
+      <Border Grid.Column="1"
+              IsVisible="{Binding IsLiveBoardOpen}"
+              BorderBrush="{DynamicResource DividerBrush}"
+              BorderThickness="1,0,0,0"
+              Background="{DynamicResource WindowBackgroundBrush}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="10" Margin="14,14,16,14">
+
+            <!-- Counter-Attack Alert Banner (visible when opponent just erred) -->
+            <Border IsVisible="{Binding HasCounterAttackOpportunity}"
+                    Background="{DynamicResource BulletSurfaceBrush}"
+                    BorderBrush="{DynamicResource BulletAccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="11,8">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <PathIcon Grid.Column="0"
+                          Data="{StaticResource IconBolt}"
+                          Width="14"
+                          Height="14"
+                          Foreground="{DynamicResource BulletAccentBrush}"
+                          VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding CounterAttackBannerTitle}"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource BulletTextBrush}"
+                           VerticalAlignment="Center" />
+                <Border Grid.Column="2"
+                        IsVisible="{Binding HasCounterAttackReason}"
+                        Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource BulletBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="6,2"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding CounterAttackReasonText}"
+                             FontSize="10.5"
+                             FontWeight="Bold"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             Foreground="{DynamicResource BulletTextBrush}" />
+                </Border>
+              </Grid>
+            </Border>
+
+            <!-- Top Oriented Player Bar + Flip Button -->
+            <Border Classes="card" Padding="10,7">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                <Border Grid.Column="0"
+                        Width="12"
+                        Height="12"
+                        CornerRadius="3"
+                        BorderBrush="{DynamicResource StrongBorderBrush}"
+                        BorderThickness="1"
+                        Background="#F5F6F8"
+                        IsVisible="{Binding LiveTopIsWhite}"
+                        VerticalAlignment="Center" />
+                <Border Grid.Column="0"
+                        Width="12"
+                        Height="12"
+                        CornerRadius="3"
+                        BorderBrush="{DynamicResource StrongBorderBrush}"
+                        BorderThickness="1"
+                        Background="#1E2330"
+                        IsVisible="{Binding !LiveTopIsWhite}"
+                        VerticalAlignment="Center" />
+
+                <TextBlock Grid.Column="1"
+                           Text="{Binding LiveTopPlayerText}"
+                           FontSize="12.5"
+                           FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+
+                <Border Grid.Column="2"
+                        IsVisible="{Binding HasLiveTopClock}"
+                        Background="{DynamicResource SubtleSurfaceBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="7,2"
+                        VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconClock}"
+                              Width="10"
+                              Height="10"
+                              Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Text="{Binding LiveTopClockText}"
+                               FontSize="11.5"
+                               FontWeight="Bold"
+                               FontFamily="{StaticResource MonoFontFamily}" />
+                  </StackPanel>
+                </Border>
+
+                <Button Grid.Column="3"
+                        Classes="pill"
+                        Padding="7,4"
+                        MinHeight="26"
+                        Command="{Binding FlipLiveBoardCommand}">
+                  <PathIcon Data="{StaticResource IconFlip}"
+                            Width="12"
+                            Height="12" />
+                </Button>
+              </Grid>
+            </Border>
+
+            <!-- Live Virtual Chess Board (ALWAYS shows Best, PV, Brilliant #A855F7 & Threat arrows!) -->
+            <Grid Height="336" HorizontalAlignment="Stretch">
+              <controls:VirtualChessBoardControl HorizontalAlignment="Stretch"
+                                                 VerticalAlignment="Stretch"
+                                                 IsInteractive="False"
+                                                 Fen="{Binding LiveBoardFen}"
+                                                 IsFlipped="{Binding IsLiveBoardFlipped}"
+                                                 EvaluationWhiteCp="{Binding LiveBoardEvalWhiteCp}"
+                                                 EvaluationText="{Binding LiveBoardEvalText}"
+                                                 LastMoveUci="{Binding LiveBoardLastMoveUci}"
+                                                 BestMoveUci="{Binding LiveBoardBestMoveUci}"
+                                                 BestMoveIsBrilliant="{Binding LiveBoardBestIsBrilliant}"
+                                                 PlayedMoveClassification="{Binding LiveBoardPlayedClassification}"
+                                                 ShowBestMoveArrow="{Binding LiveBoardShowBestArrow}"
+                                                 ShowTopPvArrows="{Binding LiveBoardShowTopPvArrows}"
+                                                 ShowThreatArrow="{Binding LiveBoardShowThreatArrow}"
+                                                 ThreatMoveUci="{Binding LiveBoardThreatMoveUci}"
+                                                 TopPvMoves="{Binding LiveBoardTopPvMoves}"
+                                                 ArrowTheme="{Binding EffectivePolicy.EffectiveArrowTheme}"
+                                                 ArrowOpacity="{Binding EffectivePolicy.EffectiveArrowOpacity}" />
+            </Grid>
+
+            <!-- Bottom Oriented Player Bar + Material Imbalance Strip -->
+            <Border Classes="card" Padding="10,7">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                  <Border Grid.Column="0"
+                          Width="12"
+                          Height="12"
+                          CornerRadius="3"
+                          BorderBrush="{DynamicResource StrongBorderBrush}"
+                          BorderThickness="1"
+                          Background="#F5F6F8"
+                          IsVisible="{Binding LiveBottomIsWhite}"
+                          VerticalAlignment="Center" />
+                  <Border Grid.Column="0"
+                          Width="12"
+                          Height="12"
+                          CornerRadius="3"
+                          BorderBrush="{DynamicResource StrongBorderBrush}"
+                          BorderThickness="1"
+                          Background="#1E2330"
+                          IsVisible="{Binding !LiveBottomIsWhite}"
+                          VerticalAlignment="Center" />
+
+                  <TextBlock Grid.Column="1"
+                             Text="{Binding LiveBottomPlayerText}"
+                             FontSize="12.5"
+                             FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis"
+                             VerticalAlignment="Center" />
+
+                  <Border Grid.Column="2"
+                          IsVisible="{Binding HasLiveBottomClock}"
+                          Background="{DynamicResource SubtleSurfaceBrush}"
+                          BorderBrush="{DynamicResource CardBorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="7,2"
+                          VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                      <PathIcon Data="{StaticResource IconClock}"
+                                Width="10"
+                                Height="10"
+                                Foreground="{DynamicResource MutedTextBrush}" />
+                      <TextBlock Text="{Binding LiveBottomClockText}"
+                                 FontSize="11.5"
+                                 FontWeight="Bold"
+                                 FontFamily="{StaticResource MonoFontFamily}" />
+                    </StackPanel>
+                  </Border>
+                </Grid>
+
+                <!-- Material Imbalance & Captured Pieces Strip -->
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                  <Border Grid.Column="0"
+                          Background="{DynamicResource SubtleSurfaceBrush}"
+                          BorderBrush="{DynamicResource CardBorderBrush}"
+                          BorderThickness="1"
+                          CornerRadius="6"
+                          Padding="7,2">
+                    <TextBlock Text="{Binding LiveMaterialAdvantageText}"
+                               FontSize="10.5"
+                               FontWeight="SemiBold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" />
+                  </Border>
+
+                  <StackPanel Grid.Column="1"
+                              Orientation="Horizontal"
+                              Spacing="6"
+                              VerticalAlignment="Center">
+                    <TextBlock IsVisible="{Binding HasLiveCapturedByWhite}"
+                               Text="{Binding LiveCapturedByWhiteText}"
+                               FontSize="10.5"
+                               FontWeight="Bold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource PrimaryTextBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock IsVisible="{Binding HasLiveCapturedByBlack}"
+                               Text="{Binding LiveCapturedByBlackText}"
+                               FontSize="10.5"
+                               FontWeight="Bold"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource MutedTextBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+
+                  <TextBlock Grid.Column="2"
+                             Text="{Binding LiveBoardEvalText}"
+                             FontSize="12"
+                             FontWeight="Bold"
+                             FontFamily="{StaticResource MonoFontFamily}"
+                             Foreground="{DynamicResource AccentTextBrush}"
+                             VerticalAlignment="Center" />
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <!-- WDL % Segmented Bar + Mid-Game Playback Scrubber -->
+            <Border Classes="card" Padding="11,9">
+              <StackPanel Spacing="8">
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding L[WdlBarTitle]}"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding LiveWdlSummaryText}"
+                               FontSize="10.5"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               Foreground="{DynamicResource SecondaryTextBrush}" />
+                  </Grid>
+
+                  <controls:WdlBarControl Height="9"
+                                          WhitePercent="{Binding LiveWdlWhitePercent}"
+                                          DrawPercent="{Binding LiveWdlDrawPercent}"
+                                          BlackPercent="{Binding LiveWdlBlackPercent}"
+                                          BarBorderBrush="{DynamicResource CardBorderBrush}" />
+                </StackPanel>
+
+                <!-- Playback Scrubber: |<  <  [● Trực tiếp / Nước k/N]  >  >| -->
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="5">
+                  <Button Grid.Column="0"
+                          Classes="pill"
+                          Padding="9,4"
+                          Command="{Binding LiveBoardFirstMoveCommand}">
+                    <PathIcon Data="{StaticResource IconStepFirst}" Width="12" Height="12" />
+                  </Button>
+
+                  <Button Grid.Column="1"
+                          Classes="pill"
+                          Padding="9,4"
+                          Command="{Binding LiveBoardPrevMoveCommand}">
+                    <PathIcon Data="{StaticResource IconStepPrev}" Width="12" Height="12" />
+                  </Button>
+
+                  <Button Grid.Column="2"
+                          Classes="pill"
+                          Classes.active="{Binding IsLiveBoardFollowingHead}"
+                          HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center"
+                          Command="{Binding LiveBoardJumpToLiveCommand}"
+                          ToolTip.Tip="{Binding L[LiveScrubberJumpLiveTooltip]}">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                      <Ellipse Classes="status-dot"
+                               Classes.online="{Binding IsLiveBoardFollowingHead}"
+                               Classes.warning="{Binding !IsLiveBoardFollowingHead}" />
+                      <TextBlock Text="{Binding LiveScrubberStatusText}"
+                                 FontSize="11.5"
+                                 FontWeight="SemiBold"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button Grid.Column="3"
+                          Classes="pill"
+                          Padding="9,4"
+                          Command="{Binding LiveBoardNextMoveCommand}">
+                    <PathIcon Data="{StaticResource IconStepNext}" Width="12" Height="12" />
+                  </Button>
+
+                  <Button Grid.Column="4"
+                          Classes="pill"
+                          Padding="9,4"
+                          Command="{Binding LiveBoardLastMoveCommand}">
+                    <PathIcon Data="{StaticResource IconStepLast}" Width="12" Height="12" />
+                  </Button>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <!-- Live Momentum Sparkline -->
+            <Border Classes="card" Padding="11,9">
+              <StackPanel Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <PathIcon Data="{StaticResource IconReviewChart}"
+                            Width="12"
+                            Height="12"
+                            Foreground="{DynamicResource AccentTextBrush}" />
+                  <TextBlock Text="{Binding L[LiveMomentumTitle]}"
+                             FontSize="11.5"
+                             FontWeight="SemiBold" />
+                </StackPanel>
+
+                <controls:EvalGraphControl Height="68"
+                                           Points="{Binding LiveEvalGraphPoints}"
+                                           SelectedPly="{Binding LiveBoardSelectedPly, Mode=TwoWay}"
+                                           ChartBackgroundBrush="{DynamicResource SubtleSurfaceBrush}"
+                                           ChartBorderBrush="{DynamicResource CardBorderBrush}"
+                                           CurveBrush="{DynamicResource PrimaryTextBrush}" />
+              </StackPanel>
+            </Border>
+
+            <!-- Recorded Move Grading List (click any move to scrub the Live Virtual Board!) -->
+            <Border Classes="card" Padding="11,9">
+              <StackPanel Spacing="7">
+                <TextBlock Text="{Binding L[LiveMovesTitle]}"
+                           FontSize="11.5"
+                           FontWeight="SemiBold" />
+
+                <TextBlock IsVisible="{Binding !HasLiveMoveRows}"
+                           Text="{Binding L[LiveMovesEmpty]}"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource MutedTextBrush}" />
+
+                <ListBox Classes="move-list"
+                         IsVisible="{Binding HasLiveMoveRows}"
+                         ItemsSource="{Binding LiveMoveRows}"
+                         MaxHeight="172">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MovePairRowViewModel">
+                      <Grid ColumnDefinitions="32,*,*" ColumnSpacing="4">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding MoveNumberLabel}"
+                                   FontSize="11"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Center" />
+
+                        <Button Grid.Column="1"
+                                Classes="move-cell"
+                                Classes.selected="{Binding IsWhiteSelected}"
+                                IsVisible="{Binding HasWhiteMove}"
+                                Command="{Binding SelectWhiteCommand}">
+                          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Width="16"
+                                    Height="16"
+                                    CornerRadius="8"
+                                    Background="{Binding WhiteBadgeBrush}"
+                                    IsVisible="{Binding HasWhiteBadge}">
+                              <TextBlock Text="{Binding WhiteBadgeSymbol}"
+                                         FontSize="8.5"
+                                         FontWeight="ExtraBold"
+                                         Foreground="{Binding WhiteBadgeFgBrush}"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Text="{Binding WhiteSan}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       Foreground="{DynamicResource PrimaryTextBrush}" />
+                            <TextBlock IsVisible="{Binding HasWhiteTierLabel}"
+                                       Text="{Binding WhiteTierLabel}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="2"
+                                Classes="move-cell"
+                                Classes.selected="{Binding IsBlackSelected}"
+                                IsVisible="{Binding HasBlackMove}"
+                                Command="{Binding SelectBlackCommand}">
+                          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Width="16"
+                                    Height="16"
+                                    CornerRadius="8"
+                                    Background="{Binding BlackBadgeBrush}"
+                                    IsVisible="{Binding HasBlackBadge}">
+                              <TextBlock Text="{Binding BlackBadgeSymbol}"
+                                         FontSize="8.5"
+                                         FontWeight="ExtraBold"
+                                         Foreground="{Binding BlackBadgeFgBrush}"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Text="{Binding BlackSan}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       Foreground="{DynamicResource PrimaryTextBrush}" />
+                            <TextBlock IsVisible="{Binding HasBlackTierLabel}"
+                                       Text="{Binding BlackTierLabel}"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                          </StackPanel>
+                        </Button>
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+      </Grid>
+
       <!-- TAB 1: Virtual Board & Deep Review Workspace -->
       <Grid IsVisible="{Binding IsReviewBoardTab}">
         <ContentControl x:Name="ReviewBoardHost"
@@ -1682,4 +2377,5 @@
       </Grid>
     </Grid>
   </DockPanel>
+  </Border>
 </Window>
