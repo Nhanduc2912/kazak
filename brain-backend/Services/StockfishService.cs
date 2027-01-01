@@ -23,15 +23,27 @@ public class StockfishService : IStockfishService, IDisposable
     private readonly object _optionsLock = new();
     private readonly Action<string>? _commandSinkOverride;
     private readonly Func<int, CancellationToken, Task<bool>>? _waitReadyOverride;
+    private readonly Func<bool>? _startProcessOverride;
+    private readonly Func<TimeSpan, CancellationToken, Task>? _delayOverride;
+    private readonly TimeSpan _restartLockTimeout;
     private readonly int? _logicalCoresOverride;
     private readonly bool _simulateAlive;
     private CancellationTokenSource? _currentCts;
+    private readonly CancellationTokenSource _disposeCts = new();
 
-    private Process? _process;
-    private StreamWriter? _stdin;
-    private Channel<string>? _stdoutChannel;
+    private volatile Process? _process;
+    private volatile StreamWriter? _stdin;
+    private volatile Channel<string>? _stdoutChannel;
     private volatile bool _disposed;
     private volatile bool _isRestarting;
+    private volatile bool _searchMayBeActive;
+    private int _restartInProgress;
+    private int _consecutiveRestartFailures;
+    private long _lastRestartAttemptTicks;
+
+    private const int MaxRestartAttemptsPerEvent = 3;
+    private static readonly TimeSpan RestartCooldown = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultRestartLockTimeout = TimeSpan.FromSeconds(5);
 
     private int _restartCount;
     private int _totalAnalyzed;
@@ -68,7 +80,7 @@ public class StockfishService : IStockfishService, IDisposable
     private int _activeUciElo;
     private int _activeSkillLevel;
 
-    public bool IsAlive => (_process is { HasExited: false } || _simulateAlive) && !_isRestarting && !_disposed;
+    public bool IsAlive => (IsProcessRunning(_process) || _simulateAlive) && !_isRestarting && !_disposed;
     public bool IsRestarting => _isRestarting;
 
     public StockfishService(IConfiguration config, ILogger<StockfishService> logger)
@@ -84,12 +96,18 @@ public class StockfishService : IStockfishService, IDisposable
         Func<int, CancellationToken, Task<bool>>? waitReadyOverride = null,
         int? logicalCoresOverride = null,
         Channel<string>? stdoutChannelOverride = null,
-        bool simulateAlive = false)
+        bool simulateAlive = false,
+        Func<bool>? startProcessOverride = null,
+        Func<TimeSpan, CancellationToken, Task>? delayOverride = null,
+        TimeSpan? restartLockTimeoutOverride = null)
     {
         _config = config;
         _logger = logger;
         _commandSinkOverride = commandSinkOverride;
         _waitReadyOverride = waitReadyOverride;
+        _startProcessOverride = startProcessOverride;
+        _delayOverride = delayOverride;
+        _restartLockTimeout = restartLockTimeoutOverride ?? DefaultRestartLockTimeout;
         _logicalCoresOverride = logicalCoresOverride;
         _stdoutChannel = stdoutChannelOverride;
         _simulateAlive = simulateAlive;
@@ -488,8 +506,52 @@ public class StockfishService : IStockfishService, IDisposable
         return idx > 0 ? normalized[..idx] : null;
     }
 
-    private void StartProcess()
+    private static bool IsProcessRunning(Process? process)
     {
+        if (process == null) return false;
+        try { return !process.HasExited; }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    private static int? TryGetProcessId(Process? process)
+    {
+        if (process == null) return null;
+        try { return process.Id; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private static int? TryGetExitCode(Process? process)
+    {
+        if (process == null) return null;
+        try { return process.HasExited ? process.ExitCode : null; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private static TimeSpan ComputeRestartBackoff(int consecutiveFailures)
+    {
+        var ms = Math.Min(5000, 250 * (1 << Math.Clamp(consecutiveFailures, 0, 5)));
+        return TimeSpan.FromMilliseconds(ms);
+    }
+
+    private void KillAndDisposeProcess(Process? process)
+    {
+        if (process == null) return;
+        process.Exited -= OnProcessExited;
+        try
+        {
+            if (!process.HasExited)
+                process.Kill();
+        }
+        catch { /* ignore */ }
+        try { process.Dispose(); } catch { /* ignore */ }
+    }
+
+    private bool StartProcess()
+    {
+        if (_startProcessOverride != null)
+            return _startProcessOverride();
+
+        Process? process = null;
         try
         {
             var isWindows = OperatingSystem.IsWindows();
@@ -509,7 +571,7 @@ public class StockfishService : IStockfishService, IDisposable
                     "\n  -> UserDataDir: {UserData}" +
                     "\n  -> Checked Engine/{Bin}, UserDataDir, system paths, and PATH.",
                     _enginePath, baseDir, currentDir, userDataDir, isWindows ? "stockfish.exe" : "stockfish");
-                return;
+                return false;
             }
 
             _logger.LogDebug("[StockfishService] Starting engine: {Path}", exePath);
@@ -519,7 +581,6 @@ public class StockfishService : IStockfishService, IDisposable
                 SingleReader = false,
                 SingleWriter = false
             });
-            _stdoutChannel = channel;
 
             var psi = new ProcessStartInfo
             {
@@ -531,7 +592,7 @@ public class StockfishService : IStockfishService, IDisposable
                 CreateNoWindow = true
             };
 
-            var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            process = new Process { StartInfo = psi, EnableRaisingEvents = true };
             process.OutputDataReceived += (_, e) =>
             {
                 if (e.Data == null)
@@ -542,13 +603,13 @@ public class StockfishService : IStockfishService, IDisposable
             process.ErrorDataReceived += (_, _) => { };
             process.Exited += OnProcessExited;
 
-            if (_process != null)
-            {
-                var oldProcess = _process;
-                _process = null;
-                oldProcess.Exited -= OnProcessExited;
-                try { oldProcess.Dispose(); } catch { /* ignore */ }
-            }
+            var oldProcess = _process;
+            _process = null;
+            _stdin = null;
+            KillAndDisposeProcess(oldProcess);
+
+            _stdoutChannel = channel;
+            _searchMayBeActive = false;
 
             process.Start();
             process.BeginOutputReadLine();
@@ -556,25 +617,57 @@ public class StockfishService : IStockfishService, IDisposable
 
             _process = process;
             _stdin = process.StandardInput;
-            _startedAt = DateTime.UtcNow;
 
             _logger.LogDebug("[StockfishService] UCI handshake in progress...");
             SendCommand("uci");
-            WaitForResponse(channel, "uciok", 3000);
+            if (!WaitForResponse(channel, "uciok", 3000))
+            {
+                _logger.LogCritical("[StockfishService] Engine did not respond with uciok (PID={PID})", TryGetProcessId(process));
+                _process = null;
+                _stdin = null;
+                channel.Writer.TryComplete();
+                KillAndDisposeProcess(process);
+                return false;
+            }
+
             var (startupMultiPv, startupThreads, startupHashMb, startupDepth, startupMoveTimeMs, startupTimeoutMs) =
                 SendStartupUciOptions();
             var readyTimeoutMs = startupHashMb >= 512 ? 4000 : 3000;
-            WaitForResponse(channel, "readyok", readyTimeoutMs);
+            if (!WaitForResponse(channel, "readyok", readyTimeoutMs) || !IsProcessRunning(process))
+            {
+                _logger.LogCritical("[StockfishService] Engine did not respond with readyok (PID={PID})", TryGetProcessId(process));
+                _process = null;
+                _stdin = null;
+                channel.Writer.TryComplete();
+                KillAndDisposeProcess(process);
+                return false;
+            }
 
+            if (_disposed)
+            {
+                _process = null;
+                _stdin = null;
+                channel.Writer.TryComplete();
+                KillAndDisposeProcess(process);
+                return false;
+            }
+
+            _startedAt = DateTime.UtcNow;
+            _consecutiveRestartFailures = 0;
             _logger.LogInformation(
                 "[StockfishService] Engine READY — PID={PID} | MultiPV={MultiPV} | Depth={Depth} | MoveTime={MoveTime}ms | Threads={Threads} | Hash={Hash}MB | Timeout={Timeout}ms | Restart#{Restart}",
                 process.Id, startupMultiPv, startupDepth, startupMoveTimeMs, startupThreads, startupHashMb, startupTimeoutMs, _restartCount);
+            return true;
         }
         catch (Exception ex)
         {
+            _process = null;
+            _stdin = null;
+            KillAndDisposeProcess(process);
             _logger.LogCritical(ex,
                 "[StockfishService] FAILED to start Stockfish engine (EnginePath='{Path}')",
                 _enginePath);
+            return false;
         }
     }
 
@@ -582,41 +675,177 @@ public class StockfishService : IStockfishService, IDisposable
     {
         if (_disposed) return;
 
-        var uptime = DateTime.UtcNow - _startedAt;
-        _restartCount++;
-        _isRestarting = true;
+        // Ignore stale exit events from an already-replaced process.
+        var current = _process;
+        if (sender is Process exitedProc && !ReferenceEquals(exitedProc, current))
+            return;
 
-        lock (_ctsLock)
-        {
-            _currentCts?.Cancel();
-        }
-        _stdoutChannel?.Writer.TryComplete();
+        var uptime = _startedAt == default ? TimeSpan.Zero : DateTime.UtcNow - _startedAt;
+        var exitCode = TryGetExitCode(sender as Process ?? current);
 
         _logger.LogCritical(
             "[StockfishService] Engine process DIED unexpectedly (ExitCode={ExitCode}, Uptime={Uptime:hh\\:mm\\:ss}, Restart#{Restart})",
-            _process?.ExitCode, uptime, _restartCount);
+            exitCode, uptime, _restartCount + 1);
 
-        try
+        CancelActiveSearchAndCompleteOutput();
+        ScheduleRestart($"process exited (code={exitCode})");
+    }
+
+    private void CancelActiveSearchAndCompleteOutput()
+    {
+        lock (_ctsLock)
         {
-            _lock.Wait();
+            try { _currentCts?.Cancel(); }
+            catch (ObjectDisposedException) { }
         }
-        catch (ObjectDisposedException)
-        {
+        _stdoutChannel?.Writer.TryComplete();
+    }
+
+    internal void HandleProcessExitedForTest(object? sender) => OnProcessExited(sender, EventArgs.Empty);
+
+    internal Task RestartNowAsync(string reason) => RunRestartAsync(reason);
+
+    public void TryEnsureAlive() => TryScheduleLazyRestart();
+
+    private void TryScheduleLazyRestart()
+    {
+        if (_disposed || _simulateAlive || _isRestarting)
             return;
-        }
 
+        var lastTicks = Interlocked.Read(ref _lastRestartAttemptTicks);
+        if (lastTicks > 0 && DateTime.UtcNow - new DateTime(lastTicks, DateTimeKind.Utc) < RestartCooldown)
+            return;
+
+        ScheduleRestart("engine unavailable on request");
+    }
+
+    private void ScheduleRestart(string reason)
+    {
+        if (_disposed) return;
+
+        if (Interlocked.CompareExchange(ref _restartInProgress, 1, 0) != 0)
+            return;
+
+        _isRestarting = true;
+        _ = Task.Run(() => RunRestartCoreAsync(reason));
+    }
+
+    private async Task RunRestartAsync(string reason)
+    {
+        if (_disposed) return;
+        if (Interlocked.CompareExchange(ref _restartInProgress, 1, 0) != 0)
+            return;
+
+        _isRestarting = true;
+        await RunRestartCoreAsync(reason);
+    }
+
+    private async Task RunRestartCoreAsync(string reason)
+    {
+        var lockHeld = false;
         try
         {
+            Interlocked.Exchange(ref _lastRestartAttemptTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Increment(ref _restartCount);
+
             if (_disposed) return;
-            Thread.Sleep(500);
-            if (_disposed) return;
-            StartProcess();
+
+            try
+            {
+                lockHeld = await _lock.WaitAsync(_restartLockTimeout, _disposeCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
+            if (!lockHeld)
+            {
+                _logger.LogCritical(
+                    "[StockfishService] Timed out waiting for engine lock during restart ({Reason}) — force-killing wedged process",
+                    reason);
+                var stuck = _process;
+                _process = null;
+                _stdin = null;
+                CancelActiveSearchAndCompleteOutput();
+                KillAndDisposeProcess(stuck);
+
+                // Killing the wedged process should unblock the lock holder; wait briefly to finish restarting now.
+                var postKillWait = TimeSpan.FromMilliseconds(Math.Min(500, Math.Max(50, _restartLockTimeout.TotalMilliseconds)));
+                try
+                {
+                    lockHeld = await _lock.WaitAsync(postKillWait, _disposeCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+
+                if (!lockHeld)
+                {
+                    _consecutiveRestartFailures++;
+                    return;
+                }
+            }
+
+            for (int attempt = 1; attempt <= MaxRestartAttemptsPerEvent && !_disposed; attempt++)
+            {
+                var delay = ComputeRestartBackoff(_consecutiveRestartFailures);
+                try
+                {
+                    if (_delayOverride != null)
+                        await _delayOverride(delay, _disposeCts.Token);
+                    else
+                        await Task.Delay(delay, _disposeCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                if (_disposed) return;
+
+                try
+                {
+                    if (StartProcess())
+                    {
+                        _consecutiveRestartFailures = 0;
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogCritical(ex, "[StockfishService] Restart attempt {Attempt} threw unexpectedly", attempt);
+                }
+
+                _consecutiveRestartFailures++;
+                _logger.LogWarning(
+                    "[StockfishService] Restart attempt {Attempt}/{Max} failed ({Reason}); backoff will apply",
+                    attempt, MaxRestartAttemptsPerEvent, reason);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogCritical(ex, "[StockfishService] Unhandled error in restart loop ({Reason})", reason);
         }
         finally
         {
+            if (lockHeld)
+            {
+                try { _lock.Release(); } catch (ObjectDisposedException) { }
+            }
+            // Always clear restarting flags so the service can never stay permanently wedged.
             _isRestarting = false;
-            try { _lock.Release(); } catch (ObjectDisposedException) { }
-            _logger.LogInformation("[StockfishService] Lock released after restart attempt");
+            Interlocked.Exchange(ref _restartInProgress, 0);
+            _logger.LogInformation("[StockfishService] Restart sequence finished ({Reason}) | Alive={Alive}", reason, IsAlive);
         }
     }
 
@@ -662,10 +891,14 @@ public class StockfishService : IStockfishService, IDisposable
             return;
         }
 
+        var stdin = _stdin;
+        if (stdin == null)
+            return;
+
         try
         {
-            _stdin?.WriteLine(cmd);
-            _stdin?.Flush();
+            stdin.WriteLine(cmd);
+            stdin.Flush();
         }
         catch (Exception ex)
         {
@@ -673,12 +906,12 @@ public class StockfishService : IStockfishService, IDisposable
         }
     }
 
-    private static void WaitForResponse(Channel<string> channel, string token, int timeoutMs)
+    private static bool WaitForResponse(Channel<string> channel, string token, int timeoutMs)
     {
-        WaitForResponseAsync(channel, token, timeoutMs).GetAwaiter().GetResult();
+        return WaitForResponseAsync(channel, token, timeoutMs).GetAwaiter().GetResult();
     }
 
-    private static async Task WaitForResponseAsync(Channel<string> channel, string token, int timeoutMs)
+    private static async Task<bool> WaitForResponseAsync(Channel<string> channel, string token, int timeoutMs)
     {
         using var cts = new CancellationTokenSource(timeoutMs);
         try
@@ -688,17 +921,20 @@ public class StockfishService : IStockfishService, IDisposable
                 while (channel.Reader.TryRead(out var line))
                 {
                     if (line.Contains(token, StringComparison.Ordinal))
-                        return;
+                        return true;
                 }
             }
+            return false;
         }
         catch (OperationCanceledException)
         {
             // Handshake timeout elapsed
+            return false;
         }
         catch (ChannelClosedException)
         {
             // Process exited during handshake
+            return false;
         }
     }
 
@@ -721,6 +957,7 @@ public class StockfishService : IStockfishService, IDisposable
             _logger.LogError(
                 "[StockfishService] Engine NOT RUNNING — cannot analyze FEN: {Fen} | IsAlive={Alive} | RestartCount={Restart}",
                 fen, IsAlive, _restartCount);
+            TryScheduleLazyRestart();
             return null;
         }
 
@@ -797,7 +1034,10 @@ public class StockfishService : IStockfishService, IDisposable
         ct.ThrowIfCancellationRequested();
 
         if (!IsAlive)
+        {
+            TryScheduleLazyRestart();
             return null;
+        }
 
         await _lock.WaitAsync(ct);
         try
@@ -806,6 +1046,9 @@ public class StockfishService : IStockfishService, IDisposable
 
             var channel = _stdoutChannel;
             if (channel == null || (_stdin == null && _commandSinkOverride == null))
+                return null;
+
+            if (!await EnsureSearchStoppedAsync(channel))
                 return null;
 
             SyncSearchUciOptions(
@@ -849,7 +1092,10 @@ public class StockfishService : IStockfishService, IDisposable
         var clampedMultiPv = Math.Clamp(multiPv, EngineOptions.MinMultiPv, EngineOptions.MaxMultiPv);
 
         if (!IsAlive)
+        {
+            TryScheduleLazyRestart();
             return new AnalysisResult { Fen = fen };
+        }
 
         await _lock.WaitAsync(ct);
         try
@@ -858,6 +1104,9 @@ public class StockfishService : IStockfishService, IDisposable
 
             var channel = _stdoutChannel;
             if (channel == null || (_stdin == null && _commandSinkOverride == null))
+                return new AnalysisResult { Fen = fen };
+
+            if (!await EnsureSearchStoppedAsync(channel))
                 return new AnalysisResult { Fen = fen };
 
             // Exact-depth review uses objective full-strength search at the requested MultiPV
@@ -925,8 +1174,38 @@ public class StockfishService : IStockfishService, IDisposable
         _activeSkillLevel = Math.Clamp(targetSkillLevel, EngineOptions.MinSkillLevel, EngineOptions.MaxSkillLevel);
     }
 
+    private async Task<bool> EnsureSearchStoppedAsync(Channel<string> channel)
+    {
+        if (!_searchMayBeActive || channel.Reader.Completion.IsCompleted)
+            return true;
+
+        SendCommand("stop");
+        if (await DrainUntilBestMoveAsync(channel, 500))
+        {
+            _searchMayBeActive = false;
+            return true;
+        }
+
+        if (!channel.Reader.Completion.IsCompleted)
+        {
+            Interlocked.Increment(ref _totalErrors);
+            _logger.LogWarning("[StockfishService] Engine failed to stop previous search — scheduling restart");
+            ScheduleRestart("previous search unresponsive to stop");
+            return false;
+        }
+
+        _searchMayBeActive = false;
+        return true;
+    }
+
     private async Task<List<MoveInfo>?> AnalyzeInternalAsync(string fen, bool brilliantMode, bool bulletMode, CancellationToken ct)
     {
+        if (!FenValidator.IsValidFen(fen))
+        {
+            _logger.LogWarning("[StockfishService] Refusing illegal FEN before sending to Stockfish: {Fen}", fen);
+            return null;
+        }
+
         var channel = _stdoutChannel;
         if (channel == null || (_stdin == null && _commandSinkOverride == null))
         {
@@ -948,6 +1227,9 @@ public class StockfishService : IStockfishService, IDisposable
 
         try
         {
+            if (!await EnsureSearchStoppedAsync(channel))
+                return null;
+
             SyncSearchUciOptions(
                 searchParams.MultiPv,
                 desiredLimitStrength,
@@ -959,14 +1241,19 @@ public class StockfishService : IStockfishService, IDisposable
                 "[StockfishService] Search started | Bullet={Bullet} | Brilliant={Brilliant} | MultiPV={MultiPV} | FEN: {Fen} | Cmd: {Cmd} | Timeout={Timeout}ms",
                 bulletMode, brilliantMode, searchParams.MultiPv, fen, goCommand, searchParams.TimeoutMs);
 
-            var cancelDrainMs = bulletMode ? 150 : 300;
+            var cancelDrainMs = bulletMode ? 250 : 350;
             var (ordered, _, timedOut, channelClosed) = await RunUciSearchAsync(
                 channel, fen, goCommand, searchParams.TimeoutMs, cancelDrainMs, ct);
+
+            if (channelClosed && !_disposed && !_simulateAlive)
+            {
+                _logger.LogError("[StockfishService] Engine stdout closed mid-analysis for FEN: {Fen}", fen);
+                ScheduleRestart("stdout closed mid-analysis");
+            }
 
             if (channelClosed && !timedOut && (ordered == null || ordered.Count == 0))
             {
                 Interlocked.Increment(ref _totalErrors);
-                _logger.LogError("[StockfishService] Engine stdout closed mid-analysis for FEN: {Fen}", fen);
                 return null;
             }
 
@@ -1019,9 +1306,14 @@ public class StockfishService : IStockfishService, IDisposable
         if (!ready)
         {
             _logger.LogWarning("[StockfishService] Engine did not respond readyok for FEN: {Fen}", fen);
-            return (null, null, false, false);
+            if (!channel.Reader.Completion.IsCompleted && IsProcessRunning(_process))
+            {
+                ScheduleRestart("readyok timeout while process running");
+            }
+            return (null, null, false, channel.Reader.Completion.IsCompleted);
         }
 
+        _searchMayBeActive = true;
         SendCommand($"position fen {fen}");
         SendCommand(goCommand);
 
@@ -1045,6 +1337,7 @@ public class StockfishService : IStockfishService, IDisposable
                         if (tokens.Length >= 2)
                             bestMoveToken = tokens[1];
                         searchDone = true;
+                        _searchMayBeActive = false;
                         break;
                     }
 
@@ -1060,8 +1353,15 @@ public class StockfishService : IStockfishService, IDisposable
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            SendCommand("stop");
-            await DrainUntilBestMoveAsync(channel, cancelDrainMs);
+            if (!channel.Reader.Completion.IsCompleted)
+            {
+                SendCommand("stop");
+                _searchMayBeActive = !await DrainUntilBestMoveAsync(channel, cancelDrainMs);
+            }
+            else
+            {
+                _searchMayBeActive = false;
+            }
             throw new OperationCanceledException(ct);
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
@@ -1070,18 +1370,36 @@ public class StockfishService : IStockfishService, IDisposable
             _logger.LogWarning(
                 "[StockfishService] Search timeout reached ({Timeout}ms) for FEN: {Fen} | Partial PVs: {Count}",
                 timeoutMs, fen, results.Count);
-            SendCommand("stop");
-            await DrainUntilBestMoveAsync(channel, 500);
+            if (!channel.Reader.Completion.IsCompleted)
+            {
+                SendCommand("stop");
+                _searchMayBeActive = !await DrainUntilBestMoveAsync(channel, 500);
+            }
+            else
+            {
+                _searchMayBeActive = false;
+            }
         }
 
         if (ct.IsCancellationRequested)
         {
-            SendCommand("stop");
-            await DrainUntilBestMoveAsync(channel, cancelDrainMs);
+            if (!channel.Reader.Completion.IsCompleted)
+            {
+                SendCommand("stop");
+                _searchMayBeActive = !await DrainUntilBestMoveAsync(channel, cancelDrainMs);
+            }
+            else
+            {
+                _searchMayBeActive = false;
+            }
             throw new OperationCanceledException(ct);
         }
 
         var channelClosed = !searchDone && !timedOut && channel.Reader.Completion.IsCompleted;
+        if (channelClosed)
+        {
+            _searchMayBeActive = false;
+        }
         var ordered = results.Count > 0
             ? results.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList()
             : null;
@@ -1120,7 +1438,7 @@ public class StockfishService : IStockfishService, IDisposable
         }
     }
 
-    private static async Task DrainUntilBestMoveAsync(Channel<string> channel, int maxMs)
+    private static async Task<bool> DrainUntilBestMoveAsync(Channel<string> channel, int maxMs)
     {
         using var drainCts = new CancellationTokenSource(maxMs);
         try
@@ -1130,17 +1448,20 @@ public class StockfishService : IStockfishService, IDisposable
                 while (channel.Reader.TryRead(out var line))
                 {
                     if (line.StartsWith("bestmove", StringComparison.Ordinal))
-                        return;
+                        return true;
                 }
             }
+            return true;
         }
         catch (OperationCanceledException)
         {
             // Drain timeout elapsed
+            return false;
         }
         catch (ChannelClosedException)
         {
             // Process exited
+            return true;
         }
     }
 
@@ -1235,6 +1556,10 @@ public class StockfishService : IStockfishService, IDisposable
                     _logger.LogWarning(
                         "[StockfishService] Engine did not reply readyok within {Timeout}ms after applying options",
                         readyTimeoutMs);
+                    if (!_disposed && !_simulateAlive && IsProcessRunning(_process))
+                    {
+                        ScheduleRestart("readyok timeout after applying options");
+                    }
                 }
             }
 
@@ -1309,8 +1634,8 @@ public class StockfishService : IStockfishService, IDisposable
         {
             alive = IsAlive,
             restarting = IsRestarting,
-            pid = _process?.Id,
-            uptime = (DateTime.UtcNow - _startedAt).ToString(@"hh\:mm\:ss"),
+            pid = TryGetProcessId(_process),
+            uptime = _startedAt == default ? "00:00:00" : (DateTime.UtcNow - _startedAt).ToString(@"hh\:mm\:ss"),
             restartCount = _restartCount,
             stats = new
             {
@@ -1352,25 +1677,31 @@ public class StockfishService : IStockfishService, IDisposable
 
         lock (_ctsLock)
         {
-            _currentCts?.Cancel();
+            try { _currentCts?.Cancel(); }
+            catch (ObjectDisposedException) { }
         }
+        try { _disposeCts.Cancel(); } catch (ObjectDisposedException) { }
         _stdoutChannel?.Writer.TryComplete();
 
         try
         {
             SendCommand("quit");
-            _process?.WaitForExit(2000);
-            if (_process is { HasExited: false })
+            var proc = _process;
+            _process = null;
+            _stdin = null;
+            if (proc != null)
             {
-                _process.Kill();
+                proc.Exited -= OnProcessExited;
+                try { proc.WaitForExit(2000); } catch { }
+                KillAndDisposeProcess(proc);
             }
-            _process?.Dispose();
         }
         catch
         {
             // Ignore shutdown errors
         }
 
+        try { _disposeCts.Dispose(); } catch { }
         _lock.Dispose();
         GC.SuppressFinalize(this);
     }

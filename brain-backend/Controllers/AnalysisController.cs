@@ -124,6 +124,15 @@ public class AnalysisController : ControllerBase
 
         if (!_stockfish.IsAlive)
         {
+            _stockfish.TryEnsureAlive();
+            if (_stockfish.IsRestarting)
+            {
+                _logger.LogDebug(
+                    "[AnalysisController] Engine RESTARTING — 503 (transient) | FEN: {Fen}",
+                    request.Fen);
+                return StatusCode(503, new { error = "Engine is restarting, retry shortly.", restarting = true });
+            }
+
             _state.IncrementAnalysisFailed();
             _logger.LogError(
                 "[AnalysisController] Engine DEAD (not restarting) | FEN: {Fen}",

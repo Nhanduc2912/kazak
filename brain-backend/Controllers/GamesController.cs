@@ -171,7 +171,13 @@ public class GamesController : ControllerBase
             return StatusCode(503, new { error = "Engine is restarting, retry shortly.", restarting = true });
 
         if (!_stockfish.IsAlive)
+        {
+            _stockfish.TryEnsureAlive();
+            if (_stockfish.IsRestarting)
+                return StatusCode(503, new { error = "Engine is restarting, retry shortly.", restarting = true });
+
             return StatusCode(503, new { error = "Stockfish engine is unavailable.", restarting = false });
+        }
 
         var depth = Math.Clamp(
             request.Depth ?? BatchGameReviewService.DefaultReviewDepth,

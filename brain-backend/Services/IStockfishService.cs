@@ -6,6 +6,8 @@ public interface IStockfishService
 {
     bool IsAlive { get; }
     bool IsRestarting { get; }
+    /// <summary>Schedules a cooldown-guarded restart if the engine is dead and not already restarting.</summary>
+    void TryEnsureAlive() { }
     Task<List<MoveInfo>?> AnalyzeAsync(string fen, CancellationToken ct = default);
     Task<List<MoveInfo>?> AnalyzeAsync(string fen, bool brilliantMode, CancellationToken ct = default)
         => AnalyzeAsync(fen, ct);

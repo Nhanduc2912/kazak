@@ -28,7 +28,15 @@ public class AnalysisControllerTests
         public bool IsAlive { get; set; } = true;
         public bool IsRestarting { get; set; }
         public int AnalyzeCallCount { get; private set; }
+        public int TryEnsureAliveCallCount { get; private set; }
+        public Action? OnTryEnsureAlive { get; set; }
         public EngineOptions ActiveOptions { get; set; } = EngineOptions.Default;
+
+        public void TryEnsureAlive()
+        {
+            TryEnsureAliveCallCount++;
+            OnTryEnsureAlive?.Invoke();
+        }
 
         public Func<string, CancellationToken, Task<List<MoveInfo>?>>? Handler { get; set; }
 
@@ -301,6 +309,14 @@ public class AnalysisControllerTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, deadResp.StatusCode);
         var deadJson = await deadResp.Content.ReadAsStringAsync();
         Assert.Contains("\"restarting\":false", deadJson);
+        Assert.Equal(1, factory.FakeStockfish.TryEnsureAliveCallCount);
+
+        factory.FakeStockfish.OnTryEnsureAlive = () => factory.FakeStockfish.IsRestarting = true;
+        var recoveringResp = await client.PostAsJsonAsync("/api/analyze", new AnalysisRequest { Fen = InitialFen });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, recoveringResp.StatusCode);
+        var recoveringJson = await recoveringResp.Content.ReadAsStringAsync();
+        Assert.Contains("\"restarting\":true", recoveringJson);
+        Assert.Equal(2, factory.FakeStockfish.TryEnsureAliveCallCount);
     }
 
     [Fact]

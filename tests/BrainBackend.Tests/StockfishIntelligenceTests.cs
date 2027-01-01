@@ -320,4 +320,311 @@ public sealed class StockfishIntelligenceTests
         // Invalid FEN throws ArgumentException.
         await Assert.ThrowsAsync<ArgumentException>(() => service.AnalyzePositionExactAsync("bad-fen", depth: 12));
     }
+
+    [Fact]
+    public async Task AnalyzeAsync_RefusesIllegalFenBeforeSendingUciCommands()
+    {
+        var channel = Channel.CreateUnbounded<string>();
+        var sentCommands = new List<string>();
+
+        using var service = new StockfishService(
+            BuildConfig(),
+            NullLogger<StockfishService>.Instance,
+            autoStartProcess: false,
+            commandSinkOverride: cmd => sentCommands.Add(cmd),
+            stdoutChannelOverride: channel,
+            simulateAlive: true);
+
+        const string illegalOpponentInCheckFen = "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR b - - 0 1";
+        var result = await service.AnalyzeAsync(illegalOpponentInCheckFen, brilliantMode: false, bulletMode: true);
+
+        Assert.Null(result);
+        Assert.Empty(sentCommands);
+    }
+
+    [Fact]
+    public async Task RestartLoop_RetriesWithBackoff_NeverLeavesIsRestartingStuckOnExceptionOrFailure()
+    {
+        var attempts = 0;
+        var delays = new List<TimeSpan>();
+
+        using var service = new StockfishService(
+            BuildConfig(),
+            NullLogger<StockfishService>.Instance,
+            autoStartProcess: false,
+            startProcessOverride: () =>
+            {
+                attempts++;
+                if (attempts == 1)
+                    throw new InvalidOperationException("simulated transient spawn error");
+                if (attempts == 2)
+                    return false;
+                return true;
+            },
+            delayOverride: (delay, _) =>
+            {
+                delays.Add(delay);
+                return Task.CompletedTask;
+            });
+
+        await service.RestartNowAsync("test crash");
+
+        Assert.Equal(3, attempts);
+        Assert.False(service.IsRestarting);
+        Assert.Equal(3, delays.Count);
+        Assert.True(delays[1] >= delays[0]);
+        Assert.True(delays[2] >= delays[1]);
+    }
+
+    [Fact]
+    public async Task RestartLoop_ExhaustedFailures_AlwaysClearsIsRestartingFlag()
+    {
+        var attempts = 0;
+
+        using var service = new StockfishService(
+            BuildConfig(),
+            NullLogger<StockfishService>.Instance,
+            autoStartProcess: false,
+            startProcessOverride: () =>
+            {
+                attempts++;
+                throw new IOException("simulated persistent failure");
+            },
+            delayOverride: (_, _) => Task.CompletedTask);
+
+        await service.RestartNowAsync("test persistent failure");
+
+        Assert.Equal(3, attempts);
+        Assert.False(service.IsRestarting);
+        Assert.False(service.IsAlive);
+    }
+
+    [Fact]
+    public async Task HandleProcessExited_WithNullSenderAndNoEngine_DoesNotThrowOrStickRestarting()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new StockfishService(
+            BuildConfig(),
+            NullLogger<StockfishService>.Instance,
+            autoStartProcess: false,
+            startProcessOverride: () =>
+            {
+                started.TrySetResult();
+                return true;
+            },
+            delayOverride: (_, _) => Task.CompletedTask);
+
+        var ex = Record.Exception(() => service.HandleProcessExitedForTest(null));
+        Assert.Null(ex);
+
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (service.IsRestarting && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+        Assert.False(service.IsRestarting);
+    }
+
+    [Fact]
+    public async Task RestartLoop_WhenLockIsContended_TimesOutAndClearsIsRestarting()
+    {
+        var applyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var startCalled = false;
+
+        using var service = new StockfishService(
+            BuildConfig(),
+            NullLogger<StockfishService>.Instance,
+            autoStartProcess: false,
+            commandSinkOverride: _ => { },
+            waitReadyOverride: async (_, ct) =>
+            {
+                applyStarted.TrySetResult();
+                await releaseLock.Task.WaitAsync(ct);
+                return true;
+            },
+            startProcessOverride: () =>
+            {
+                startCalled = true;
+                return true;
+            },
+            delayOverride: (_, _) => Task.CompletedTask,
+            restartLockTimeoutOverride: TimeSpan.FromMilliseconds(60));
+
+        // Hold _lock via ApplyOptionsAsync (changing Hash so waitReadyOverride runs) while simulating a restart attempt.
+        var holdTask = service.ApplyOptionsAsync(EngineOptions.ForPreset("deep", hashMb: 512));
+        await applyStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await service.RestartNowAsync("contended lock test");
+
+        Assert.False(service.IsRestarting);
+        Assert.False(startCalled);
+
+        releaseLock.TrySetResult();
+        await holdTask.WaitAsync(TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public async Task RealEngine_AutoRestartsAfterCrashAndContinuesAnalyzing()
+    {
+        var exePath = StockfishService.ResolveEnginePath(
+            configuredPath: "",
+            baseDirectory: AppContext.BaseDirectory,
+            currentDirectory: Directory.GetCurrentDirectory(),
+            isWindows: OperatingSystem.IsWindows(),
+            fileExists: File.Exists,
+            pathEnv: Environment.GetEnvironmentVariable("PATH"),
+            userDataDir: SettingsService.ResolveUserDataDir());
+
+        if (exePath == null)
+            return;
+
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Stockfish:EnginePath"] = exePath,
+            ["Stockfish:MultiPV"] = "1",
+            ["Stockfish:Depth"] = "8",
+            ["Stockfish:MoveTimeMs"] = "80",
+            ["Stockfish:Threads"] = "2",
+            ["Stockfish:HashMB"] = "64",
+            ["Stockfish:TimeoutMs"] = "3000"
+        }).Build();
+
+        using var service = new StockfishService(config, NullLogger<StockfishService>.Instance);
+        Assert.True(service.IsAlive);
+
+        var firstPid = System.Text.Json.JsonDocument.Parse(
+            System.Text.Json.JsonSerializer.Serialize(service.GetDiagnostics()))
+            .RootElement.GetProperty("pid").GetInt32();
+
+        // Confirm initial analysis works.
+        var before = await service.AnalyzeAsync(StartFen, brilliantMode: false, bulletMode: true);
+        Assert.NotNull(before);
+        Assert.NotEmpty(before!);
+
+        // Kill ONLY this test-owned child stockfish process to simulate an unexpected crash.
+        using (var proc = System.Diagnostics.Process.GetProcessById(firstPid))
+        {
+            proc.Kill();
+            proc.WaitForExit(3000);
+        }
+
+        // Wait for auto-restart to bring a fresh Stockfish process online.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        int secondPid = firstPid;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (service.IsAlive && !service.IsRestarting)
+            {
+                var doc = System.Text.Json.JsonDocument.Parse(
+                    System.Text.Json.JsonSerializer.Serialize(service.GetDiagnostics()));
+                var pidProp = doc.RootElement.GetProperty("pid");
+                if (pidProp.ValueKind == System.Text.Json.JsonValueKind.Number)
+                {
+                    secondPid = pidProp.GetInt32();
+                    if (secondPid != firstPid)
+                        break;
+                }
+            }
+            await Task.Delay(100);
+        }
+
+        Assert.True(service.IsAlive);
+        Assert.False(service.IsRestarting);
+        Assert.NotEqual(firstPid, secondPid);
+
+        // Confirm analysis works again after auto-restart.
+        var after = await service.AnalyzeAsync(StartFen, brilliantMode: false, bulletMode: true);
+        Assert.NotNull(after);
+        Assert.NotEmpty(after!);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_RefusesNewlineInjectionFenBeforeSendingUciCommands()
+    {
+        var channel = Channel.CreateUnbounded<string>();
+        var sentCommands = new List<string>();
+
+        using var service = new StockfishService(
+            BuildConfig(),
+            NullLogger<StockfishService>.Instance,
+            autoStartProcess: false,
+            commandSinkOverride: cmd => sentCommands.Add(cmd),
+            stdoutChannelOverride: channel,
+            simulateAlive: true);
+
+        const string injectedFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1 \nquit";
+        var result = await service.AnalyzeAsync(injectedFen, brilliantMode: false, bulletMode: true);
+
+        Assert.Null(result);
+        Assert.Empty(sentCommands);
+    }
+
+    [Fact]
+    public async Task RestartLoop_WhenLockIsReleasedAfterForceKill_ProceedsAndRestartsEngine()
+    {
+        var applyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var startCalled = 0;
+
+        using var service = new StockfishService(
+            BuildConfig(),
+            NullLogger<StockfishService>.Instance,
+            autoStartProcess: false,
+            commandSinkOverride: _ => { },
+            waitReadyOverride: async (_, ct) =>
+            {
+                applyStarted.TrySetResult();
+                await releaseLock.Task.WaitAsync(ct);
+                return true;
+            },
+            startProcessOverride: () =>
+            {
+                Interlocked.Increment(ref startCalled);
+                return true;
+            },
+            delayOverride: (_, _) => Task.CompletedTask,
+            restartLockTimeoutOverride: TimeSpan.FromMilliseconds(120));
+
+        var holdTask = service.ApplyOptionsAsync(EngineOptions.ForPreset("deep", hashMb: 512));
+        await applyStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        var restartTask = service.RestartNowAsync("force-kill unblock test");
+        await Task.Delay(140);
+        releaseLock.TrySetResult();
+
+        await Task.WhenAll(holdTask, restartTask).WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(1, startCalled);
+        Assert.False(service.IsRestarting);
+    }
+
+    [Fact]
+    public async Task TryEnsureAlive_WhenDeadAndNoRecentAttempt_SchedulesRestartAndClearsIsRestarting()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new StockfishService(
+            BuildConfig(),
+            NullLogger<StockfishService>.Instance,
+            autoStartProcess: false,
+            startProcessOverride: () =>
+            {
+                started.TrySetResult();
+                return true;
+            },
+            delayOverride: (_, _) => Task.CompletedTask);
+
+        Assert.False(service.IsAlive);
+        Assert.False(service.IsRestarting);
+
+        service.TryEnsureAlive();
+
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (service.IsRestarting && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+        Assert.False(service.IsRestarting);
+    }
 }
