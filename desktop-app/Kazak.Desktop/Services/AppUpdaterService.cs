@@ -55,7 +55,7 @@ public sealed class AppUpdaterService : IAppUpdaterService, IDisposable
     public const string DefaultReleasesPageUrl =
         "https://github.com/Nhanduc2912/kazak/releases/latest";
 
-    public const string FallbackCurrentVersion = "3.0.0";
+    public const string FallbackCurrentVersion = "3.0.1";
     public const string SilentInstallerArguments = "/SILENT /CLOSEAPPLICATIONS";
 
     private static readonly string[] TrustedDownloadHostSuffixes =

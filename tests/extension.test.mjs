@@ -28,10 +28,10 @@ const SAMPLE_ANALYSIS = Object.freeze({
   opening: { eco: 'C50', name: 'Italian Game', isBookPosition: true },
 });
 
-describe('manifest.json & v3.0.0 version sync contract', () => {
-  it('syncs version 3.0.0 across manifest.json, background.js, and popup.html', () => {
+describe('manifest.json & v3.0.1 version sync contract', () => {
+  it('syncs version 3.0.1 across manifest.json, background.js, and popup.html', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(EXT_DIR, 'manifest.json'), 'utf8'));
-    assert.equal(manifest.version, '3.0.0');
+    assert.equal(manifest.version, '3.0.1');
     assert.deepEqual(manifest.optional_host_permissions, [
       'http://localhost:*/*',
       'http://127.0.0.1:*/*',
@@ -39,13 +39,13 @@ describe('manifest.json & v3.0.0 version sync contract', () => {
     assert.ok(manifest.host_permissions.includes('http://localhost:5000/*'));
 
     const bgSrc = fs.readFileSync(path.join(EXT_DIR, 'background.js'), 'utf8');
-    assert.match(bgSrc, /'3\.0\.0'/);
-    assert.doesNotMatch(bgSrc, /2\.0\.3/);
+    assert.match(bgSrc, /'3\.0\.1'/);
+    assert.doesNotMatch(bgSrc, /3\.0\.0/);
 
     const popupHtml = fs.readFileSync(path.join(EXT_DIR, 'popup.html'), 'utf8');
-    assert.match(popupHtml, /v3\.0\.0/);
+    assert.match(popupHtml, /v3\.0\.1/);
     assert.match(popupHtml, /Alt\+K/);
-    assert.doesNotMatch(popupHtml, /2\.0\.3/);
+    assert.doesNotMatch(popupHtml, /3\.0\.0/);
   });
 });
 

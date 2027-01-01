@@ -3,7 +3,7 @@
 Central tracking document for `kazak` planning and development inside the `f:\kazak` workspace.
 
 - **Repository**: `https://github.com/Nhanduc2912/kazak` (MIT License)
-- **Current Release**: `v3.0.0` (`main` — Current Flagship)
+- **Current Release**: `v3.0.1` (`main` — Current Stable)
 - **Download Page**: `https://nhanduc2912.github.io/kazak/`
 - **Planning & QA Docs**:
   - Multi-version implementation plan: [`docs/NEXT_VERSIONS_PLAN.md`](docs/NEXT_VERSIONS_PLAN.md)
@@ -58,7 +58,11 @@ Central tracking document for `kazak` planning and development inside the `f:\ka
 ### v1.5.1 — Smart Update Button Visibility
 - Auto-hide bottom-right `Reset to update` button until a newer GitHub Release is detected.
 
-### v3.0.0 — Monolithic Desktop Suite, Live Virtual Board, Unified Match Engine & Tactical Insights *(Current Flagship)*
+### v3.0.1 — Stockfish Restart Reliability & FEN Hardening *(Current Stable)*
+- [x] **Non-Blocking Restart Loop & Lazy Recovery**: Fixed permanent `restarting: true` hang in `StockfishService` with bounded lock waits, force-kill recovery, guaranteed `finally` cleanup, `EnsureSearchStoppedAsync`, and `TryEnsureAlive()` recovery hooks across `AnalysisController` and `GamesController`.
+- [x] **Strict FEN Validation & UCI Injection Guard**: Hardened `FenValidator.IsValidFen` against `\r\n\t` injection, extra tokens, non-moving king in check / adjacent kings, missing-rook castling rights, pawns on rank 1/8, ghost piece overflow, invalid en-passant squares, and signed counters.
+
+### v3.0.0 — Monolithic Desktop Suite, Live Virtual Board, Unified Match Engine & Tactical Insights
 - [x] **Antigravity-Style Monolithic Window Chrome**: Frameless `NoChrome` desktop shell with unified 42px `"kazak"` titlebar, drag/double-click maximize, readiness chip, `VI/EN` + `Light/Dark` toggles, and custom vector caption buttons.
 - [x] **Expandable 2-Column Live Virtual Board & Mini Floating Board**: `980px` side-by-side Live Virtual Board companion (`Bàn cờ ảo`) with best-move/PV/brilliant/threat arrows, live ply playback scrubber (`|<`, `<`, `● Trực tiếp`, `>`, `>|`), 2-column 10-tier move feed, and expandable `236px` board inside `MiniHintWindow`.
 - [x] **Clean-by-Default Web Board & `Alt+K` Instant Focus Hotkey**: Default `ShowArrows = false` keeps Chess.com/Lichess boards clean unless toggled ON or `Bullet 1'` is active during `"playing"`; `Alt+K` hides/restores web overlays instantly without mutating saved settings.

@@ -23,9 +23,9 @@ public sealed class V3DesktopUpgradeTests
     [Fact]
     public void VersionBrandingAndDefaultCleanWebBoard_MatchV300Spec()
     {
-        Assert.Equal("3.0.0", AppUpdaterService.FallbackCurrentVersion);
+        Assert.Equal("3.0.1", AppUpdaterService.FallbackCurrentVersion);
         using var updater = new AppUpdaterService();
-        Assert.Equal("3.0.0", updater.CurrentVersion);
+        Assert.Equal("3.0.1", updater.CurrentVersion);
 
         Assert.Equal("kazak", LocalizationService.Vietnamese["AppTitle"]);
         Assert.Equal("kazak", LocalizationService.English["AppTitle"]);
@@ -39,7 +39,7 @@ public sealed class V3DesktopUpgradeTests
         using var harness = new V3DesktopHarness();
         var vm = harness.ViewModel;
         Assert.False(vm.ShowArrows);
-        Assert.Equal("v3.0.0", vm.CurrentAppVersionText);
+        Assert.Equal("v3.0.1", vm.CurrentAppVersionText);
 
         Assert.False(vm.IsWindowMaximized);
         Assert.Equal(vm.L["TitlebarMaximizeTooltip"], vm.MaximizeRestoreTooltip);

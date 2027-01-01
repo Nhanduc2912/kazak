@@ -5,7 +5,7 @@
 <h1 align="center">kazak</h1>
 
 <p align="center">
-  <a href="https://github.com/Nhanduc2912/kazak/releases/tag/v3.0.0"><img src="https://img.shields.io/badge/Release-v3.0.0-e11d48.svg" alt="Release v3.0.0" /></a>
+  <a href="https://github.com/Nhanduc2912/kazak/releases/tag/v3.0.1"><img src="https://img.shields.io/badge/Release-v3.0.1-e11d48.svg" alt="Release v3.0.1" /></a>
   <a href="https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml"><img src="https://github.com/Nhanduc2912/kazak/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
   <a href="https://dotnet.microsoft.com/download/dotnet/9.0"><img src="https://img.shields.io/badge/.NET-9.0-purple.svg" alt=".NET 9" /></a>
@@ -16,22 +16,22 @@
 
 A lean, local-first real-time chess analysis companion built on **.NET 9**, **Stockfish 17**, an **Avalonia Desktop App**, and a **Manifest V3 Chrome Extension**. All engine evaluation runs 100% locally on your machine with zero external APIs, zero telemetry, clean-by-default web boards (`Alt+K` focus toggle), and strictly passive visual analysis only (no auto-play).
 
-## Download / Tải xuống (`v3.0.0`)
+## Download / Tải xuống (`v3.0.1`)
 
 > **Official Download Page / Trang tải chính thức:** **[https://nhanduc2912.github.io/kazak/](https://nhanduc2912.github.io/kazak/)**
-> **All GitHub Releases & Checksums (`SHA256SUMS.txt`):** **[GitHub Release v3.0.0](https://github.com/Nhanduc2912/kazak/releases/tag/v3.0.0)** · **[`SHA256SUMS.txt`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/SHA256SUMS.txt)**
+> **All GitHub Releases & Checksums (`SHA256SUMS.txt`):** **[GitHub Release v3.0.1](https://github.com/Nhanduc2912/kazak/releases/tag/v3.0.1)** · **[`SHA256SUMS.txt`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.1/SHA256SUMS.txt)**
 
-| Gói tải / Package | Tệp phát hành / Direct Download (`v3.0.0`) | Ghi chú / Notes |
+| Gói tải / Package | Tệp phát hành / Direct Download (`v3.0.1`) | Ghi chú / Notes |
 |---|---|---|
-| **Windows Installer (`.exe`)** *(Khuyên dùng / Recommended)* | [`kazak-Setup-v3.0.0-win-x64.exe`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-Setup-v3.0.0-win-x64.exe) | **Không cần `.bat`/`.ps1` hay `.NET SDK`**, không cần quyền Admin. Cài đặt 1 chạm (hỗ trợ nâng cấp giữ nguyên cấu hình từ `v1.5.x`/`v2.0.x`), tự tải Stockfish 17 lần đầu và liên kết Chrome Extension ngay trong app. |
-| **Windows Portable (`.zip`)** | [`kazak-v3.0.0-win-x64-portable.zip`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-v3.0.0-win-x64-portable.zip) | Bản giải nén chạy ngay (self-contained) gồm `Kazak.Desktop.exe`, `backend\BrainBackend.exe`, và `chrome-extension\`. |
-| **Chrome Extension (`.zip`)** | [`kazak-v3.0.0-chrome-extension.zip`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-v3.0.0-chrome-extension.zip) | Tiện ích Manifest V3 cho Chess.com & Lichess (đã đi kèm sẵn trong gói Windows). |
-| **Linux x64 (`.tar.gz`)** | [`kazak-v3.0.0-linux-x64.tar.gz`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-v3.0.0-linux-x64.tar.gz) | Gói tự chứa cho Linux x64 gồm Desktop App, Backend và launcher `START_HERE.sh`. |
-| **macOS Apple Silicon (`.tar.gz`)** | [`kazak-v3.0.0-osx-arm64.tar.gz`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-v3.0.0-osx-arm64.tar.gz) | Gói tự chứa cho macOS ARM64 (M1/M2/M3/M4) gồm Desktop App, Backend và launcher `START_HERE.sh`. |
-| **SHA-256 Checksums** | [`SHA256SUMS.txt`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/SHA256SUMS.txt) | Bảng mã băm SHA-256 xác thực toàn vẹn mọi gói phát hành `v3.0.0` (dùng bởi `Reset để cập nhật`). |
+| **Windows Installer (`.exe`)** *(Khuyên dùng / Recommended)* | [`kazak-Setup-v3.0.1-win-x64.exe`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.1/kazak-Setup-v3.0.1-win-x64.exe) | **Không cần `.bat`/`.ps1` hay `.NET SDK`**, không cần quyền Admin. Cài đặt 1 chạm (hỗ trợ nâng cấp giữ nguyên cấu hình từ `v1.5.x`/`v2.0.x`/`v3.0.0`), tự tải Stockfish 17 lần đầu và liên kết Chrome Extension ngay trong app. |
+| **Windows Portable (`.zip`)** | [`kazak-v3.0.1-win-x64-portable.zip`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.1/kazak-v3.0.1-win-x64-portable.zip) | Bản giải nén chạy ngay (self-contained) gồm `Kazak.Desktop.exe`, `backend\BrainBackend.exe`, và `chrome-extension\`. |
+| **Chrome Extension (`.zip`)** | [`kazak-v3.0.1-chrome-extension.zip`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.1/kazak-v3.0.1-chrome-extension.zip) | Tiện ích Manifest V3 cho Chess.com & Lichess (đã đi kèm sẵn trong gói Windows). |
+| **Linux x64 (`.tar.gz`)** | [`kazak-v3.0.1-linux-x64.tar.gz`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.1/kazak-v3.0.1-linux-x64.tar.gz) | Gói tự chứa cho Linux x64 gồm Desktop App, Backend và launcher `START_HERE.sh`. |
+| **macOS Apple Silicon (`.tar.gz`)** | [`kazak-v3.0.1-osx-arm64.tar.gz`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.1/kazak-v3.0.1-osx-arm64.tar.gz) | Gói tự chứa cho macOS ARM64 (M1/M2/M3/M4) gồm Desktop App, Backend và launcher `START_HERE.sh`. |
+| **SHA-256 Checksums** | [`SHA256SUMS.txt`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.1/SHA256SUMS.txt) | Bảng mã băm SHA-256 xác thực toàn vẹn mọi gói phát hành `v3.0.1` (dùng bởi `Reset để cập nhật`). |
 
 **3 bước bắt đầu trên Windows / 3-Step Windows Quickstart:**
-1. Tải & chạy **[`kazak-Setup-v3.0.0-win-x64.exe`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.0/kazak-Setup-v3.0.0-win-x64.exe)** từ [trang tải chính thức](https://nhanduc2912.github.io/kazak/).
+1. Tải & chạy **[`kazak-Setup-v3.0.1-win-x64.exe`](https://github.com/Nhanduc2912/kazak/releases/download/v3.0.1/kazak-Setup-v3.0.1-win-x64.exe)** từ [trang tải chính thức](https://nhanduc2912.github.io/kazak/).
 2. Mở **kazak** từ Desktop / Start Menu — ứng dụng tự tải **Stockfish 17** đúng kiến trúc CPU ở lần chạy đầu tiên (không cần mở PowerShell).
 3. Dùng trợ lý liên kết trình duyệt ngay trong app (hoặc nạp thư mục `chrome-extension` tại `chrome://extensions` → Developer mode → Load unpacked).
 
@@ -55,6 +55,10 @@ Trên Windows, chạy `START_HERE.bat` sẽ hiện menu chọn chế độ (tự
 
 - Chạy không tương tác / CI: `START_HERE.bat --non-interactive` (hoặc `CI=true`) mặc định vào **Lite** trừ khi truyền thêm `--app`.
 - Linux & macOS (`START_HERE.sh`) giữ luồng terminal-only gọn nhẹ.
+
+### Bản vá độ ổn định `v3.0.1`
+- **Chống kẹt `restarting: true` & tự phục hồi Stockfish**: Thiết kế lại vòng lặp restart trong `StockfishService` với lock timeout `5s`, force-kill tiến trình treo + khởi động lại ngay, backoff tối đa `5s`, `finally` luôn giải phóng cờ `restarting`, và `TryEnsureAlive()` tự đánh thức engine trên request tiếp theo.
+- **Siết kiểm tra `FenValidator`**: Chặn ký tự điều khiển (`\r`, `\n`, `\t`), token thừa, bên không đi đang bị chiếu / 2 Vua cạnh nhau, quyền nhập thành thiếu Vua/Xe, tốt ở hàng 1/8, số quân `>16`, và en-passant / bộ đếm nước đi sai trước khi đưa vào Stockfish 17.
 
 ### Tính năng nổi bật của phiên bản v3.0.0
 

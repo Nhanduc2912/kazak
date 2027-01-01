@@ -5,6 +5,16 @@ All notable changes to **kazak** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.1] - 2027-01-01
+
+### Fixed
+- **Permanent `restarting: true` Deadlock & Crash Recovery (`brain-backend`)**:
+  - Replaced synchronous `OnProcessExited` locking/restart with a guarded background restart loop (`Interlocked.CompareExchange`, 5s lock timeout, force-kill + post-kill re-acquire restart, exponential backoff up to 5s, and guaranteed `finally` flag reset) in `StockfishService`.
+  - Added `IStockfishService.TryEnsureAlive()` called from `AnalysisController` and `GamesController` (plus `TryScheduleLazyRestart()` in `AnalyzeAsync`/`AnalyzeThreatAsync`/`AnalyzePositionExactAsync`) so requests automatically recover Stockfish after a 5s cooldown without restarting `kazak`.
+  - Added shared `EnsureSearchStoppedAsync` to drain active searches before sending new UCI commands, trigger restarts when `stop`/`readyok` hangs or stdout closes mid-analysis, update `_startedAt` only after `readyok`, capture `_stdin` locally in `SendCommand`, and guard post-handshake disposal.
+- **FEN Legality & UCI Injection Hardening (`brain-backend`)**:
+  - Hardened `FenValidator.IsValidFen` to reject control characters (`\r`, `\n`, `\t`), extra trailing tokens (`>6` fields), non-moving side in check / adjacent kings (known Stockfish 17 `0xc0000005` crash trigger), illegal castling rights with missing king/rook (hangs Stockfish 17), pawns on rank 1/8, impossible piece/pawn counts (`>16`/`>8`), invalid en-passant squares, and signed move counters.
+
 ## [3.0.0] - 2026-12-30
 
 ### Added

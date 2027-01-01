@@ -690,7 +690,7 @@ public sealed class V3BackendContractsTests
         using var client = factory.CreateClient();
 
         using var doc = JsonDocument.Parse(await client.GetStringAsync("/"));
-        Assert.Equal("3.0.0", doc.RootElement.GetProperty("version").GetString());
+        Assert.Equal("3.0.1", doc.RootElement.GetProperty("version").GetString());
 
         var endpoints = doc.RootElement.GetProperty("endpoints")
             .EnumerateArray()
